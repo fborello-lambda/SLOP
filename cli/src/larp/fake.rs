@@ -157,6 +157,11 @@ static unsigned g_reorder_src = 0;
 static int32_t g_reorder_val = 0;
 static int64_t g_reorder_until = 0;
 
+static held_t g_cmd_delay_q[HOLD_LEN];
+static bool g_cmd_reorder_valid = false;
+static bool g_cmd_reorder_val = false;
+static int64_t g_cmd_reorder_until = 0;
+
 static unsigned node_bit(const char *name) {
     if (!name || !name[0]) return NODE_ALL;
     if (strcmp(name, "tank") == 0) return NODE_TANK;
@@ -234,8 +239,14 @@ static void emit_fault(int64_t t_ms, const char *kind, const char *node, bool on
 }
 
 static void clear_all_faults(void) {
-    if (g_power & NODE_TANK) tank_wrap_init();
-    if (g_power & NODE_CISTERN) cistern_wrap_init();
+    if (g_power & NODE_TANK) {
+        tank_wrap_init();
+        g_tank_sid = 255;
+    }
+    if (g_power & NODE_CISTERN) {
+        cistern_wrap_init();
+        g_cistern_sid = 255;
+    }
     g_node_down = 0;
     g_drop = 0;
     g_delay = 0;
@@ -245,6 +256,8 @@ static void clear_all_faults(void) {
     g_stuck_pump = false;
     memset(g_delay_q, 0, sizeof g_delay_q);
     g_reorder_valid = false;
+    memset(g_cmd_delay_q, 0, sizeof g_cmd_delay_q);
+    g_cmd_reorder_valid = false;
     plant_init(&g_plant);
     g_prev_pump = false;
 }
@@ -328,13 +341,13 @@ static void handle_cmd(int64_t t_ms, const char *line) {
     emit_ack(t_ms, id, false);
 }
 
-static bool enqueue_delay(int64_t due_ms, unsigned src_bit, int32_t val) {
+static bool enqueue_held(held_t *q, int64_t due_ms, unsigned src_bit, int32_t val) {
     for (int i = 0; i < HOLD_LEN; i++) {
-        if (!g_delay_q[i].used) {
-            g_delay_q[i].used = true;
-            g_delay_q[i].due_ms = due_ms;
-            g_delay_q[i].src_bit = src_bit;
-            g_delay_q[i].val = val;
+        if (!q[i].used) {
+            q[i].used = true;
+            q[i].due_ms = due_ms;
+            q[i].src_bit = src_bit;
+            q[i].val = val;
             return true;
         }
     }
@@ -348,12 +361,15 @@ static void route_level(int64_t t_ms, unsigned src_bit, const char *src_name,
     unsigned ends = src_bit | NODE_CTRL;
     const char *act = "fwd";
     bool deliver_now = true;
+    bool release_held = false;
+    unsigned held_src = 0;
+    int32_t held_val = 0;
 
     if ((g_node_down & ends) || (g_drop & ends)) {
         act = "drop";
         deliver_now = false;
     } else if (g_delay & ends) {
-        if (enqueue_delay(t_ms + DELAY_MS, src_bit, level)) {
+        if (enqueue_held(g_delay_q, t_ms + DELAY_MS, src_bit, level)) {
             act = "delay";
         } else {
             act = "drop";
@@ -370,14 +386,9 @@ static void route_level(int64_t t_ms, unsigned src_bit, const char *src_name,
         } else {
             act = "fwd";
             deliver_now = true;
-            /* Release held frame after this overtaking frame */
-            if (g_reorder_src == NODE_TANK) {
-                *got_tank = true;
-                *tank_lvl = g_reorder_val;
-            } else if (g_reorder_src == NODE_CISTERN) {
-                *got_cistern = true;
-                *cistern_lvl = g_reorder_val;
-            }
+            release_held = true;
+            held_src = g_reorder_src;
+            held_val = g_reorder_val;
             g_reorder_valid = false;
         }
     } else if (g_dup & ends) {
@@ -393,6 +404,63 @@ static void route_level(int64_t t_ms, unsigned src_bit, const char *src_name,
             *got_cistern = true;
             *cistern_lvl = level;
         }
+    }
+    /* Held frame arrives after the overtaking frame. */
+    if (release_held) {
+        if (held_src == NODE_TANK) {
+            *got_tank = true;
+            *tank_lvl = held_val;
+        } else if (held_src == NODE_CISTERN) {
+            *got_cistern = true;
+            *cistern_lvl = held_val;
+        }
+    }
+}
+
+static void route_pump_cmd(int64_t t_ms, uint8_t seq, bool pump,
+                           bool *cmd_msg, bool *cmd_val) {
+    unsigned ends = NODE_CTRL;
+    const char *act = "fwd";
+    bool deliver_now = true;
+    bool release_held = false;
+    bool held_val = false;
+
+    if ((g_node_down & ends) || (g_drop & ends)) {
+        act = "drop";
+        deliver_now = false;
+    } else if (g_delay & ends) {
+        if (enqueue_held(g_cmd_delay_q, t_ms + DELAY_MS, NODE_CTRL, pump ? 1 : 0)) {
+            act = "delay";
+        } else {
+            act = "drop";
+        }
+        deliver_now = false;
+    } else if (g_reorder & ends) {
+        if (!g_cmd_reorder_valid) {
+            g_cmd_reorder_valid = true;
+            g_cmd_reorder_val = pump;
+            g_cmd_reorder_until = t_ms + REORDER_MAX;
+            act = "reorder";
+            deliver_now = false;
+        } else {
+            act = "fwd";
+            deliver_now = true;
+            release_held = true;
+            held_val = g_cmd_reorder_val;
+            g_cmd_reorder_valid = false;
+        }
+    } else if (g_dup & ends) {
+        act = "dup";
+    }
+
+    emit_msg(t_ms, "controller", "bench", "PUMP_CMD", seq, pump ? 1 : 0, act);
+    if (deliver_now) {
+        *cmd_msg = true;
+        *cmd_val = pump;
+    }
+    if (release_held) {
+        *cmd_msg = true;
+        *cmd_val = held_val;
     }
 }
 
@@ -460,7 +528,7 @@ static void step_once(int64_t t_ms) {
         }
     }
 
-    /* 4. Step controller */
+    /* 4. Step controller and route PUMP_CMD */
     bool pump = false;
     uint8_t ctrl_sid = 0;
     ctrl_wrap_step((int32_t)t_ms, got_tank, tank_lvl, got_cistern, cistern_lvl,
@@ -470,15 +538,28 @@ static void step_once(int64_t t_ms) {
         const char *act = (g_node_down & NODE_CTRL) ? "drop" : "fwd";
         emit_msg(t_ms, "controller", "bench", "STATE", ++g_seq[2], ctrl_sid, act);
     }
-    bool cmd_dropped = ((g_node_down | g_drop) & NODE_CTRL) != 0;
-    emit_msg(t_ms, "controller", "bench", "PUMP_CMD", ++g_seq[2],
-             pump ? 1 : 0, cmd_dropped ? "drop" : "fwd");
+
+    bool cmd_msg = false;
+    bool cmd_val = false;
+    for (int i = 0; i < HOLD_LEN; i++) {
+        if (g_cmd_delay_q[i].used && t_ms >= g_cmd_delay_q[i].due_ms) {
+            cmd_msg = true;
+            cmd_val = g_cmd_delay_q[i].val != 0;
+            g_cmd_delay_q[i].used = false;
+        }
+    }
+    if (g_cmd_reorder_valid && t_ms >= g_cmd_reorder_until) {
+        cmd_msg = true;
+        cmd_val = g_cmd_reorder_val;
+        g_cmd_reorder_valid = false;
+    }
+    route_pump_cmd(t_ms, ++g_seq[2], pump, &cmd_msg, &cmd_val);
 
     /* 5. Step plant */
     plant_input_t pin = {0};
     pin.now_ms = (int32_t)t_ms;
-    pin.cmd_msg = !cmd_dropped;
-    pin.cmd = pump;
+    pin.cmd_msg = cmd_msg;
+    pin.cmd = cmd_val;
     pin.relay = g_prev_pump;
     pin.stuck = g_stuck_pump;
     plant_output_t pout = {0};
@@ -617,6 +698,9 @@ impl Drop for FakeBenchLink {
         drop(self.stdin.take());
         let _ = self.child.kill();
         let _ = self.child.wait();
+        if let Some(handle) = self._reader.take() {
+            let _ = handle.join();
+        }
     }
 }
 

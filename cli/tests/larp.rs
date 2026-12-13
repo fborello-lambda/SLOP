@@ -1,9 +1,14 @@
 //! End-to-end integration tests for `slop larp --bench fake` (C7).
 
+mod common;
+
 use std::process::Command;
 
 #[test]
 fn larp_fake_bench_reproduces_v1_bug_and_leaves_trace_on_v2() {
+    if common::require_quint().is_none() {
+        return;
+    }
     let bin = env!("CARGO_BIN_EXE_slop");
 
     // 1. v1 controller on v1 counterexample -> reproduces_bug (exit 1)

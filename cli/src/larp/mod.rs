@@ -137,6 +137,10 @@ pub fn run_cli(
     let script: Script = serde_json::from_str(&script_text)
         .with_context(|| format!("invalid LARP script {}", script_path.display()))?;
 
+    if bench_port != "fake" {
+        verify_bench_port(&project, &bench_port)?;
+    }
+
     let rendered = generate::render(&project, &quint, &spec, None)?;
     let modes = extract_node_modes(&rendered);
     let host = compute_host_expectation(&project, &quint, &spec, &itf_path)?;
@@ -155,7 +159,6 @@ pub fn run_cli(
             )
         })?)
     } else {
-        verify_bench_port(&project, &bench_port)?;
         Box::new(SerialLink::open(&bench_port).map_err(|err| {
             exit::error(
                 exit::Code::NoVerdict,
