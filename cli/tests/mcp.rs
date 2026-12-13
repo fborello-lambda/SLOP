@@ -37,17 +37,11 @@ const TOOLS: [&str; 11] = [
     "trace",
 ];
 
-/// Tools that do nothing yet, and a valid input for each.
+/// Tools that do nothing yet (open serial ports), and a valid input for each.
 fn stubs() -> Vec<(&'static str, Value)> {
     vec![
-        (
-            "replay_host",
-            json!({ "trace": "quint/traces/x.itf.json", "node": "heater" }),
-        ),
         ("devices", json!({})),
         ("larp", json!({ "trace": "quint/traces/x.larp.json" })),
-        ("report_sign", json!({ "node": "heater" })),
-        ("report_verify", json!({ "node": "heater" })),
     ]
 }
 
@@ -280,6 +274,61 @@ fn a_tool_that_is_not_built_says_so_and_does_nothing() {
     }
     // Nothing was written: the project holds the fixture files only.
     assert!(!project.path().join("out").exists());
+    client.finish();
+}
+
+#[test]
+fn replay_host_and_report_tools_run_through_mcp() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    let project = fixture();
+    let mut client = Client::start(project.path(), &quint);
+
+    // 1. Produce a v1 counterexample trace.
+    let traced = client.call("trace", json!({ "spec": "quint/thermostat/system_v1.qnt" }));
+    assert!(!is_error(&traced), "{traced}");
+    let trace_path = traced["structuredContent"]["trace"]
+        .as_str()
+        .expect("trace path")
+        .to_string();
+
+    // 2. `replay_host` fails on v1 (reproduces counterexample) and passes on v2 (leaves it).
+    let replay_v1 = client.call(
+        "replay_host",
+        json!({
+            "trace": trace_path,
+            "node": "heater",
+            "spec": "quint/thermostat/system_v1.qnt",
+        }),
+    );
+    assert!(is_error(&replay_v1), "{replay_v1}");
+    assert_eq!(replay_v1["structuredContent"]["verdict"], "fail");
+
+    let replay_v2 = client.call(
+        "replay_host",
+        json!({
+            "trace": trace_path,
+            "node": "heater",
+            "spec": "quint/thermostat/system_v2.qnt",
+        }),
+    );
+    assert!(!is_error(&replay_v2), "{replay_v2}");
+    assert_eq!(replay_v2["structuredContent"]["verdict"], "pass");
+
+    // 3. `report_sign` and `report_verify` validate node names and fail cleanly when artifacts are absent.
+    let bad_node = client.call("report_sign", json!({ "node": "bench" }));
+    assert!(is_error(&bad_node), "{bad_node}");
+    assert_eq!(bad_node["structuredContent"]["verdict"], "error");
+
+    let missing_manifest = client.call("report_sign", json!({ "node": "heater" }));
+    assert!(is_error(&missing_manifest), "{missing_manifest}");
+    assert_eq!(missing_manifest["structuredContent"]["verdict"], "error");
+
+    let missing_report = client.call("report_verify", json!({ "node": "heater" }));
+    assert!(is_error(&missing_report), "{missing_report}");
+    assert_eq!(missing_report["structuredContent"]["verdict"], "invalid");
+
     client.finish();
 }
 
