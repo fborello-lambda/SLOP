@@ -7,6 +7,7 @@
 #include "slop_loop.h"
 #include "slop_msg.h"
 #include "slop_node.h"
+#include "slop_ota.h"
 
 static const char *TAG = "sensor";
 
@@ -75,6 +76,7 @@ void slop_sensor_run(uint8_t node_id, const slop_sensor_logic_t *logic)
     const char *name = slop_id_name(node_id);
     slop_boot_init(name);
     slop_node_init(node_id);
+    slop_ota_start();
 
     glue_t g = {.logic = logic};
     g.state_id = logic->init();

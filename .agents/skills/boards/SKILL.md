@@ -204,6 +204,8 @@ cargo run -p slop -- ota tank --port <port> firmware/tank/build/slop_tank.bin --
 - The bench must run. The health check of a node needs the bench: it learns the bench MAC from HELLO and needs one acked send. Without it the running app may still be `PENDING_VERIFY`, so BEGIN gets `pending_verify`, and the new app never becomes valid and rolls back.
 - `slop ota` returns only after the new app printed `@O {"valid":"<slot>"}`. Exit 0: the new slot runs and is valid. Exit 1: the board refused, or rolled back; it runs the old app. Exit 3: the outcome is unknown.
 - Run `ota_slot.py --show` only after `slop ota` exits 0, or after the app logs "app marked valid". `--show` resets the board through esptool, and a reset of a `PENDING_VERIFY` app rolls it back.
+- After exit 3, check the slot state, but not by opening the port at once: wait 60 s, so a healthy new app has marked itself valid. Then `serial_tap.py` shows `slot=ota_N` and `@O {"valid":...}` after its reset. A new app that is still `PENDING_VERIFY` then rolls back, which leaves the old app running.
+- `firmware/common/test_apps/ota_never_valid` is a C3 test app that runs the receiver and never marks itself valid. Send it with `slop ota` to see `pending_verify` and, after a reset, the rollback. It is not node firmware.
 - The controller goes through the CH343 at 115200 baud: a 1 MB image takes about 2 minutes. The ESP32-C3 USB Serial/JTAG is native USB and not limited by the baud rate, so it is faster.
 - `--log` prints the board's log lines during the transfer, including the receiver's stack high-water mark.
 - Never send it to the bench. The server holds the bench port; flash the bench with `idf.py`.
