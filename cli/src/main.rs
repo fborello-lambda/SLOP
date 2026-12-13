@@ -9,6 +9,7 @@ mod generate;
 mod hw;
 mod json_out;
 mod larp;
+mod mcp;
 mod ota;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod proc;
@@ -363,7 +364,7 @@ fn run(cli: &Cli) -> Result<()> {
                 },
             ),
         },
-        Cmd::Mcp => Err(exit::not_implemented()),
+        Cmd::Mcp => mcp::run(cli.config.as_deref(), cli.spec.as_deref()),
     }
 }
 

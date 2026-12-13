@@ -19,6 +19,9 @@ import { createClaudeAdapter } from './claude.mjs';
  * @property {string}   systemPromptPath  text file with the app skills
  * @property {string[]} allowedTools      plain MCP tool names, for example ["check", "trace"]
  *
+ * The command must start the MCP servers of the config anew for each turn, and end them with the turn.
+ * After a question to the chat, slop mcp refuses its other tools until it ends (SLOP_ASK=chat, config.mjs).
+ *
  * A turn succeeds only with one `done` that has ok: true and exit code 0. `server` is null for a tool
  * that is not an MCP tool. The session adds turn_start, turn_end { ok }, error { message } and reset.
  * @typedef {(

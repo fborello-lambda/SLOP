@@ -115,6 +115,9 @@ const turn = [
       fence('quint', SPEC, specText),
     ].join('\n'),
   },
+  { type: 'tool_call', id: 't3', server: 'slop', tool: 'ask_user', input: { question: 'Demo question: what must the tank never do?', choices: ['overflow', 'run dry'] } },
+  { type: 'tool_result', id: 't3', ok: true, text: 'ask_user: asked_in_chat' },
+  { type: 'question', question: 'Demo question: what must the tank never do?', choices: ['overflow', 'run dry'] },
   { type: 'turn_end' },
 ];
 
