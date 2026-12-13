@@ -151,14 +151,30 @@ fn routes(ir: &JsonValue, manifest: &Manifest) -> BTreeSet<Route> {
 
     let mut defs: Vec<Def<'_>> = Vec::new();
     let mut by_name: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    let mut variants: BTreeSet<String> = BTreeSet::new();
     for module in modules {
         let module_name = module["name"].as_str().unwrap_or_default();
         for decl in module["declarations"].as_array().into_iter().flatten() {
+            if decl["kind"] == "typedef" && decl["type"]["kind"] == "sum" {
+                for field in decl["type"]["fields"]["fields"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                {
+                    if let Some(name) = field["fieldName"].as_str() {
+                        variants.insert(name.to_string());
+                    }
+                }
+            }
             if decl["kind"] != "def" {
                 continue;
             }
             let name = decl["name"].as_str().unwrap_or_default();
             let expr = &decl["expr"];
+            if expr["kind"] == "app" && expr["opcode"] == "variant" {
+                variants.insert(name.to_string());
+                continue;
+            }
             let (params, body) = if expr["kind"] == "lambda" {
                 let params = expr["params"]
                     .as_array()
@@ -217,6 +233,7 @@ fn routes(ir: &JsonValue, manifest: &Manifest) -> BTreeSet<Route> {
             walk_routes(
                 &defs,
                 &by_name,
+                &variants,
                 manifest,
                 main_name,
                 expr,
@@ -235,20 +252,40 @@ fn routes(ir: &JsonValue, manifest: &Manifest) -> BTreeSet<Route> {
 fn walk_routes(
     defs: &[Def<'_>],
     by_name: &BTreeMap<String, Vec<usize>>,
+    variants: &BTreeSet<String>,
     manifest: &Manifest,
     module: &str,
     expr: &JsonValue,
-    env: &BTreeMap<String, String>,
+    env: &BTreeMap<String, Option<String>>,
     stack: &mut Vec<usize>,
     found: &mut BTreeSet<Route>,
 ) {
     match expr {
         JsonValue::Array(items) => {
             for item in items {
-                walk_routes(defs, by_name, manifest, module, item, env, stack, found);
+                walk_routes(
+                    defs, by_name, variants, manifest, module, item, env, stack, found,
+                );
             }
         }
         JsonValue::Object(object) => {
+            if object.get("kind").and_then(JsonValue::as_str) == Some("lambda") {
+                // A lambda parameter is only a name until the lambda is
+                // called with a value. Bind it as unknown so it cannot look
+                // like a variant of the same name.
+                let mut scoped = env.clone();
+                for param in object["params"].as_array().into_iter().flatten() {
+                    if let Some(name) = param["name"].as_str() {
+                        scoped.insert(name.to_string(), None);
+                    }
+                }
+                if let Some(body) = object.get("expr") {
+                    walk_routes(
+                        defs, by_name, variants, manifest, module, body, &scoped, stack, found,
+                    );
+                }
+                return;
+            }
             if let Some(opcode) = object.get("opcode").and_then(JsonValue::as_str) {
                 let args = object
                     .get("args")
@@ -256,7 +293,8 @@ fn walk_routes(
                     .map(Vec::as_slice)
                     .unwrap_or_default();
                 if opcode == "Rec" {
-                    if let Some(route) = route_from_rec(defs, by_name, module, args, env, manifest)
+                    if let Some(route) =
+                        route_from_rec(defs, by_name, variants, module, args, env, manifest)
                     {
                         found.insert(route);
                     }
@@ -265,14 +303,16 @@ fn walk_routes(
                     if !stack.contains(&index) {
                         let mut call_env = BTreeMap::new();
                         for (param, arg) in def.params.iter().zip(args) {
-                            if let Some(value) = atom(defs, by_name, module, arg, env) {
-                                call_env.insert(param.clone(), value);
-                            }
+                            call_env.insert(
+                                param.clone(),
+                                atom(defs, by_name, variants, module, arg, env),
+                            );
                         }
                         stack.push(index);
                         walk_routes(
                             defs,
                             by_name,
+                            variants,
                             manifest,
                             &def.module,
                             def.body,
@@ -291,12 +331,17 @@ fn walk_routes(
                 && let Some(value) = object["opdef"].get("expr")
                 && let Some(body) = object.get("expr")
             {
-                walk_routes(defs, by_name, manifest, module, value, env, stack, found);
+                walk_routes(
+                    defs, by_name, variants, manifest, module, value, env, stack, found,
+                );
                 let mut scoped = env.clone();
-                if let Some(value) = atom(defs, by_name, module, value, env) {
-                    scoped.insert(name.to_string(), value);
-                }
-                walk_routes(defs, by_name, manifest, module, body, &scoped, stack, found);
+                scoped.insert(
+                    name.to_string(),
+                    atom(defs, by_name, variants, module, value, env),
+                );
+                walk_routes(
+                    defs, by_name, variants, manifest, module, body, &scoped, stack, found,
+                );
                 return;
             }
             // A pure val that holds a frame is referenced by name, not called.
@@ -310,6 +355,7 @@ fn walk_routes(
                     walk_routes(
                         defs,
                         by_name,
+                        variants,
                         manifest,
                         &def.module,
                         def.body,
@@ -321,7 +367,9 @@ fn walk_routes(
                 }
             }
             for value in object.values() {
-                walk_routes(defs, by_name, manifest, module, value, env, stack, found);
+                walk_routes(
+                    defs, by_name, variants, manifest, module, value, env, stack, found,
+                );
             }
         }
         _ => {}
@@ -349,9 +397,10 @@ fn resolve_def(
 fn route_from_rec(
     defs: &[Def<'_>],
     by_name: &BTreeMap<String, Vec<usize>>,
+    variants: &BTreeSet<String>,
     module: &str,
     args: &[JsonValue],
-    env: &BTreeMap<String, String>,
+    env: &BTreeMap<String, Option<String>>,
     manifest: &Manifest,
 ) -> Option<Route> {
     let mut fields: BTreeMap<&str, &JsonValue> = BTreeMap::new();
@@ -362,16 +411,31 @@ fn route_from_rec(
         }
     }
     let from = endpoint(
-        atom(defs, by_name, module, fields.get("src").copied()?, env)?,
+        atom(
+            defs,
+            by_name,
+            variants,
+            module,
+            fields.get("src").copied()?,
+            env,
+        )?,
         manifest,
     )?;
     let to = endpoint(
-        atom(defs, by_name, module, fields.get("dst").copied()?, env)?,
+        atom(
+            defs,
+            by_name,
+            variants,
+            module,
+            fields.get("dst").copied()?,
+            env,
+        )?,
         manifest,
     )?;
     let msg = message(atom(
         defs,
         by_name,
+        variants,
         module,
         fields.get("typ").copied()?,
         env,
@@ -383,19 +447,21 @@ fn route_from_rec(
 fn atom(
     defs: &[Def<'_>],
     by_name: &BTreeMap<String, Vec<usize>>,
+    variants: &BTreeSet<String>,
     module: &str,
     expr: &JsonValue,
-    env: &BTreeMap<String, String>,
+    env: &BTreeMap<String, Option<String>>,
 ) -> Option<String> {
-    atom_at_depth(defs, by_name, module, expr, env, 0)
+    atom_at_depth(defs, by_name, variants, module, expr, env, 0)
 }
 
 fn atom_at_depth(
     defs: &[Def<'_>],
     by_name: &BTreeMap<String, Vec<usize>>,
+    variants: &BTreeSet<String>,
     module: &str,
     expr: &JsonValue,
-    env: &BTreeMap<String, String>,
+    env: &BTreeMap<String, Option<String>>,
     depth: usize,
 ) -> Option<String> {
     if expr["kind"] != "name" {
@@ -403,17 +469,32 @@ fn atom_at_depth(
     }
     let name = expr["name"].as_str()?;
     if let Some(value) = env.get(name) {
-        return Some(value.clone());
+        return value.clone();
     }
     if depth < 8
         && let Some(index) = resolve_def(defs, by_name, module, name)
     {
         let def = &defs[index];
-        if def.params.is_empty() && def.body["kind"] == "name" {
-            return atom_at_depth(defs, by_name, &def.module, def.body, env, depth + 1);
+        if def.params.is_empty() {
+            if def.body["kind"] == "name" {
+                return atom_at_depth(
+                    defs,
+                    by_name,
+                    variants,
+                    &def.module,
+                    def.body,
+                    env,
+                    depth + 1,
+                );
+            }
+            // A constant with an expression body is not a variant name. Do
+            // not draw a route named after the constant.
+            return None;
         }
+        return None;
     }
-    Some(name.to_string())
+    let short = name.rsplit("::").next().unwrap_or(name);
+    variants.contains(short).then(|| short.to_string())
 }
 
 /// A `Node` variant such as `Tank` or `Controller`, as a name in slop.toml.
