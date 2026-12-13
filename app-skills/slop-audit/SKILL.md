@@ -1,0 +1,171 @@
+---
+name: slop-audit
+description: Find and fix a safety bug in an existing C, C++ or Rust firmware repo with SLOP. Use when the user points at firmware they did not write with SLOP and asks whether it is safe, or asks to audit it. It triages the code, models its current logic as a v1 spec, gets a counterexample trace, checks a fixed v2 spec and generates drop-in logic.
+---
+
+# SLOP audit
+
+You audit firmware that already exists. You do not prove the firmware.
+You copy one small part of it, its safety decision, into a Quint spec.
+The check then searches that model for a fault sequence that breaks a safety
+rule.
+A counterexample counts only after you find the same path in the real source.
+
+Follow the rules of the `slop-pipeline` skill: its tools, how to ask, how to
+recover from a failed step and its honest limits.
+Write every spec with the `quint-spec` skill.
+
+## 1. Triage
+
+Read the repo before you model anything.
+Use your file tools when you have them.
+If you have none, ask the user for the files, one at a time.
+
+Look for a discrete safety decision that drives an actuator:
+
+- a relay, a contactor, an SSR or a heater output
+- an interlock (door, lid, flow, cover)
+- a battery or charge rule that opens or closes a path
+- a watchdog, a timeout or a failsafe mode
+- a mode change that a user, a remote command or a profile can start
+
+Skip code outside the generator subset of the `quint-spec` skill:
+
+- floating-point PID, filter or DSP loops (model only their on and off
+  result, as a `bool` input)
+- parsers, buffers, pointer and heap logic
+- the RTOS, the network stack and the drivers
+
+Write down, for each candidate:
+
+- the file and the function that decide the output
+- the inputs, in integer units (for example `°C`, `mV`, `ms`)
+- the actuator and the state that is safe for it
+- the hazard, in one sentence
+
+Pick one candidate. Tell the user which one and why. Ask before you go on.
+
+## 2. Check every caller
+
+Before you call it a bug, look for an outer guard.
+Read, for the chosen output:
+
+- every caller of the decision function
+- every task, interrupt or timer that writes the same output
+- every early `return`, `continue` or `break` that skips the write
+- hardware watchdogs and their timeouts
+- what the pin does on a reset, and whether a reset can come
+
+A skipped write is a common bug: the output keeps its last level.
+State what holds the output in the failure state, with file and line.
+
+## 3. Model the current logic (v1)
+
+Make a system folder, for example `quint/<system>/`, next to a `slop.toml` at
+the repo root.
+Use one node per board that decides, and one plant module for the physical
+part (temperature, voltage, level).
+Set each node `project` to a folder of its own, for example
+`slop/<node>`, so `generate` never writes into the firmware under audit.
+
+Copy the decision as it is, bug included.
+Do not fix anything in v1.
+Copy the thresholds and the timeouts from the source, scaled to integers.
+Turn every skipped write into a step that keeps the old output.
+
+This small system from the `slop` tests shows the pattern.
+On a missing reading, the heater keeps the last temperature it saw:
+
+<!-- source: cli/tests/fixtures/thermostat/quint/thermostat/heater_v1.qnt -->
+```quint
+  pure def step(s: State, i: Input): { state: State, out: Output } = {
+    val temp = if (i.has_temp) i.temp else s.temp
+```
+
+Then add the faults that the real board can meet, as named actions:
+
+- sensor disconnect or a fault flag
+- a stale or a frozen reading
+- a lost, late or repeated message
+- a user or remote command during a fault
+- a restart, and a 32-bit timer wrap
+
+Each fault is a named action that sets a flag, plus one that clears it:
+
+<!-- source: cli/tests/fixtures/thermostat/quint/thermostat/system_v1.qnt -->
+```quint
+  action sensor_break = all {
+    sensor_ok, sensor_ok' = false,
+    now_ms' = now_ms, heater' = heater, heat' = heat, room' = room,
+  }
+```
+
+Write the invariant on the true physical value or on the actuator, not on what
+the node believes.
+State it in plain words for the user.
+
+## 4. Find the counterexample
+
+Call `check` on the v1 system spec. Expect `violated`.
+Then call `trace` on it. It writes the ITF trace.
+
+If `check` holds on v1, follow "When a step fails" in the `slop-pipeline`
+skill.
+If it still holds, the v1 model does not show the bug.
+Then say so. Do not report a bug.
+
+Walk the trace back to the source, step by step.
+For each step, name the line in the firmware that does the same thing.
+Report the bug only if every step has a line.
+If one step needs a line that does not exist, the model is wrong: fix v1 and
+run the check again.
+
+## 5. Fix and generate (v2)
+
+Change only the decision in a v2 node module.
+Keep the plant, the faults and the invariant of v1.
+For the example above, an implausible reading means a broken sensor, so heat
+stops:
+
+<!-- source: cli/tests/fixtures/thermostat/quint/thermostat/heater_v2.qnt -->
+```quint
+    val plausible = temp >= SENSOR_MIN and temp <= SENSOR_MAX
+    val mode =
+      if (not(plausible)) Fault
+```
+
+Then:
+
+1. Call `check` on the v2 system spec. Expect `holds`.
+2. Call `trace` on v1 again if the user wants a fresh trace for the report.
+3. Call `generate`, then `generate_check`.
+4. Call `replay_host` with the v1 trace on the v2 node. The node must leave
+   the counterexample.
+
+The generated logic is a drop-in for the decision only.
+The firmware keeps its drivers.
+Its glue reads the inputs, calls `step` and writes the outputs.
+The glue makes no safety decision.
+
+## 6. Report
+
+Give the user:
+
+- the repo, the commit and the files you modelled
+- the invariant, in plain words
+- the counterexample, step by step, each step with its source line
+- the v2 change, and the `check` result on v2
+- the generated files
+- what the model leaves out (floats, drivers, timing below one tick)
+
+Never post an issue or a pull request to the audited repo yourself.
+The user decides.
+
+## Honest limits
+
+- The check is against your model of the code, not against the code.
+- A counterexample is real only when its path exists in the source.
+- A v2 that holds is a checked design, not a fixed firmware. The firmware is
+  fixed only after the generated logic replaces the old decision and the board
+  passes its tests.
+- The check covers only the faults you model and the steps you allow.
