@@ -354,7 +354,7 @@ pub fn key_fingerprint(key: &VerifyingKey) -> String {
 }
 
 fn compute_verdict(traces: &[TraceResult]) -> String {
-    if traces.iter().all(|t| t.result == "pass") {
+    if !traces.is_empty() && traces.iter().all(|t| t.result == "pass") {
         "pass".to_string()
     } else {
         "fail".to_string()
@@ -441,9 +441,6 @@ fn read_gen_version(root: &Path, project_dir: &Path, lang: Lang) -> Result<Strin
 }
 
 fn detect_quint_version(root: &Path) -> String {
-    if let Ok(quint_bin) = crate::quint::Quint::find(root) {
-        let _ = quint_bin;
-    }
     let local = root.join("node_modules/.bin/quint");
     let program = env::var_os("QUINT")
         .map(PathBuf::from)
@@ -516,19 +513,50 @@ fn ensure_outside_repo(repo_root: &Path, key_path: &Path) -> Result<()> {
     let root = repo_root
         .canonicalize()
         .unwrap_or_else(|_| repo_root.to_path_buf());
-    let candidate = if let Ok(p) = key_path.canonicalize() {
-        p
-    } else if let Some(parent) = key_path.parent().and_then(|p| p.canonicalize().ok()) {
-        parent.join(key_path.file_name().unwrap_or_default())
-    } else {
-        key_path.to_path_buf()
-    };
+    let candidate = resolve_nonexistent(key_path);
     ensure!(
         !candidate.starts_with(&root),
         "signing key {} must live outside the repository (e.g. ~/.config/slop/signing.key)",
         key_path.display()
     );
     Ok(())
+}
+
+/// Lexically normalizes `.`/`..`, canonicalizes the deepest existing ancestor
+/// (resolving symlinks like macOS `/var` -> `/private/var`), and re-appends
+/// any not-yet-created suffix components.
+fn resolve_nonexistent(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut normalized = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !normalized.pop() {
+                    normalized.push(comp);
+                }
+            }
+            other => normalized.push(other),
+        }
+    }
+    let mut suffix = Vec::new();
+    let mut cur = normalized.as_path();
+    loop {
+        if let Ok(canon) = cur.canonicalize() {
+            let mut out = canon;
+            for part in suffix.into_iter().rev() {
+                out.push(part);
+            }
+            return out;
+        }
+        match (cur.parent(), cur.file_name()) {
+            (Some(parent), Some(name)) => {
+                suffix.push(name.to_os_string());
+                cur = parent;
+            }
+            _ => return normalized,
+        }
+    }
 }
 
 fn load_or_create_signing_key(key_path: &Path) -> Result<SigningKey> {
@@ -553,7 +581,7 @@ fn load_or_create_signing_key(key_path: &Path) -> Result<SigningKey> {
     let verifying_key = signing_key.verifying_key();
 
     write_secret_file(key_path, &format!("{}\n", generate::hex(&seed)))?;
-    let pub_path = key_path.with_extension("pub");
+    let pub_path = public_key_path_for(key_path);
     fs::write(
         &pub_path,
         format!("{}\n", generate::hex(verifying_key.as_bytes())),
@@ -565,6 +593,16 @@ fn load_or_create_signing_key(key_path: &Path) -> Result<SigningKey> {
         pub_path.display()
     );
     Ok(signing_key)
+}
+
+fn public_key_path_for(key_path: &Path) -> PathBuf {
+    if key_path.extension().is_some_and(|e| e == "key") {
+        key_path.with_extension("pub")
+    } else {
+        let mut name = key_path.as_os_str().to_os_string();
+        name.push(".pub");
+        PathBuf::from(name)
+    }
 }
 
 fn write_secret_file(path: &Path, content: &str) -> Result<()> {
@@ -750,9 +788,22 @@ mod tests {
         let inside = dir.path().join("signing.key");
         assert!(ensure_outside_repo(dir.path(), &inside).is_err());
 
+        // Non-existent nested subdir inside repo must also be refused.
+        let nested = dir.path().join("new_dir/sub/signing.key");
+        assert!(ensure_outside_repo(dir.path(), &nested).is_err());
+
+        // Traversal back into repo must also be refused.
+        let traversal = dir.path().join("sub/../new_dir/signing.key");
+        assert!(ensure_outside_repo(dir.path(), &traversal).is_err());
+
         let outside_dir = tempfile::tempdir().unwrap();
         let outside = outside_dir.path().join("signing.key");
         assert!(ensure_outside_repo(dir.path(), &outside).is_ok());
+    }
+
+    #[test]
+    fn empty_traces_yield_fail_verdict() {
+        assert_eq!(compute_verdict(&[]), "fail");
     }
 
     #[test]
