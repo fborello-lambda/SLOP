@@ -356,6 +356,11 @@ proofs = "quint/tank_pump/controller_proof_v2.lean"
     }
 
     #[test]
+    fn parses_the_repo_manifest() {
+        Manifest::parse(include_str!("../../slop.toml")).unwrap();
+    }
+
+    #[test]
     fn parses_the_reference_manifest_unchanged() {
         let manifest = Manifest::parse(REFERENCE_SLOP_TOML).unwrap();
         assert_eq!(manifest.spec, Path::new("quint/tank_pump/system_v2.qnt"));

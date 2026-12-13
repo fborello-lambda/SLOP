@@ -140,8 +140,10 @@ proofs = "quint/tank_pump/controller_proof_v2.lean"  # optional: Lean file for -
 Spec files for the demo:
 
 ```
-quint/tank_pump/system_v1.qnt      imports controller_v1.qnt
-quint/tank_pump/system_v2.qnt      imports controller_v2.qnt
+quint/tank_pump/system_common.qnt  shared system model imported by system_v1 and system_v2
+quint/tank_pump/system_v1.qnt      thin wrapper importing controller_v1.qnt
+quint/tank_pump/system_v2.qnt      thin wrapper importing controller_v2.qnt
+quint/tank_pump/network.qnt        ESP-NOW network and bench faults
 quint/tank_pump/controller_v1.qnt       module controller, stale-reading bug
 quint/tank_pump/controller_v2.qnt       module controller, 3 s freshness rule
 quint/tank_pump/controller_proof_v1.qnt Veil proof wrapper for controller_v1 (must fail)
