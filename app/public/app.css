@@ -234,3 +234,41 @@ body[data-stage="chat"] .panel { display: none; }
   .limits li { display: inline; }
   .limits li + li::before { content: " / "; color: var(--rule); }
 }
+
+/* Bench log (LARP stage). One colour per event; faulted frames and refused acks in red. */
+.bench { display: grid; gap: 8px; }
+.bench h3 { margin: 0; }
+.bench-status.on { color: var(--pass); }
+.bench-status.off { color: var(--stale); }
+.bench-cmds, .bench-bar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.bench-cmds .fault { display: inline-flex; gap: 4px; align-items: center; font-family: var(--mono); font-size: 13px; }
+.bench-cmds input[type=number] { width: 5em; }
+.bench-cmds .clear { font-weight: 600; }
+.bench-note { min-height: 1.3em; margin: 0; font-family: var(--mono); font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.bench-note.bad { color: var(--fail); }
+.bench .legend { display: inline-flex; gap: 8px; font-family: var(--mono); font-size: 12px; }
+.bench-head, .bench-row { display: grid; grid-template-columns: 6em 3.5em 12em 1fr; gap: 8px; }
+.bench-head { font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--rule); }
+.bench-log { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow-y: auto; font-family: var(--mono); font-size: 12px; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); }
+.bench-row { padding: 1px 6px; border-left: 3px solid transparent; }
+.bench-row .t, .bench-row .step { color: var(--muted); text-align: right; }
+.bench-row .what { overflow-wrap: anywhere; }
+.bench-row.text { color: var(--muted); opacity: .65; }
+.bench-row.sent { color: var(--water); }
+.bench-row.link { color: var(--fail); }
+.ev-msg { border-left-color: var(--water); }
+.ev-msg b, .legend .ev-msg { color: var(--water); }
+.ev-plant { border-left-color: var(--muted); }
+.ev-plant b, .legend .ev-plant { color: var(--muted); }
+.ev-relay { border-left-color: #7a4fb0; }
+.ev-relay b, .legend .ev-relay { color: #7a4fb0; }
+.ev-fault { border-left-color: var(--stale); background: var(--stale-soft); }
+.ev-fault b, .legend .ev-fault { color: var(--stale); }
+.ev-ack { border-left-color: var(--pass); }
+.ev-ack b, .legend .ev-ack { color: var(--pass); }
+.ev-bad, .ev-faulted { border-left-color: var(--fail); }
+.ev-bad b, .ev-faulted b { color: var(--fail); }
+@media (max-width: 640px) {
+  .bench-head, .bench-row { grid-template-columns: 4.5em 2.5em 1fr; }
+  .bench-head span:nth-child(3), .bench-row .who { display: none; }
+}

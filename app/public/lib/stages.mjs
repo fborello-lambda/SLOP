@@ -12,7 +12,7 @@ export const STAGES = [
   { id: 'hardware', label: 'Hardware' },
   { id: 'build', label: 'Build' },
   { id: 'flash', label: 'Flash', notYet: 42 },
-  { id: 'larp', label: 'LARP', notYet: 43 },
+  { id: 'larp', label: 'LARP' },
   { id: 'proof', label: 'Proof', beta: true },
   { id: 'report', label: 'Report', notYet: 44 },
 ];

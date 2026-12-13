@@ -40,6 +40,8 @@ Open this link once: http://127.0.0.1:5173/?launch=<code>
 | `SLOP_AGENT` | `claude` | Name of the agent adapter in `server/agents/registry.mjs`. |
 | `SLOP_AGENT_BIN`, `SLOP_AGENT_MODEL` | none | Program and model of the agent CLI. |
 | `SLOP_TURN_TIMEOUT_MS` | 30 minutes | Longest agent turn. Then the backend kills it. |
+| `SLOP_BENCH_PORT` | none | Serial port of the bench, best a `/dev/serial/by-id/...` path. The backend opens it once at start (that resets the bench) and opens no other port. Without it the bench panel shows the bench as off. |
+| `SLOP_BENCH_ACK_MS` | 2000 | How long a bench command waits for its `ack`. |
 
 ## Agent
 
@@ -57,6 +59,11 @@ The browser sends these messages over `/ws`. `project` is a project id from `/ap
 | `{ "type": "chat", "text": "...", "project": "." }` | Starts a turn. The reply comes at once. The turn arrives as `{ "type": "agent", "project", "event" }` messages, up to `turn_end`. |
 | `{ "type": "cancel", "project": "." }` | Ends the running turn. |
 | `{ "type": "reset", "project": "." }` | Ends the running turn and forgets the conversation of this project. Other projects keep theirs. |
+| `{ "type": "bench_cmd", "cmd": { "cmd": "fault", "kind": "drop", "on": true } }` | Checks the command with `public/lib/benchcmd.mjs`, gives it an id, writes `@C` to the bench and replies with the `ack` once the bench acks ok. A bad command, `ok: false` or no ack in time is an `error`. |
+| `{ "type": "bench_log" }` | Replies with the newest bench lines. Every new line arrives as `{ "type": "bench", "line" }`. |
+
+`GET /api/bench/stream` streams the same bench lines as server-sent events, for curl.
+`node app/scripts/bench-cmd.mjs "<launch link>" '{"cmd":"clear"}'` sends one bench command to a running backend.
 
 `node app/scripts/smoke-chat.mjs "<launch link>" "hello"` sends one message to a running backend and prints the events. A turn of a real agent spends tokens of your account.
 
@@ -94,6 +101,8 @@ node app/scripts/screenshot.mjs "<launch link>" out/ui
 | `server/config.mjs` | Environment, the projects, the `slop` binary, the MCP config, the agent's tools and prompt. |
 | `server/agents/` | The adapter registry, the one adapter, the session of one chat and the pool with one session per project. |
 | `server/lines.mjs` | Splits a stream into lines. |
+| `server/bench/` | The bench port: open it once (`serial.mjs`), split lines and match acks (`link.mjs`), stream lines and answer `bench_cmd` (`service.mjs`). |
+| `public/lib/benchcmd.mjs`, `public/lib/benchlog.mjs` | The one bench command check, used by the page and the backend, and the `@L` line parser. |
 | `server/project.mjs` | Read-only project data for the stages, under `/api/`. |
 | `server/reference/` | Reference diagrams of the demo, shown until `slop gen` writes diagrams. |
 | `public/app.js`, `public/ui/` | The page: state and backend calls in `app.js`, views without state in `ui/`. |
