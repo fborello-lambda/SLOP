@@ -46,6 +46,9 @@ pub enum Cmd {
     Check {
         #[command(flatten)]
         run: RunArgs,
+        /// Run bounded exhaustive model checking (`quint verify` / Apalache, needs JDK 21+)
+        #[arg(long, alias = "verify")]
+        exhaustive: bool,
         /// Show the full Quint output
         #[arg(short, long)]
         verbose: bool,
@@ -247,10 +250,16 @@ fn main() -> ExitCode {
 fn run(cli: &Cli) -> Result<()> {
     // Each slice replaces its stub arm with `<module>::run(...)`.
     match &cli.command {
-        Cmd::Check { run, verbose, json } => quint::run_check(
+        Cmd::Check {
+            run,
+            exhaustive,
+            verbose,
+            json,
+        } => quint::run_check(
             cli.config.as_deref(),
             cli.spec.as_deref(),
             run,
+            *exhaustive,
             *verbose,
             *json,
         ),

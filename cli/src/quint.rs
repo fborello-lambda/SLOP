@@ -167,6 +167,54 @@ impl Quint {
         }
     }
 
+    /// Runs bounded exhaustive model checking with `quint verify` (Apalache, needs JDK 21+).
+    pub fn verify(
+        &self,
+        spec: &Path,
+        invariant: &str,
+        max_steps: u32,
+        verbose: bool,
+        itf: &Path,
+    ) -> Result<Outcome> {
+        let itf_path = self.root.join(itf);
+        remove_if_present(&itf_path)?;
+        let mut out_itf = OsString::from("--out-itf=");
+        out_itf.push(itf);
+        let args: Vec<OsString> = vec![
+            "verify".into(),
+            spec.into(),
+            format!("--invariant={invariant}").into(),
+            format!("--max-steps={max_steps}").into(),
+            out_itf,
+        ];
+        if verbose {
+            log_command(&args);
+        }
+        let output = self.run_captured(args)?;
+        if output.status.success() {
+            if verbose {
+                self.forward_output(&output);
+            }
+            Ok(Outcome::Holds)
+        } else if is_verify_violation(&output.stdout, &output.stderr, &itf_path) {
+            if verbose {
+                self.forward_output(&output);
+            }
+            Ok(Outcome::Violated)
+        } else {
+            let _ = remove_if_present(&itf_path);
+            self.forward_output(&output);
+            Err(exit::child_failed(
+                output.status.code(),
+                format!(
+                    "quint verify failed while checking invariant `{invariant}` on {} \
+                     (Apalache requires JDK 21+)",
+                    spec.display()
+                ),
+            ))
+        }
+    }
+
     fn run_expect_success(
         &self,
         args: Vec<OsString>,
@@ -239,16 +287,29 @@ fn is_invariant_violation(stderr: &[u8]) -> bool {
     stderr.contains("error: Invariant violated") && !stderr.contains("error: Runtime error")
 }
 
+fn is_verify_violation(stdout: &[u8], stderr: &[u8], itf_path: &Path) -> bool {
+    let stdout = String::from_utf8_lossy(stdout);
+    let stderr = String::from_utf8_lossy(stderr);
+    let has_runtime_error = stderr.contains("error: Runtime error");
+    let mentions_violation = stderr.contains("error: Invariant violated")
+        || stderr.contains("Invariant violated")
+        || stdout.contains("Invariant violated")
+        || stdout.contains("[violation]");
+    !has_runtime_error && (mentions_violation || itf_path.is_file())
+}
+
 /// Entry point for `slop check`.
 pub fn run_check(
     config: Option<&Path>,
     spec_override: Option<&Path>,
     args: &RunArgs,
+    exhaustive: bool,
     verbose: bool,
     json: bool,
 ) -> Result<()> {
     let mut spec_label = None;
     let mut invariant = None;
+    let mut resolved_settings = None;
     let result = (|| -> Result<()> {
         let project = Project::load(config)?;
         invariant = Some(project.manifest.invariant.clone());
@@ -256,10 +317,14 @@ pub fn run_check(
         spec_label = Some(generate::slash(&spec));
         let quint = Quint::find(&project.root)?.with_quiet_stdout(json);
         let settings = args.settings(project.manifest.quint);
-        check(&project, &quint, &spec, settings, args.seed, verbose)
+        resolved_settings = Some(settings);
+        check_with_mode(
+            &project, &quint, &spec, settings, args.seed, exhaustive, verbose,
+        )
     })();
     if json {
-        let payload = match &result {
+        let mode = if exhaustive { "exhaustive" } else { "simulate" };
+        let mut payload = match &result {
             Ok(()) => JsonVerdict::ok("check", "holds"),
             Err(err)
                 if err
@@ -271,13 +336,21 @@ pub fn run_check(
             Err(err) => JsonVerdict::fail("check", "error", err),
         }
         .spec(spec_label)
-        .invariant(invariant);
+        .invariant(invariant)
+        .field("mode", serde_json::json!(mode));
+        if let Some(settings) = resolved_settings {
+            payload = payload.field("max_steps", serde_json::json!(settings.max_steps));
+            if !exhaustive {
+                payload = payload.field("max_samples", serde_json::json!(settings.max_samples));
+            }
+        }
         payload.print();
     }
     result
 }
 
 /// Runs `typecheck`, optional `test`, and `run --invariant` for one spec.
+#[allow(dead_code)]
 pub fn check(
     project: &Project,
     quint: &Quint,
@@ -286,11 +359,24 @@ pub fn check(
     seed: Option<u64>,
     verbose: bool,
 ) -> Result<()> {
+    check_with_mode(project, quint, spec, settings, seed, false, verbose)
+}
+
+fn check_with_mode(
+    project: &Project,
+    quint: &Quint,
+    spec: &Path,
+    settings: QuintSettings,
+    seed: Option<u64>,
+    exhaustive: bool,
+    verbose: bool,
+) -> Result<()> {
     let invariant = &project.manifest.invariant;
 
     quint.typecheck(spec, verbose)?;
     let text = fs::read_to_string(project.root.join(spec))
         .with_context(|| format!("cannot read {}", spec.display()))?;
+    warn_constants_above_budget(&text, settings.max_steps);
     if has_tests(&text) {
         quint.test(spec, verbose)?;
     } else if verbose {
@@ -303,15 +389,33 @@ pub fn check(
     // A private folder, removed on drop, so no other user can plant the file.
     let scratch = tempfile::tempdir().context("cannot create a temporary folder")?;
     let itf = scratch.path().join("check.itf.json");
-    let options = SimulateOptions {
-        settings,
-        seed,
-        mbt: false,
-        verbose,
+    let outcome = if exhaustive {
+        quint.verify(spec, invariant, settings.max_steps, verbose, &itf)?
+    } else {
+        let options = SimulateOptions {
+            settings,
+            seed,
+            mbt: false,
+            verbose,
+        };
+        quint.simulate(spec, invariant, options, &itf)?
     };
-    match quint.simulate(spec, invariant, options, &itf)? {
+    match outcome {
         Outcome::Holds => {
-            eprintln!("slop: invariant `{invariant}` holds on {}", spec.display());
+            if exhaustive {
+                eprintln!(
+                    "slop: invariant `{invariant}` holds on {} (exhaustive up to {} steps via Apalache)",
+                    spec.display(),
+                    settings.max_steps
+                );
+            } else {
+                eprintln!(
+                    "slop: invariant `{invariant}` holds on {} (simulated {} samples, up to {} steps — not a proof)",
+                    spec.display(),
+                    settings.max_samples,
+                    settings.max_steps
+                );
+            }
             Ok(())
         }
         Outcome::Violated => Err(Verdict {
@@ -323,6 +427,50 @@ pub fn check(
         }
         .into()),
     }
+}
+
+/// Warns when a step/pulse/cycle/count constant in `spec_text` exceeds `max_steps`,
+/// since a bounded check cannot reach that threshold.
+fn warn_constants_above_budget(spec_text: &str, max_steps: u32) {
+    for (name, value) in step_constants_above_budget(spec_text, max_steps) {
+        eprintln!(
+            "slop: warning: constant `{name} = {value}` exceeds max_steps ({max_steps}); \
+             raise --max-steps or [quint].max_steps to reach it"
+        );
+    }
+}
+
+fn step_constants_above_budget(spec_text: &str, max_steps: u32) -> Vec<(String, u64)> {
+    let mut out = Vec::new();
+    for line in spec_text.lines() {
+        let code = line.split_once("//").map_or(line, |(c, _)| c).trim();
+        let Some(rest) = code
+            .strip_prefix("pure val ")
+            .or_else(|| code.strip_prefix("val "))
+        else {
+            continue;
+        };
+        let Some((lhs, rhs)) = rest.split_once('=') else {
+            continue;
+        };
+        let name = lhs.split(':').next().unwrap_or("").trim();
+        let upper = name.to_ascii_uppercase();
+        if upper.ends_with("_MS") || upper == "MS" {
+            continue;
+        }
+        let is_step_counter = ["PULSE", "TICK", "STEP", "CYCLE", "COUNT"]
+            .iter()
+            .any(|kw| upper.contains(kw));
+        if !is_step_counter {
+            continue;
+        }
+        if let Ok(value) = rhs.trim().parse::<u64>()
+            && value > u64::from(max_steps)
+        {
+            out.push((name.to_string(), value));
+        }
+    }
+    out
 }
 
 /// Entry point for `slop trace` (without `--itf`).
