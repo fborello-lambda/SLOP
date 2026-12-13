@@ -122,9 +122,28 @@ affects.
 
 ## Files
 
-No tool writes a spec file or `slop.toml`. You propose the full text of each
-spec file, with its path, and each `slop.toml` change in the chat. The app
-shows the change to the user and writes it only after the user presses Apply.
+No tool writes a spec file or `slop.toml`. You propose each file in the chat,
+and the app writes it only after the user presses Apply.
+
+Write a proposed file as a fenced block. The first line of the block names the
+path with `file=`. The block holds the whole text of the file, never a part of
+it and never a diff:
+
+````text
+```quint file=quint/<system>/<file>.qnt
+<the whole text of the file>
+```
+````
+
+- The app can write only `slop.toml` and `quint/<system>/<file>.qnt`. For any
+  other path it shows the text without an Apply button.
+- Put every file that belongs to one change in the same message. The user can
+  then apply them together.
+- The app shows the user the difference to the file on disk. Say in one or two
+  sentences what the change does and why.
+- After the user applies a file, the app runs `slop check` and shows the result
+  to the user. You do not see that result.
+
 Call `check` only after the user says the files are in place. Until then, say
 that the spec is proposed, not checked.
 

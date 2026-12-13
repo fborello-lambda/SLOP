@@ -1,7 +1,8 @@
 // The stage rail. Every stage always has a status. It comes from two places: what the backend finds on
 // disk (/api/stages), and the results of the agent's slop tool calls in this chat. A tool_call and its
 // tool_result share an id, and the first line of the result text is "<tool>: <verdict>". When a stage
-// gets a new result, every later stage that had one turns stale: its input changed. Pure: no DOM.
+// gets a new result, every later stage that had one turns stale: its input changed. An Apply writes
+// spec files, so it turns every result stale, and the slop check after it sets the spec stage. Pure: no DOM.
 
 // `notYet` is the issue that builds the stage. Until then the stage says so, and shows no empty panel.
 export const STAGES = [
@@ -90,10 +91,34 @@ function withoutRunning(state) {
   return { results, calls: {} };
 }
 
+// An Apply wrote slop.toml or a spec file: no earlier result of this chat stands.
+function allStale(state) {
+  if (!Object.values(state.results).some((r) => HAS_RESULT.has(r.status))) return state;
+  const results = {};
+  for (const [id, r] of Object.entries(state.results)) results[id] = HAS_RESULT.has(r.status) ? { ...r, status: 'stale' } : r;
+  return { ...state, results };
+}
+
+// The slop check that the backend runs after an Apply. It checks the project spec, so it sets the spec stage.
+const APPLY_CHECK = 'slop check after Apply';
+function applyCheck(state, msg) {
+  const now = { verdict: null, note: null, ...state.results.spec };
+  if (msg.state === 'running') return { ...state, results: { ...state.results, spec: { ...now, status: 'running' } } };
+  if (msg.state !== 'done') return state;
+  if (msg.ok === true) return setResult(state, 'spec', { status: 'pass', verdict: 'holds', note: APPLY_CHECK });
+  if (msg.ok === false) return setResult(state, 'spec', { status: 'fail', verdict: 'failed', note: APPLY_CHECK });
+  // No verdict: the stage does not keep "running", and it does not get a result. The verdict of an
+  // earlier check goes with the running status: it was about other files.
+  const spec = now.status === 'running' ? { ...now, status: null, verdict: null } : { status: null, ...now };
+  return { ...state, results: { ...state.results, spec: { ...spec, note: `${APPLY_CHECK}: no verdict` } } };
+}
+
 // projectSpec is the spec in slop.toml. A check that names another spec (the demo's v1, which must fail)
 // is a note. It does not set the result of the stage. The same holds while the project spec is not known.
 export function reduceResults(state, msg, { projectSpec = null } = {}) {
   if (msg?.type === 'reconnected') return withoutRunning(state);
+  if (msg?.type === 'files') return allStale(state);
+  if (msg?.type === 'check') return applyCheck(state, msg);
   if (msg?.type !== 'agent') return state;
   const e = msg.event ?? {};
   if (e.type === 'reset') return initialResults();

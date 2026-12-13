@@ -7,19 +7,23 @@
 // What it does: copies slop.toml, the Quint specs and the generated logic of this repo into a temporary
 // project folder, adds demo files under out/ (two build manifests, a board drawing, a proof file marked
 // as demo data), and starts the real HTTP server on it. The chat is scripted: every browser that connects
-// gets one short turn, and a message gets the same turn back.
+// gets one short turn, and a message gets the same turn back. The turn proposes three files, so the Apply
+// cards show: a spec file and slop.toml with a small diff, and a path that the app refuses.
 //
 // What it does not do: it starts no agent, runs no slop command, opens no serial port and writes nothing
-// to this repo. The hashes and the proof result in out/ are made up, and say so.
+// to this repo. Apply writes nothing either: it answers with scripted messages that say so. The hashes
+// and the proof result in out/ are made up, and say so.
 import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { existsSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readProjectFile } from '../server/files.mjs';
 import { createHub } from '../server/hub.mjs';
 import { startAppServer } from '../server/http.mjs';
 import { createProjectApi } from '../server/project.mjs';
+import { allowedPath } from '../public/lib/proposals.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const port = Number(process.env.PORT ?? 5199);
@@ -74,6 +78,24 @@ await put('out/proof.json', JSON.stringify({
   beta: true,
 }, null, 2));
 
+// The proposals come from the real files with a few lines changed, so each diff is small. A change that
+// no longer finds its line stops the script: a silent miss would show an empty diff.
+function edit(name, text, changes) {
+  for (const [from, to] of changes) {
+    if (!text.includes(from)) throw new Error(`the demo proposal no longer fits ${name}: ${JSON.stringify(from)} is gone`);
+    text = text.replace(from, to);
+  }
+  return text.endsWith('\n') ? text : `${text}\n`;
+}
+const SPEC = 'quint/tank_pump/system_v2.qnt';
+const specText = edit(SPEC, await readFile(join(repo, SPEC), 'utf8'), [
+  ['// Thin wrapper over system_common.qnt that selects controller_v2.', '// Thin wrapper over system_common.qnt that selects controller_v2.\n// Demo proposal. Nobody applies it.'],
+  ['  // Helpers for tests and relay_sweep.mjs.', '  // Helpers for the tests.'],
+  ['  // ---------- version 2 tests ----------', '  // ---------- tests of version 2 (demo change) ----------'],
+]);
+const tomlText = edit('slop.toml', toml, [['max_samples = 1000', 'max_samples = 2000']]);
+const fence = (lang, path, text) => `\`\`\`${lang} file=${path}\n${text}\`\`\``;
+
 const PROJECT = '.';
 const turn = [
   { type: 'turn_start' },
@@ -83,6 +105,16 @@ const turn = [
   { type: 'tool_call', id: 't2', server: 'slop', tool: 'generate', input: {} },
   { type: 'tool_result', id: 't2', ok: false, text: 'generate is not available yet.' },
   { type: 'text', text: 'The lines above show how a tool call and its result look. They are not results.' },
+  {
+    type: 'text',
+    text: [
+      'Demo proposals. The page shows each file as a card. The app refuses the path of the first one:',
+      fence('c', 'firmware/controller/components/logic/logic.c', '/* Demo: a generated file. The app never writes it. */\n'),
+      'Apply writes nothing in this demo. It only shows how the cards and the check result look.',
+      fence('toml', 'slop.toml', tomlText),
+      fence('quint', SPEC, specText),
+    ].join('\n'),
+  },
   { type: 'turn_end' },
 ];
 
@@ -101,6 +133,22 @@ hub.handle('chat', async () => {
   return {};
 });
 hub.handle('cancel', async () => ({}));
+// Apply in the demo writes NOTHING. It answers as the backend does, then sends the messages that follow a
+// real write, with a check result that says what did not happen.
+hub.handle('apply', async (m) => {
+  const list = Array.isArray(m.files) ? m.files : [];
+  if (list.length === 0) throw new Error('apply needs at least one file');
+  const files = list.map((f) => {
+    if (!allowedPath(f?.path) || typeof f.text !== 'string') throw new Error(`path not allowed: ${JSON.stringify(f?.path)}`);
+    return { path: f.path, bytes: Buffer.byteLength(f.text), sha256: createHash('sha256').update(f.text).digest('hex') };
+  });
+  // Not in `playing`: a second browser that connects must not cancel these.
+  const later = (ms, msg) => setTimeout(() => hub.publish({ ...msg, project: PROJECT }), ms).unref();
+  later(50, { type: 'files', files });
+  later(200, { type: 'check', state: 'running' });
+  later(1200, { type: 'check', state: 'done', ok: null, code: null, text: 'Demo, nothing was written and nothing was checked. The file on disk is the same as before.' });
+  return { files };
+});
 hub.handle('reset', async () => {
   hub.publish({ type: 'agent', project: PROJECT, event: { type: 'reset' } });
   return {};
@@ -115,7 +163,8 @@ const server = await startAppServer({
     },
   },
   publicDir: join(repo, 'app/public'),
-  api: createProjectApi({ projects: [{ id: PROJECT, dir: root }] }),
+  // The file on disk for a diff comes from the real reader. It only reads.
+  api: { ...createProjectApi({ projects: [{ id: PROJECT, dir: root }] }), '/api/file': async (url) => readProjectFile(root, url.searchParams.get('path') ?? '') },
   port,
 });
 console.log(`SLOP demo page on ${server.url}. Demo data only: no agent, no board.`);
