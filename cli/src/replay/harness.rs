@@ -20,6 +20,7 @@ use tempfile::TempDir;
 
 use crate::config::Lang;
 use crate::generate::model::{Module, Ty};
+use crate::generate::rust as rust_gen;
 
 /// One scalar field of a record, with its dot-separated path.
 #[derive(Clone)]
@@ -92,11 +93,8 @@ pub struct Run {
 }
 
 impl Harness {
-    /// `files` are the generated `logic.c`/`logic.h` for a C node.
+    /// `files` are the generated `logic.c`/`logic.h` (for C) or `logic.rs` (for Rust).
     pub fn build(module: &Module, lang: Lang, files: &[(PathBuf, String)]) -> Result<Self> {
-        if lang != Lang::C {
-            return Err(crate::exit::not_implemented());
-        }
         let dir = tempfile::tempdir().context("cannot create a temporary folder")?;
         let mut c_sources = Vec::new();
         for (path, content) in files {
@@ -117,10 +115,20 @@ impl Harness {
             output: leaves(module, module.output),
             _dir: dir,
         };
-        let main = harness._dir.path().join("replay_main.c");
-        fs::write(&main, harness.c_driver()).context("cannot write the replay driver")?;
-        c_sources.push(main);
-        compile_c(&c_sources, harness._dir.path(), &harness.program)?;
+        match lang {
+            Lang::C => {
+                let main = harness._dir.path().join("replay_main.c");
+                fs::write(&main, harness.c_driver()).context("cannot write the replay driver")?;
+                c_sources.push(main);
+                compile_c(&c_sources, harness._dir.path(), &harness.program)?;
+            }
+            Lang::Rust => {
+                let main = harness._dir.path().join("replay_main.rs");
+                fs::write(&main, harness.rust_driver(module))
+                    .context("cannot write the replay driver")?;
+                compile_rust(&main, &harness.program)?;
+            }
+        }
         Ok(harness)
     }
 
@@ -162,6 +170,63 @@ impl Harness {
         }
         c.push_str("        printf(\"\\n\");\n    }\n}\n");
         c
+    }
+
+    fn rust_driver(&self, module: &Module) -> String {
+        let records = rust_gen::record_names(module);
+        let mut rs = String::from(
+            "// Replay driver written by `slop replay host`.\n\
+             mod logic;\n\n\
+             use std::io::{self, Read as _, Write as _};\n\n",
+        );
+        let print_leaves = |rs: &mut String, indent: &str, var: &str, leaves: &[Leaf]| {
+            for leaf in leaves {
+                let expr = match leaf.kind {
+                    LeafType::Int => format!("{var}.{}", leaf.path),
+                    LeafType::Bool => format!("i32::from({var}.{})", leaf.path),
+                    LeafType::Enum(_) => format!("{var}.{} as i64", leaf.path),
+                };
+                let _ = writeln!(rs, "{indent}write!(out_buf, \" {{}}\", {expr}).unwrap();");
+            }
+        };
+        rs.push_str(
+            "fn main() {\n\
+                 \x20   let mut s = logic::init();\n\
+                 \x20   assert_eq!(logic::state_id(&s), s.mode as u8);\n\
+                 \x20   let mut out_buf = io::BufWriter::new(io::stdout().lock());\n",
+        );
+        print_leaves(&mut rs, "    ", "s", &self.state);
+        rs.push_str(
+            "    writeln!(out_buf).unwrap();\n\
+                 \x20   let mut raw = String::new();\n\
+                 \x20   io::stdin().read_to_string(&mut raw).unwrap();\n\
+                 \x20   let mut tokens = raw.split_whitespace();\n\
+                 \x20   loop {\n",
+        );
+        for i in 0..self.input.len() {
+            let _ = writeln!(
+                rs,
+                "        let Some(t{i}) = tokens.next() else {{ break; }};\n\
+                 \x20       let v{i}: i64 = t{i}.parse().unwrap();"
+            );
+        }
+        let mut idx = 0usize;
+        let input_expr = build_rust_record(module, &records, module.input, &mut idx);
+        let _ = writeln!(rs, "        let input = {input_expr};");
+        rs.push_str(
+            "        let (next, out) = logic::step(&s, &input);\n\
+                 \x20       s = next;\n\
+                 \x20       assert_eq!(logic::state_id(&s), s.mode as u8);\n",
+        );
+        print_leaves(&mut rs, "        ", "s", &self.state);
+        print_leaves(&mut rs, "        ", "out", &self.output);
+        rs.push_str(
+            "        writeln!(out_buf).unwrap();\n\
+                 \x20   }\n\
+                 \x20   out_buf.flush().unwrap();\n\
+                 }\n",
+        );
+        rs
     }
 
     /// Runs the logic on `inputs`, one per step, each in the order of `self.input`.
@@ -316,4 +381,66 @@ fn compile_c(sources: &[PathBuf], include: &Path, program: &Path) -> Result<()> 
         String::from_utf8_lossy(&output.stderr)
     );
     Ok(())
+}
+
+/// Compiles `source` (which includes `mod logic;`) into `program` with `rustc`.
+fn compile_rust(source: &Path, program: &Path) -> Result<()> {
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let mut cmd = Command::new(&rustc);
+    cmd.arg("--edition=2021")
+        .arg("-D")
+        .arg("warnings")
+        .arg(source)
+        .arg("-o")
+        .arg(program);
+    let output = crate::proc::output(&mut cmd).with_context(|| {
+        format!(
+            "cannot run the Rust compiler {}. Install rustc, or set RUSTC",
+            Path::new(&rustc).display()
+        )
+    })?;
+    ensure!(
+        output.status.success(),
+        "the Rust compiler failed on the generated logic:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
+}
+
+/// Builds a Rust struct literal for record `index`, consuming `v{idx}` locals
+/// in the same leaf order as [`leaves`].
+fn build_rust_record(module: &Module, records: &[String], index: usize, idx: &mut usize) -> String {
+    let mut fields = Vec::new();
+    for (name, ty) in &module.records[index].fields {
+        let value = match *ty {
+            Ty::Int => {
+                let i = *idx;
+                *idx += 1;
+                format!("v{i} as i32")
+            }
+            Ty::Bool => {
+                let i = *idx;
+                *idx += 1;
+                format!("v{i} != 0")
+            }
+            Ty::Enum(e) => {
+                let i = *idx;
+                *idx += 1;
+                let enum_name = &module.enums[e].name;
+                let arms: Vec<String> = module.enums[e]
+                    .variants
+                    .iter()
+                    .enumerate()
+                    .map(|(v, variant)| format!("{v} => logic::{enum_name}::{variant}"))
+                    .collect();
+                format!(
+                    "match v{i} {{ {}, _ => panic!(\"bad enum {{}}\", v{i}) }}",
+                    arms.join(", ")
+                )
+            }
+            Ty::Record(r) => build_rust_record(module, records, r, idx),
+        };
+        fields.push(format!("{name}: {value}"));
+    }
+    format!("logic::{} {{ {} }}", records[index], fields.join(", "))
 }
