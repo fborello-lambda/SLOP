@@ -1,0 +1,2 @@
+# `slop emu tank`: esp-emu settings for this image.
+ready = "logic init"
