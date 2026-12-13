@@ -13,15 +13,17 @@ const app = {
   projectId: null,
   project: null, // /api/project of the chosen project, or null without a slop.toml
   disk: null, // /api/stages
-  chats: new Map(), // project id -> { log, results, calls, busy }
+  loadError: null, // why the project data could not be read
+  chats: new Map(), // project id -> { log, results, calls, busy, spec }
   selected: 'chat', // the stage chosen in the rail
   shown: 'diagram', // the stage in the panel. On a wide screen the chat sits next to it.
   logicNode: null,
   link: null,
 };
 
+// `spec` is the spec of the project's slop.toml, once the page has read it.
 function chatOf(id = app.projectId) {
-  if (!app.chats.has(id)) app.chats.set(id, { log: h('ol', { class: 'chat-log', 'aria-live': 'polite' }), results: initialResults(), calls: new Map(), busy: false });
+  if (!app.chats.has(id)) app.chats.set(id, { log: h('ol', { class: 'chat-log', 'aria-live': 'polite' }), results: initialResults(), calls: new Map(), busy: false, spec: null });
   return app.chats.get(id);
 }
 
@@ -47,11 +49,10 @@ function onLinkState(s) {
     if (s.reconnected) {
       // Whatever ran during the gap is lost: no tool_result will come.
       for (const [id, chat] of app.chats) {
-        chat.busy = false;
         chat.results = reduceResults(chat.results, { type: 'reconnected' });
+        chat.calls.clear();
         addChat('system', 'Connected again. Anything that ran during the gap is not shown.', id);
       }
-      renderChatState();
       loadProject();
     }
   } else if (s.state === 'session') {
@@ -76,7 +77,8 @@ async function refreshStatus() {
     renderChatState();
     $('project-box').hidden = projects.length < 2;
     $('project').replaceChildren(...projects.map((p) => h('option', { value: p.id, selected: p.id === app.projectId ? true : null }, p.id === '.' ? 'this repo' : p.id)));
-    setLink(app.status.agent ? `Connected. Agent ${app.status.agent}.` : 'Connected. The agent is off: build slop with cargo build -p slop.', 'ok');
+    if (app.status.demo) setLink('Demo data. No agent, no tool and no board ran.', 'demo');
+    else setLink(app.status.agent ? `Connected. Agent ${app.status.agent}.` : 'Connected. The agent is off: build slop with cargo build -p slop.', 'ok');
     renderRail();
   } catch {
     // the status line keeps its last text
@@ -85,16 +87,18 @@ async function refreshStatus() {
 
 function onServer(m) {
   if (m.type === 'error') return addChat('error', m.message);
-  if (m.type !== 'agent') return;
+  if (m.type !== 'agent' || !m.event) return;
   const id = m.project ?? app.projectId;
   const chat = chatOf(id);
   const before = chat.results;
-  chat.results = reduceResults(chat.results, m, { projectSpec: id === app.projectId ? app.project?.spec ?? null : null });
+  chat.results = reduceResults(before, m, { projectSpec: chat.spec });
   onAgent(m.event, id);
   if (id !== app.projectId) return;
   if (chat.results !== before) renderRail();
-  // A turn may have written files: a spec, generated logic, a build.
-  if (m.event.type === 'turn_end' || (m.event.type === 'tool_result' && m.event.ok)) loadProject();
+  // A turn may have written files: a spec, generated logic, a build. The panel is drawn again only when
+  // the turn ends, or when a tool of the shown stage passed. So a person who reads it is not disturbed.
+  if (m.event.type === 'turn_end') loadProject();
+  else if (m.event.type === 'tool_result' && m.event.ok) loadProject({ panel: before.calls[m.event.id]?.stage === app.shown });
 }
 
 // ---------- stages ----------
@@ -106,15 +110,21 @@ function select(id) {
   if (id !== 'chat') app.shown = id;
   document.body.dataset.stage = id;
   // On a phone the list of stages closes, so the stage itself is on the screen.
-  if (!WIDE.matches) $('rail-box').open = false;
+  const closed = !WIDE.matches && $('rail-box').open;
+  if (closed) $('rail-box').open = false;
   renderRail();
-  if (id === 'chat') $('chat-input').focus({ preventScroll: true });
-  else renderPanel();
+  if (id === 'chat') return $('chat-input').focus({ preventScroll: true });
+  if (closed) $('rail-summary').focus({ preventScroll: true });
+  renderPanel();
 }
 
 function renderRail() {
   const all = views();
-  $('rail').replaceChildren(...railButtons(all, app.selected, app.shown, select));
+  const rail = $('rail');
+  // The buttons are made again, so the one with the keyboard focus gets it back.
+  const focused = rail.contains(document.activeElement) ? document.activeElement.dataset.stage : null;
+  rail.replaceChildren(...railButtons(all, app.selected, app.shown, select));
+  if (focused) rail.querySelector(`[data-stage="${focused}"]`)?.focus({ preventScroll: true });
   const now = all.find((v) => v.id === app.selected);
   $('rail-summary').replaceChildren(h('span', {}, `Stage ${now.n} of ${all.length}: ${now.label}`), h('span', { class: `s ${now.status}` }, now.text));
   const shown = all.find((v) => v.id === app.shown);
@@ -131,15 +141,15 @@ function viz() {
   return vizPromise;
 }
 
-const imageUrls = new Map();
+// The board drawings of the panel that is on screen. A new draw reads the files again, so an old
+// drawing never stays next to a new hash.
+const boardUrls = [];
 async function boardImage(board, file) {
-  const key = `${app.projectId}/${board.node}/${file}`;
-  if (!imageUrls.has(key)) {
-    const { svg } = await api('/api/hardware/svg', { node: board.node, file });
-    // As an image, an SVG runs no script and loads nothing.
-    imageUrls.set(key, URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })));
-  }
-  return imageUrls.get(key);
+  const { svg } = await api('/api/hardware/svg', { node: board.node, file });
+  // As an image, an SVG runs no script and loads nothing.
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  boardUrls.push(url);
+  return url;
 }
 
 const LOADERS = {
@@ -161,7 +171,11 @@ const LOADERS = {
       renderPanel();
     });
   },
-  hardware: async () => hardwarePanel(await api('/api/hardware'), boardImage),
+  async hardware() {
+    const boards = await api('/api/hardware');
+    for (const url of boardUrls.splice(0)) URL.revokeObjectURL(url);
+    return hardwarePanel(boards, boardImage);
+  },
   build: async () => buildPanel(await api('/api/build')),
   proof: async () => proofPanel(await api('/api/proof').catch((err) => (err.status === 404 ? null : Promise.reject(err)))),
 };
@@ -171,15 +185,17 @@ async function renderPanel() {
   const view = views().find((v) => v.id === app.shown);
   const body = $('panel-body');
   const turn = ++drawing;
+  const say = (text) => body.replaceChildren(h('p', { class: 'empty' }, text));
   body.dataset.stage = view.id;
   if (!LOADERS[view.id]) return body.replaceChildren(notYetPanel(view));
+  if (app.loadError) return say(`Could not read the project: ${app.loadError}. The page tries again every 5 s.`);
+  if (app.project?.problem) return say(`${app.project.problem}. Fix slop.toml, or ask the agent in the chat.`);
   try {
     const kids = await LOADERS[view.id]();
     if (turn === drawing) body.replaceChildren(...kids);
   } catch (err) {
     if (turn !== drawing) return;
-    const why = err.status === 404 ? 'This project has no slop.toml yet. Describe the system in the chat first.' : `Could not load this stage: ${err.message}`;
-    body.replaceChildren(h('p', { class: 'empty' }, why));
+    say(err.status === 404 ? 'This project has no slop.toml yet. Describe the system in the chat first.' : `Could not load this stage: ${err.message}`);
   }
 }
 
@@ -195,9 +211,11 @@ function addChat(kind, text, id = app.projectId) {
 
 function renderChatState() {
   const chat = chatOf();
-  if ($('chat-log') !== chat.log) {
+  const onPage = $('chat-log');
+  if (onPage !== chat.log) {
+    onPage.removeAttribute('id');
     chat.log.id = 'chat-log';
-    $('chat-log').replaceWith(chat.log);
+    onPage.replaceWith(chat.log);
   }
   $('chat-send').disabled = chat.busy;
   $('chat-cancel').disabled = !chat.busy;
@@ -228,6 +246,9 @@ function onAgent(e, id) {
       break;
     case 'turn_end':
       chat.busy = false;
+      // A tool call with no result by now was cut. Say so, or the line looks as if it still runs.
+      for (const li of chat.calls.values()) li.append(h('p', { class: 'res fail' }, 'no result: the turn ended'));
+      chat.calls.clear();
       break;
     case 'error':
       if (e.message) addChat('error', e.message, id);
@@ -269,27 +290,41 @@ function setupChat() {
 // ---------- start ----------
 
 let retryTimer = null;
-async function loadProject() {
+let loading = 0;
+// Reads the manifest and the stage statuses of the chosen project. An answer that arrives after a newer
+// load started, or after the project changed, is dropped.
+async function loadProject({ panel = true } = {}) {
   clearTimeout(retryTimer);
+  const turn = ++loading;
   try {
-    app.project = await api('/api/project').catch((err) => (err.status === 404 ? null : Promise.reject(err)));
-    app.disk = await api('/api/stages');
+    const project = await api('/api/project').catch((err) => (err.status === 404 ? null : Promise.reject(err)));
+    const disk = await api('/api/stages');
+    if (turn !== loading) return;
+    const failed = app.loadError !== null;
+    Object.assign(app, { project, disk, loadError: null });
+    chatOf().spec = project?.spec ?? null;
     renderRail();
-    await renderPanel();
+    if (panel || failed) await renderPanel();
   } catch (err) {
-    if (err.status === 401) return;
-    addChat('error', `Could not load the project: ${err.message}. Trying again in 5 s.`);
-    retryTimer = setTimeout(loadProject, 5000);
+    if (turn !== loading || err.status === 401) return;
+    // The reason shows in the panel. The chat is not filled with one line per try.
+    Object.assign(app, { disk: null, loadError: err.message });
+    renderRail();
+    renderPanel();
+    retryTimer = setTimeout(() => loadProject(), 5000);
   }
 }
 
 async function start() {
+  // The link exists before anything can use it. It opens after the first load.
+  app.link = createLink({ onMessage: onServer, onState: onLinkState });
   setupChat();
   $('project').addEventListener('change', (ev) => {
     app.projectId = ev.target.value;
-    app.project = null;
-    app.disk = null;
+    Object.assign(app, { project: null, disk: null, loadError: null, logicNode: null });
     renderChatState();
+    renderRail();
+    $('panel-body').replaceChildren(h('p', { class: 'empty' }, 'Loading.'));
     loadProject();
   });
   // A wide screen always lists the stages. A phone opens the list on a tap.
@@ -302,7 +337,6 @@ async function start() {
   renderChatState();
   renderRail();
   await loadProject();
-  app.link = createLink({ onMessage: onServer, onState: onLinkState });
   app.link.open();
 }
 

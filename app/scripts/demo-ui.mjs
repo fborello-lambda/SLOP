@@ -11,8 +11,8 @@
 //
 // What it does not do: it starts no agent, runs no slop command, opens no serial port and writes nothing
 // to this repo. The hashes and the proof result in out/ are made up, and say so.
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { existsSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -26,6 +26,8 @@ const port = Number(process.env.PORT ?? 5199);
 if (port === 5173) throw new Error('Use another port: 5173 is the real app.');
 
 const root = await mkdtemp(join(tmpdir(), 'slop-demo-ui-'));
+// The folder goes away however the script ends, also when a step below fails.
+process.on('exit', () => rmSync(root, { recursive: true, force: true }));
 const put = async (rel, text) => {
   await mkdir(dirname(join(root, rel)), { recursive: true });
   await writeFile(join(root, rel), text);
@@ -75,12 +77,12 @@ await put('out/proof.json', JSON.stringify({
 const PROJECT = '.';
 const turn = [
   { type: 'turn_start' },
-  { type: 'text', text: 'I will check the spec in slop.toml against the invariant safe.' },
+  { type: 'text', text: 'This is a scripted demo turn. No agent wrote it and no tool ran.' },
   { type: 'tool_call', id: 't1', server: 'slop', tool: 'check', input: {} },
-  { type: 'tool_result', id: 't1', ok: true, text: 'check: holds\nsafe holds on 1000 samples of 400 steps.' },
+  { type: 'tool_result', id: 't1', ok: true, text: 'check: holds (demo, nothing was checked)' },
   { type: 'tool_call', id: 't2', server: 'slop', tool: 'generate', input: {} },
   { type: 'tool_result', id: 't2', ok: false, text: 'generate is not available yet.' },
-  { type: 'text', text: 'The invariant holds on the model. This is a scripted demo turn: no tool ran.' },
+  { type: 'text', text: 'The lines above show how a tool call and its result look. They are not results.' },
   { type: 'turn_end' },
 ];
 
@@ -91,6 +93,7 @@ function play() {
   playing = turn.map((event, i) => setTimeout(() => hub.publish({ type: 'agent', project: PROJECT, event }), 300 + i * 150));
 }
 hub.status('slop', () => false);
+hub.status('demo', () => true); // the page says "Demo data" in its header
 hub.status('agent', () => 'demo');
 hub.status('projects', () => [{ id: PROJECT, busy: false }]);
 hub.handle('chat', async () => {
@@ -119,9 +122,8 @@ console.log(`SLOP demo page on ${server.url}. Demo data only: no agent, no board
 console.log(`Open this link once: ${server.launchUrl()}`);
 
 const stop = async () => {
+  for (const t of playing) clearTimeout(t);
   await server.close();
-  await rm(root, { recursive: true, force: true });
   process.exit(0);
 };
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, stop);

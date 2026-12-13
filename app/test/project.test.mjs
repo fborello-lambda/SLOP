@@ -55,13 +55,13 @@ test('every stage but the chat has a status from disk', async (t) => {
   const stages = await p.get('/api/stages');
   for (const s of STAGES.filter((x) => x.id !== 'chat')) assert.ok(stages[s.id]?.status, `${s.id} has a status`);
   for (const id of ['flash', 'larp', 'report']) assert.equal(stages[id].status, 'notyet');
-  assert.equal(stages.spec.status, 'ready');
+  assert.equal(stages.spec.status, 'ondisk');
   assert.equal(stages.diagram.status, 'sample', 'the reference diagram is marked, not passed off as generated');
   assert.equal(stages.logic.status, 'todo', 'the plant of the bench is not generated');
   assert.equal(stages.logic.note, '1 of 2 generated');
   assert.equal(stages.hardware.status, 'todo');
   assert.equal(stages.build.status, 'todo');
-  assert.equal(stages.proof.status, 'ready');
+  assert.deepEqual([stages.proof.status, stages.proof.text], ['pass', 'proved']);
 
   // The proof stage shows spec and scope as the file gives them.
   const proof = await p.get('/api/proof');
@@ -90,7 +90,51 @@ test('a project without slop.toml still has a status for every stage', async (t)
 test('generated diagrams replace the reference ones', async (t) => {
   const p = project(t, { 'slop.toml': TOML, 'out/gen/tank.dot': 'digraph tank {}', 'out/gen/Bad Name.dot': 'x' });
   assert.deepEqual(await p.get('/api/diagrams'), [{ name: 'tank', dot: 'digraph tank {}', sample: false }]);
-  assert.equal((await p.get('/api/stages')).diagram.status, 'ready');
+  assert.equal((await p.get('/api/stages')).diagram.status, 'ondisk');
+});
+
+test('the proof and build stages say no more than the files do', async (t) => {
+  const proofFile = (result) => JSON.stringify({ backend: 'veil', spec: 'quint/sys.qnt', invariant: 'safe', scope: 's', result });
+  const p = project(t, { 'slop.toml': TOML, 'out/proof.json': proofFile('not_proved'), 'out/tank/manifest.json': '{}' });
+  let stages = await p.get('/api/stages');
+  assert.deepEqual([stages.proof.status, stages.proof.text], ['fail', 'not proved']);
+  assert.equal((await p.get('/api/proof')).beta, undefined, 'a field the file does not give is not made up');
+  assert.equal(stages.build.status, 'todo', 'an empty manifest is no build');
+  assert.equal((await p.get('/api/build'))[0].built, false);
+
+  for (const text of [proofFile('maybe'), 'null', '"x"', '{']) {
+    writeFileSync(join(p.dir, 'out/proof.json'), text);
+    assert.equal((await p.get('/api/stages')).proof.status, 'todo', text);
+  }
+  await assert.rejects(p.get('/api/proof'), is404, 'a proof file that does not parse is not an error of the server');
+
+  writeFileSync(join(p.dir, 'out/tank/manifest.json'), JSON.stringify({ node: 'tank', spec_sha256: HASH, logic_sha256: HASH, merged: { file: 'tank_merged.bin', size: 5 } }));
+  stages = await p.get('/api/stages');
+  assert.equal(stages.build.status, 'ondisk');
+  assert.match(stages.build.note, /not compared/);
+});
+
+test('a slop.toml that does not parse is reported as broken, not as missing', async (t) => {
+  const p = project(t, { 'slop.toml': 'spec = "a.qnt\n[[node' });
+  const info = await p.get('/api/project');
+  assert.match(info.problem, /^slop\.toml does not parse/);
+  assert.deepEqual(info.nodes, []);
+  const stages = await p.get('/api/stages');
+  for (const id of ['spec', 'logic', 'build']) assert.match(stages[id].note, /does not parse/);
+  await assert.rejects(p.get('/api/spec'), is404);
+});
+
+test('a module name from slop.toml never becomes a pattern', async (t) => {
+  const p = project(t, {
+    'slop.toml': TOML.replace('module = "plant"', 'module = "(a+)+$"'),
+    'quint/sys.qnt': `module ${'a'.repeat(40)}!\n`,
+  });
+  const started = Date.now();
+  const src = await p.get('/api/sources', { node: 'bench' });
+  assert.ok(Date.now() - started < 2000, 'no slow pattern runs');
+  assert.equal(src.module, null);
+  assert.deepEqual(src.files.filter((f) => f.role === 'spec'), []);
+  assert.equal((await p.get('/api/project')).bench.module, null);
 });
 
 test('the hardware stage lists the drawings and the hash of the build manifest', async (t) => {
@@ -98,7 +142,7 @@ test('the hardware stage lists the drawings and the hash of the build manifest',
     'slop.toml': TOML,
     'out/hardware/tank/board.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
     'out/hardware/tank/notes.txt': 'no',
-    'out/tank/manifest.json': JSON.stringify({ hardware_sha256: HASH, merged: { file: 'tank_merged.bin', size: 5 } }),
+    'out/tank/manifest.json': JSON.stringify({ node: 'tank', spec_sha256: HASH, logic_sha256: HASH, hardware_sha256: HASH, merged: { file: 'tank_merged.bin', size: 5 } }),
   });
   assert.deepEqual(await p.get('/api/hardware'), [{ node: 'tank', hardware: 'hardware/tank', svgs: ['board.svg'], hardware_sha256: HASH }]);
   assert.deepEqual(await p.get('/api/hardware/svg', { node: 'tank', file: 'board.svg' }), { svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' });

@@ -35,7 +35,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 h2 { font-size: 1rem; }
 h3 { font-size: .95rem; }
 p { margin: .25rem 0; }
-code, pre { font-family: var(--mono); font-size: .85em; }
+code, pre { font-family: var(--mono); font-size: max(.85em, 12px); }
 button, select, input, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
@@ -79,6 +79,8 @@ select, input, textarea {
 }
 .link[data-state="ok"]::before { background: var(--pass); }
 .link[data-state="down"]::before { background: var(--fail); }
+.link[data-state="demo"] { color: var(--stale); font-weight: 600; }
+.link[data-state="demo"]::before { background: var(--stale); }
 
 /* ---------- stage rail ---------- */
 .rail-box { background: var(--surface); border-bottom: 1px solid var(--rule); }
@@ -113,7 +115,7 @@ select, input, textarea {
 }
 .stage .l { grid-area: l; font-size: .9rem; font-weight: 600; line-height: 1.2; }
 .stage .s { grid-area: s; font-size: .8rem; color: var(--muted); line-height: 1.2; }
-.stage.ready .n { border-color: var(--ink); }
+.stage.ready .n, .stage.ondisk .n { border-color: var(--ink); }
 .stage.running .n { border-color: var(--water); animation: pulse 1.2s ease-in-out infinite; }
 .stage.pass .n { border-color: var(--pass); background: var(--pass); color: var(--surface); }
 .stage.fail .n { border-color: var(--fail); background: var(--fail); color: var(--surface); }
@@ -161,7 +163,7 @@ body[data-stage="chat"] .panel { display: none; }
 .chat-form textarea { resize: vertical; min-height: 4.5rem; width: 100%; }
 .chat-actions { display: flex; justify-content: flex-end; gap: .5rem; }
 
-.panel { padding: .9rem; display: flex; flex-direction: column; gap: .8rem; }
+.panel { padding: .9rem; display: flex; flex-direction: column; gap: .8rem; overflow-wrap: anywhere; }
 .panel-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; padding-bottom: .6rem; border-bottom: 1px solid var(--rule); }
 .panel-head h2 { font-size: 1.15rem; }
 .status { margin: 0; font-size: .9rem; color: var(--muted); }

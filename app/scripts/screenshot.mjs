@@ -85,12 +85,17 @@ try {
       problems.push(`browser error: ${m.params.entry.text} ${m.params.entry.url ?? ''}`);
     }
   };
-  const call = (method, params = {}) => new Promise((ok) => {
+  // A browser that stops answering must not hang the script.
+  const call = (method, params = {}) => new Promise((ok, fail) => {
     const n = ++id;
-    pending.set(n, ok);
+    const timer = setTimeout(() => fail(new Error(`the browser did not answer ${method}`)), 20000);
+    pending.set(n, (m) => {
+      clearTimeout(timer);
+      ok(m);
+    });
     ws.send(JSON.stringify({ id: n, method, params }));
   });
-  closeBrowser = () => Promise.race([call('Browser.close'), sleep(3000)]);
+  closeBrowser = () => Promise.race([call('Browser.close').catch(() => {}), sleep(3000)]);
   const evaluate = async (expression) => {
     const r = await call('Runtime.evaluate', { expression, returnByValue: true });
     if (r.result?.exceptionDetails) throw new Error(`the page could not run: ${expression}`);
@@ -120,13 +125,17 @@ try {
         return {
           label: b.querySelector('.l').firstChild.textContent,
           status: b.querySelector('.s').textContent,
-          summary: document.getElementById('rail-summary').textContent,
+          summary: shown(document.getElementById('rail-summary')) ? document.getElementById('rail-summary').textContent : null,
+          railShown: shown(b),
           chat: shown(document.getElementById('chat')),
           panel: shown(document.getElementById('panel')),
           wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         };
       })()`);
       if (!seen.status) problems.push(`${size.name} ${stage}: no status`);
+      // The status must be on the screen: in the rail, or in the summary line when the rail is closed.
+      if (!seen.railShown && !(seen.summary ?? '').includes(seen.status)) problems.push(`${size.name} ${stage}: the status is not on the screen`);
+      if (!seen.chat && !seen.panel) problems.push(`${size.name} ${stage}: neither the chat nor the stage is on the screen`);
       if (seen.wide > 0) problems.push(`${size.name} ${stage}: the page is ${seen.wide} px wider than the screen`);
       const shot = await call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
       const file = join(out, `${size.name}-${String(stages.indexOf(stage) + 1).padStart(2, '0')}-${stage}.png`);

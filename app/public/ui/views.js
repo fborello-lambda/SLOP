@@ -1,6 +1,6 @@
 // Presentational views. Each one takes plain data and returns DOM. None keeps state or talks to the backend.
 import { h } from './dom.js';
-import { sanitizeSvgText } from '../lib/diagram.mjs';
+import { sanitizeSvgText, unsafeAttribute } from '../lib/diagram.mjs';
 
 const empty = (...text) => h('p', { class: 'empty' }, ...text);
 
@@ -39,8 +39,8 @@ export function notYetPanel(v) {
     h('p', {}, NOT_YET[v.id] ?? ''));
 }
 
-// One figure per diagram. The SVG text is cleaned twice: as text (event handlers, javascript: links) and
-// as a tree (script, foreignObject).
+// One figure per diagram. The SVG is cleaned twice: as text and as a tree (event handlers, links,
+// script, foreignObject).
 export function diagramFigures(diagrams) {
   if (diagrams.length === 0) return [empty('No diagram yet. slop gen writes them to out/gen/.')];
   const out = [];
@@ -54,6 +54,9 @@ export function diagramFigures(diagrams) {
     } else {
       const svg = new DOMParser().parseFromString(sanitizeSvgText(d.svg), 'image/svg+xml').documentElement;
       for (const s of svg.querySelectorAll('script, foreignObject')) s.remove();
+      for (const el of [svg, ...svg.querySelectorAll('*')]) {
+        for (const a of [...el.attributes]) if (unsafeAttribute(a.name)) el.removeAttributeNode(a);
+      }
       // Spec ids such as "plant" must not clash with ids of the page.
       for (const el of svg.querySelectorAll('[id]')) el.id = `dg-${d.name}-${el.id}`;
       fig.append(document.importNode(svg, true));
@@ -85,7 +88,7 @@ export function logicPanel(nodes, selected, src, onNode) {
       h('label', {}, 'Node ', select),
       h('p', {}, 'The spec module, and the code that slop gen made from it. Nobody edits a generated file by hand.')),
     src ? h('div', { class: 'code' },
-      col(`Spec module ${src.module}`, src.files.filter((f) => f.role === 'spec'), 'The system spec imports no such module.'),
+      col(src.module ? `Spec module ${src.module}` : 'Spec module', src.files.filter((f) => f.role === 'spec'), 'The system spec imports no such module.'),
       col(`Generated ${src.lang === 'rust' ? 'Rust' : 'C'}`, src.files.filter((f) => f.role === 'logic'), 'Not generated yet. Run slop gen.')) : empty('Pick a node.'),
   ];
 }
@@ -115,7 +118,7 @@ export function hardwarePanel(boards, image) {
 export function buildPanel(builds) {
   if (builds.length === 0) return [empty('slop.toml names no node yet.')];
   return [
-    h('p', { class: 'note' }, 'What slop build wrote to out/<node>/. The bench is flashed with idf.py, never from this page.'),
+    h('p', { class: 'note' }, 'What slop build wrote to out/<node>/. The page does not compare these hashes with the spec on disk. The bench is flashed with idf.py, never from this page.'),
     h('div', { class: 'cards' }, builds.map((b) => h('article', { class: `card ${b.built ? 'ok' : ''}` },
       h('h3', {}, b.node),
       h('p', {}, `${b.target ?? 'no target'}, ${b.lang === 'rust' ? 'Rust' : 'C'} logic`),
@@ -139,5 +142,6 @@ export function proofPanel(proof) {
     h('dl', { class: 'facts' },
       row('result', proof.result), row('spec', proof.spec), row('invariant', proof.invariant),
       row('scope', proof.scope), row('backend', proof.backend), row('beta', proof.beta)),
+    h('p', { class: 'note' }, 'From out/proof.json, shown as the file gives it. The page does not check that the spec is the same as when the proof ran.'),
   ];
 }

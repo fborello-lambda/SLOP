@@ -17,8 +17,10 @@ export const STAGES = [
   { id: 'report', label: 'Report', notYet: 44 },
 ];
 
+// "on disk" says only that the files exist. The page does not compare them with the spec.
 export const STATUS_TEXT = {
   ready: 'ready',
+  ondisk: 'on disk',
   sample: 'reference',
   todo: 'not run',
   off: 'off',
@@ -81,26 +83,30 @@ function setResult(state, id, patch) {
   return { ...state, results };
 }
 
-// projectSpec is the spec in slop.toml. A check of another spec (the demo's v1, which must fail) is a
-// note. It does not set the result of the stage.
+// A turn that ended, a lost connection or a reset: a tool call with no result yet never gets one.
+function withoutRunning(state) {
+  const results = {};
+  for (const [id, r] of Object.entries(state.results)) if (r.status !== 'running') results[id] = r;
+  return { results, calls: {} };
+}
+
+// projectSpec is the spec in slop.toml. A check that names another spec (the demo's v1, which must fail)
+// is a note. It does not set the result of the stage. The same holds while the project spec is not known.
 export function reduceResults(state, msg, { projectSpec = null } = {}) {
-  if (msg?.type === 'reconnected' || (msg?.type === 'agent' && msg.event?.type === 'reset')) {
-    // A turn that a lost connection or a reset cut never sends its tool_result.
-    const results = {};
-    for (const [id, r] of Object.entries(state.results)) if (r.status !== 'running') results[id] = r;
-    return { results: msg.type === 'reconnected' ? results : {}, calls: {} };
-  }
+  if (msg?.type === 'reconnected') return withoutRunning(state);
   if (msg?.type !== 'agent') return state;
   const e = msg.event ?? {};
-  if (e.type === 'tool_call' && e.server === 'slop' && TOOL_STAGE[e.tool]) {
+  if (e.type === 'reset') return initialResults();
+  if (e.type === 'turn_end') return Object.keys(state.calls).length > 0 || Object.values(state.results).some((r) => r.status === 'running') ? withoutRunning(state) : state;
+  if (e.type === 'tool_call' && e.server === 'slop' && Object.hasOwn(TOOL_STAGE, e.tool)) {
     const stage = TOOL_STAGE[e.tool];
     const spec = typeof e.input?.spec === 'string' ? normSpec(e.input.spec) : null;
-    const side = spec !== null && projectSpec !== null && spec !== normSpec(projectSpec);
+    const side = spec !== null && (projectSpec === null || spec !== normSpec(projectSpec));
     const calls = { ...state.calls, [e.id]: { tool: e.tool, stage, spec, side } };
     if (side || NOTE_ONLY.has(e.tool)) return { ...state, calls };
     return { calls, results: { ...state.results, [stage]: { verdict: null, note: null, ...state.results[stage], status: 'running' } } };
   }
-  if (e.type === 'tool_result' && state.calls[e.id]) {
+  if (e.type === 'tool_result' && Object.hasOwn(state.calls, e.id)) {
     const call = state.calls[e.id];
     const calls = { ...state.calls };
     delete calls[e.id];
@@ -123,7 +129,8 @@ export function reduceResults(state, msg, { projectSpec = null } = {}) {
 
 /**
  * What the rail shows for each stage: a result of this chat wins over what is on disk.
- * `disk` is the answer of /api/stages: { [stage]: { status, note } }. `agent` is null when the agent is off.
+ * `disk` is the answer of /api/stages: { [stage]: { status, note, text? } }. `text` replaces the usual
+ * words of the status. `agent` is null when the agent is off.
  */
 export function stageViews(disk, live, { agent = null } = {}) {
   return STAGES.map((s, i) => {
@@ -132,6 +139,7 @@ export function stageViews(disk, live, { agent = null } = {}) {
     // A stage that is not built yet stays "not yet", also when a tool of it ran in the chat.
     const status = s.notYet ? 'notyet' : r?.status ?? d?.status ?? 'todo';
     const notes = [r?.verdict, r?.note, r?.status && !s.notYet ? null : d?.note].filter(Boolean);
-    return { ...s, n: i + 1, status, text: STATUS_TEXT[status] ?? status, note: notes.join(', ') };
+    const text = (status === d?.status && typeof d.text === 'string' ? d.text : null) ?? STATUS_TEXT[status] ?? status;
+    return { ...s, n: i + 1, status, text, note: notes.join(', ') };
   });
 }

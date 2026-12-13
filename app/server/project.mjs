@@ -64,13 +64,22 @@ function createProject(dir) {
     const r = await root();
     const text = await tryText(r, 'slop.toml');
     if (text === null) throw notFound('slop.toml');
-    const toml = parseToml(text);
+    let toml;
+    try {
+      toml = parseToml(text);
+    } catch (err) {
+      // The page must say that the file is broken, not that it is missing.
+      throw Object.assign(notFound('slop.toml'), { problem: `slop.toml does not parse: ${String(err.message).split('\n', 1)[0]}` });
+    }
     const str = (v) => (typeof v === 'string' ? v : null);
-    const nodes = (Array.isArray(toml.node) ? toml.node : []).filter((n) => NAME.test(n?.name ?? '')).map((n) => ({
+    const isName = (v) => typeof v === 'string' && NAME.test(v);
+    const nodes = (Array.isArray(toml.node) ? toml.node : []).filter((n) => isName(n?.name)).map((n) => ({
       kind: 'node', name: n.name, id: n.id, target: str(n.target), lang: n.lang === 'rust' ? 'rust' : 'c', project: str(n.project), hardware: str(n.hardware),
     }));
     const b = toml.bench;
-    const bench = b ? { kind: 'bench', name: 'bench', id: b.id, module: str(b.module), target: str(b.target), lang: 'c', project: str(b.project) } : null;
+    // The module name goes into a pattern, so only a plain name counts.
+    const module = isName(b?.module) ? b.module : null;
+    const bench = b ? { kind: 'bench', name: 'bench', id: b.id, module, target: str(b.target), lang: 'c', project: str(b.project) } : null;
     return { r, spec: str(toml.spec), invariant: str(toml.invariant), nodes, bench };
   }
 
@@ -131,69 +140,85 @@ function createProject(dir) {
       try {
         man = JSON.parse(await readText(m.r, `out/${n.name}/manifest.json`));
       } catch {}
-      const merged = man?.merged ?? (Array.isArray(man?.images) ? man.images.find((i) => i?.role === 'merged') : null);
+      // Only a manifest of this node with both hashes and the merged image counts as a build.
+      const merged = man?.merged;
+      const built = man?.node === n.name && HEX64.test(man.spec_sha256) && HEX64.test(man.logic_sha256)
+        && typeof merged?.file === 'string' && Number.isSafeInteger(merged.size);
       out.push({
         node: n.name,
         target: n.target,
         lang: n.lang,
-        built: man !== null,
-        idf_version: man?.idf_version ?? null,
-        spec_sha256: man?.spec_sha256 ?? null,
-        logic_sha256: man?.logic_sha256 ?? null,
-        image: merged ? { file: merged.file, size: merged.size } : null,
+        built,
+        idf_version: built && typeof man.idf_version === 'string' ? man.idf_version : null,
+        spec_sha256: built ? man.spec_sha256 : null,
+        logic_sha256: built ? man.logic_sha256 : null,
+        image: built ? { file: merged.file, size: merged.size } : null,
       });
     }
     return out;
   }
 
   async function proof(m) {
-    const p = JSON.parse(await readText(m.r, 'out/proof.json'));
+    let p = null;
+    try {
+      p = JSON.parse(await readText(m.r, 'out/proof.json'));
+    } catch {}
+    if (p === null || typeof p !== 'object') throw notFound('out/proof.json');
     // The page shows these as they are: what the proof covers must not be reworded.
-    return { backend: p.backend, spec: p.spec, invariant: p.invariant, scope: p.scope, result: p.result, beta: p.beta !== false };
+    return { backend: p.backend, spec: p.spec, invariant: p.invariant, scope: p.scope, result: p.result, beta: p.beta };
   }
 
   return {
+    /** The manifest. A slop.toml that does not parse gives `problem` in place of an error. */
     async info() {
-      const m = await manifest();
-      return { spec: m.spec, invariant: m.invariant, nodes: m.nodes, bench: m.bench };
+      try {
+        const m = await manifest();
+        return { spec: m.spec, invariant: m.invariant, nodes: m.nodes, bench: m.bench };
+      } catch (err) {
+        if (!err.problem) throw err;
+        return { problem: err.problem, spec: null, invariant: null, nodes: [], bench: null };
+      }
     },
 
-    /** What each stage has on disk: { [stage]: { status, note } }. A stage with no backend yet says so. */
+    /**
+     * What each stage has on disk: { [stage]: { status, note, text? } }. A stage with no backend yet says so.
+     * "ondisk" means the files exist. Nothing here compares them with the spec.
+     */
     async stages() {
       const out = {};
       for (const s of STAGES) if (s.notYet) out[s.id] = { status: 'notyet', note: `not built yet (#${s.notYet})` };
       let m;
       try {
         m = await manifest();
-      } catch {
-        for (const id of ['diagram', 'spec', 'logic', 'hardware', 'build', 'proof']) out[id] = { status: 'todo', note: 'the project has no slop.toml yet' };
+      } catch (err) {
+        const note = err.problem ?? 'the project has no slop.toml yet';
+        for (const id of ['diagram', 'spec', 'logic', 'hardware', 'build', 'proof']) out[id] = { status: 'todo', note };
         return out;
       }
       const count = (n, of, what) => `${n} of ${of} ${what}`;
       const d = await diagrams(m);
       out.diagram = d.length === 0 ? { status: 'todo', note: 'no diagram yet' }
         : d[0].sample ? { status: 'sample', note: 'reference diagrams of the demo, not made from this spec' }
-          : { status: 'ready', note: `${d.length} from out/gen` };
+          : { status: 'ondisk', note: `${d.length} from out/gen` };
       const spec = await specFiles(m);
-      out.spec = spec.length > 0 && spec[0].text !== null ? { status: 'ready', note: `${m.spec}, invariant ${m.invariant ?? 'not set'}` } : { status: 'todo', note: 'no spec file yet' };
+      out.spec = spec.length > 0 && spec[0].text !== null ? { status: 'ondisk', note: `${m.spec}, invariant ${m.invariant ?? 'not set'}` } : { status: 'todo', note: 'no spec file yet' };
       const all = [...m.nodes, ...(m.bench ? [m.bench] : [])];
       let generated = 0;
       for (const n of all) {
         const texts = await Promise.all(logicFiles(n).map((f) => tryText(m.r, f)));
         if (texts.every((t) => t !== null)) generated++;
       }
-      out.logic = { status: generated === all.length && all.length > 0 ? 'ready' : 'todo', note: count(generated, all.length, 'generated') };
+      out.logic = { status: generated === all.length && all.length > 0 ? 'ondisk' : 'todo', note: count(generated, all.length, 'generated') };
       const b = await boards(m);
       out.hardware = b.length === 0 ? { status: 'todo', note: 'no node has a custom board' }
-        : { status: b.every((x) => x.svgs.length > 0) ? 'ready' : 'todo', note: count(b.filter((x) => x.svgs.length > 0).length, b.length, 'boards drawn') };
+        : { status: b.every((x) => x.svgs.length > 0) ? 'ondisk' : 'todo', note: count(b.filter((x) => x.svgs.length > 0).length, b.length, 'boards drawn') };
       const built = (await builds(m)).filter((x) => x.built).length;
-      out.build = { status: built === m.nodes.length && built > 0 ? 'ready' : 'todo', note: count(built, m.nodes.length, 'nodes built') };
-      try {
-        const p = await proof(m);
-        out.proof = { status: 'ready', note: `${p.result}, beta` };
-      } catch {
-        out.proof = { status: 'todo', note: 'no proof yet' };
-      }
+      out.build = { status: built === m.nodes.length && built > 0 ? 'ondisk' : 'todo', note: `${count(built, m.nodes.length, 'nodes built')}, hashes not compared with the spec` };
+      // The proof status is the result in the file, never more.
+      const p = await proof(m).catch(() => null);
+      out.proof = p?.result === 'proved' ? { status: 'pass', text: 'proved', note: 'beta, from out/proof.json' }
+        : p?.result === 'not_proved' ? { status: 'fail', text: 'not proved', note: 'beta, from out/proof.json' }
+          : { status: 'todo', note: p ? 'out/proof.json has no known result' : 'no proof yet' };
       return out;
     },
 
@@ -209,7 +234,7 @@ function createProject(dir) {
       const m = await manifest();
       const node = findNode(m, name);
       const module = node.kind === 'bench' ? node.module : node.name;
-      const spec = (await specFiles(m)).find((f) => new RegExp(`^\\s*module\\s+${module}\\b`, 'm').test(f.text ?? ''));
+      const spec = module === null ? null : (await specFiles(m)).find((f) => new RegExp(`^\\s*module\\s+${module}\\b`, 'm').test(f.text ?? ''));
       const files = spec ? [{ ...spec, role: 'spec' }] : [];
       for (const path of logicFiles(node)) files.push({ path, role: 'logic', text: await tryText(m.r, path) });
       return { node: node.name, module, lang: node.lang, files };

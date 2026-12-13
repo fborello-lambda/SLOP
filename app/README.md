@@ -66,10 +66,13 @@ The page lists every stage of the pipeline in one rail: chat, diagram, spec, log
 Every stage always shows a status. A stage with no backend yet says "not yet" and names its issue.
 
 - A status comes from two places: what the backend finds on disk (`/api/stages`) and the results of the agent's `slop` tool calls in this chat. A new result turns the later results stale.
+- "on disk" means only that the files exist. The page does not compare generated logic, a build or a proof with the spec on disk.
+- A check that names another spec than the one in `slop.toml` is a note on the stage. It does not set the status.
 - The page only reads the project. It reads files that `slop.toml` names and files under `out/`, never a path outside the project folder and never through a symlink.
 - The diagram stage shows reference diagrams of the demo, marked as such, until `slop gen` writes `out/gen/*.dot`.
 - The hardware stage shows the SVG files of `out/hardware/<node>/` and the `hardware_sha256` of `out/<node>/manifest.json`.
-- The proof stage shows `spec`, `scope`, `result` and `beta` of `out/proof.json` as the file gives them.
+- The proof stage shows `spec`, `scope`, `result` and `beta` of `out/proof.json` as the file gives them. Its status is "proved" or "not proved", from `result`.
+- A diagram is drawn in the browser from a DOT file. Links, event handlers and scripts are removed from the drawing.
 - On a phone the page has one column: the rail picks the chat or one stage. On a wide screen the chat stays next to the stage.
 
 To look at every stage without an agent, a build or a board:
