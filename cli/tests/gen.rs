@@ -216,3 +216,71 @@ fn gen_rejects_constructs_outside_the_firmware_subset() {
         );
     }
 }
+
+#[test]
+fn gen_without_bench_writes_only_manifest_paths_and_diagrams() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    let project = tempfile::tempdir().unwrap();
+    copy_dir(Path::new(FIXTURE), project.path());
+
+    // Plant sentinel files simulating tracked demo bench files.
+    let bench_dir = project.path().join("firmware/bench/components/plant");
+    fs::create_dir_all(&bench_dir).unwrap();
+    let plant_c = bench_dir.join("plant.c");
+    let plant_h = bench_dir.join("plant.h");
+    fs::write(&plant_c, "// tracked demo plant.c\n").unwrap();
+    fs::write(&plant_h, "// tracked demo plant.h\n").unwrap();
+
+    // Write a second manifest without `[bench]`.
+    let nobench_toml = project.path().join("slop.nobench.toml");
+    fs::write(
+        &nobench_toml,
+        r#"spec = "quint/thermostat/system_v2.qnt"
+invariant = "safe"
+
+[[node]]
+name = "heater"
+id = 1
+target = "esp32c3"
+lang = "c"
+project = "firmware/heater"
+"#,
+    )
+    .unwrap();
+
+    let out = slop(
+        project.path(),
+        &quint,
+        &["--config", "slop.nobench.toml", "gen"],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+
+    // Tracked demo bench files must be untouched.
+    assert_eq!(
+        fs::read_to_string(&plant_c).unwrap(),
+        "// tracked demo plant.c\n"
+    );
+    assert_eq!(
+        fs::read_to_string(&plant_h).unwrap(),
+        "// tracked demo plant.h\n"
+    );
+
+    // Node logic and DOT diagrams must be written.
+    assert!(
+        project
+            .path()
+            .join("firmware/heater/components/logic/logic.c")
+            .is_file()
+    );
+    assert!(project.path().join("out/gen/heater.dot").is_file());
+    assert!(project.path().join("out/gen/system.dot").is_file());
+
+    let check = slop(
+        project.path(),
+        &quint,
+        &["--config", "slop.nobench.toml", "gen", "--check"],
+    );
+    assert!(check.status.success(), "{}", text(&check));
+}

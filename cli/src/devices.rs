@@ -629,7 +629,7 @@ pub struct VerifiedBoard {
 fn expected_manifest_chip(manifest: Option<&config::Manifest>, board: &str) -> Option<String> {
     let m = manifest?;
     if board == "bench" {
-        return Some(m.bench.target.to_string());
+        return m.bench.as_ref().map(|b| b.target.to_string());
     }
     m.nodes
         .iter()
