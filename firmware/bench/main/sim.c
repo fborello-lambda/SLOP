@@ -42,6 +42,9 @@ bool sim_set(int tank, int cistern)
 
 void sim_step(const sim_input_t *in, uint16_t *tank, uint16_t *cistern, bool *pump)
 {
+    if (in == NULL) {
+        return;
+    }
     const plant_input_t pin = {
         .now_ms = (int32_t)in->now_ms,
         .cmd_msg = in->cmd_msg,

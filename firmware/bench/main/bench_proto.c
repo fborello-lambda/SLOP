@@ -566,13 +566,13 @@ static bool scan_id(const char *line, uint32_t *id)
         return false;
     }
     p += 4;
-    while (*p == ' ') {
+    while (*p == ' ' || *p == '\t') {
         p++;
     }
     if (*p++ != ':') {
         return false;
     }
-    while (*p == ' ') {
+    while (*p == ' ' || *p == '\t') {
         p++;
     }
     if (*p < '0' || *p > '9') {

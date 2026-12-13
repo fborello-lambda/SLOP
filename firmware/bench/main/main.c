@@ -8,6 +8,8 @@
 #include "esp_mac.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 #include "slop_boot.h"
 #include "slop_espnow.h"
@@ -57,12 +59,26 @@ static int64_t s_delay_min = INT64_MAX, s_delay_max, s_delay_sum;
 static bool s_hello_ok;
 static bool s_bcast_added;
 
-static portMUX_TYPE s_cmd_lock = portMUX_INITIALIZER_UNLOCKED;
+static SemaphoreHandle_t s_state_mu;
 static bool s_cmd_msg;
 static bool s_cmd_on;
 static bool s_pump_on;
 static bool s_pump_state_sent;
 static bool s_pump_state_any;
+
+static void state_lock(void)
+{
+    if (s_state_mu != NULL) {
+        xSemaphoreTake(s_state_mu, portMAX_DELAY);
+    }
+}
+
+static void state_unlock(void)
+{
+    if (s_state_mu != NULL) {
+        xSemaphoreGive(s_state_mu);
+    }
+}
 
 static void pending_push(pend_kind_t kind, int64_t rx_us, const uint8_t mac[6])
 {
@@ -197,10 +213,10 @@ static void apply_pump_cmd(const slop_msg_t *m)
         ESP_LOGW(TAG, "PUMP_CMD value %u ignored, not 0 or 1", m->value);
         return;
     }
-    portENTER_CRITICAL(&s_cmd_lock);
+    state_lock();
     s_cmd_msg = true;
     s_cmd_on = (m->value == 1);
-    portEXIT_CRITICAL(&s_cmd_lock);
+    state_unlock();
 }
 
 static bool deliver(uint8_t dst_id, const slop_msg_t *m, pend_kind_t kind, int64_t rx_us)
@@ -255,36 +271,28 @@ static void send_sim(uint8_t dst_id, uint16_t level)
 
 static void plant_tick(void)
 {
+    state_lock();
     int64_t now_ms = esp_timer_get_time() / 1000;
-    portENTER_CRITICAL(&s_cmd_lock);
-    bool cmd_msg = s_cmd_msg;
-    bool cmd_on = s_cmd_on;
-    bool relay = s_pump_on;
-    s_cmd_msg = false;
-    portEXIT_CRITICAL(&s_cmd_lock);
-
     const sim_input_t in = {
         .now_ms = now_ms,
-        .cmd_msg = cmd_msg,
-        .cmd = cmd_on,
-        .relay = relay,
+        .cmd_msg = s_cmd_msg,
+        .cmd = s_cmd_on,
+        .relay = s_pump_on,
         .stuck = false,
     };
+    s_cmd_msg = false;
     uint16_t tank = 0;
     uint16_t cistern = 0;
     bool pump = false;
     sim_step(&in, &tank, &cistern, &pump);
-
-    portENTER_CRITICAL(&s_cmd_lock);
     s_pump_on = pump;
-    portEXIT_CRITICAL(&s_cmd_lock);
-
     send_sim(SLOP_ID_TANK, tank);
     send_sim(SLOP_ID_CISTERN, cistern);
     char line[128];
     if (bench_fmt_plant(line, sizeof(line), now_ms, tank, cistern, pump) >= 0) {
         printf("%s\n", line);
     }
+    state_unlock();
 }
 
 static int64_t pump_upkeep(int64_t now, int64_t *next_state)
@@ -293,9 +301,9 @@ static int64_t pump_upkeep(int64_t now, int64_t *next_state)
         s_pump_state_any = false;
         return INT64_MAX;
     }
-    portENTER_CRITICAL(&s_cmd_lock);
+    state_lock();
     bool on = s_pump_on;
-    portEXIT_CRITICAL(&s_cmd_lock);
+    state_unlock();
 
     if (!s_pump_state_any || on != s_pump_state_sent || now >= *next_state) {
         slop_msg_t m = bench_msg(SLOP_MSG_PUMP_STATE, on ? 1 : 0);
@@ -373,18 +381,21 @@ static void print_stats(int64_t now)
 static bool on_cmd_plant(void *ctx, int tank, int cistern)
 {
     (void)ctx;
-    return sim_set(tank, cistern);
+    state_lock();
+    bool ok = sim_set(tank, cistern);
+    state_unlock();
+    return ok;
 }
 
 static bool on_cmd_clear(void *ctx)
 {
     (void)ctx;
-    portENTER_CRITICAL(&s_cmd_lock);
+    state_lock();
     s_cmd_msg = false;
     s_cmd_on = false;
     s_pump_on = false;
-    portEXIT_CRITICAL(&s_cmd_lock);
     sim_reset();
+    state_unlock();
     return true;
 }
 
@@ -405,6 +416,10 @@ static void ensure_radio(QueueHandle_t *q)
 
 void app_main(void)
 {
+    s_state_mu = xSemaphoreCreateMutex();
+    if (s_state_mu == NULL) {
+        ESP_LOGE(TAG, "state mutex alloc failed");
+    }
     sim_init();
     slop_boot_init("bench");
     QueueHandle_t q = slop_espnow_init();
@@ -416,7 +431,7 @@ void app_main(void)
         .on_fault = NULL,
         .on_relay = NULL,
     };
-    esp_err_t cmd_err = cmd_start(&ops, NULL);
+    esp_err_t cmd_err = (s_state_mu != NULL) ? cmd_start(&ops, NULL) : ESP_ERR_NO_MEM;
     if (cmd_err != ESP_OK) {
         ESP_LOGE(TAG, "cmd_start failed: %s", esp_err_to_name(cmd_err));
     }

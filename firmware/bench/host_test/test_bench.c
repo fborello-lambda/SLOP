@@ -127,11 +127,22 @@ static void test_agents_examples_parse_and_format(void)
     assert(bench_parse_log_line(ex_ack16, &ev));
     assert(ev.kind == BENCH_EV_ACK && ev.t == 2051 && ev.u.ack.id == 16 && ev.u.ack.ok);
 
-    // Fault without node round-trip.
+    // Fault without node round-trip, and remaining act values + ok:false ack.
     assert(bench_fmt_fault(buf, sizeof(buf), 3000, "drop", NULL, false) > 0);
     assert(strcmp(buf, "@L {\"t\":3000,\"ev\":\"fault\",\"kind\":\"drop\",\"on\":false}") == 0);
     assert(bench_parse_log_line(buf, &ev));
     assert(ev.kind == BENCH_EV_FAULT && !ev.u.fault.has_node && !ev.u.fault.on);
+
+    const char *acts[] = {"fwd", "drop", "delay", "dup", "reorder"};
+    for (size_t i = 0; i < sizeof(acts) / sizeof(acts[0]); i++) {
+        assert(bench_fmt_msg(buf, sizeof(buf), 3100, "tank", "controller", "LEVEL", 8, 500,
+                             acts[i]) > 0);
+        assert(bench_parse_log_line(buf, &ev));
+        assert(ev.kind == BENCH_EV_MSG && strcmp(ev.u.msg.act, acts[i]) == 0);
+    }
+    assert(bench_fmt_ack(buf, sizeof(buf), 3200, 99, false) > 0);
+    assert(bench_parse_log_line(buf, &ev));
+    assert(ev.kind == BENCH_EV_ACK && ev.u.ack.id == 99 && !ev.u.ack.ok);
 
     // Leading free text and trailing CRLF before `@L `.
     assert(bench_parse_log_line("I (12) boot: hi@L {\"t\":5,\"ev\":\"ack\",\"id\":2,\"ok\":true}\r\n",
