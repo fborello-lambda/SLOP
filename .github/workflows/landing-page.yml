@@ -5,6 +5,7 @@ on:
   push:
     branches: [main]
     paths: ["landing-page/**", ".github/workflows/landing-page.yml"]
+  workflow_dispatch:
   pull_request:
     paths: ["landing-page/**", ".github/workflows/landing-page.yml"]
 

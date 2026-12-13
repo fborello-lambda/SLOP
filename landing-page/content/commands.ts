@@ -18,19 +18,19 @@ export interface Command {
 }
 
 export const COMMANDS: Command[] = [
-  { stage: "Spec", cmd: "slop check", runs: false, module: "cli/src/quint.rs" },
-  { stage: "Spec", cmd: "slop trace", runs: false, module: "cli/src/quint.rs" },
+  { stage: "Spec", cmd: "slop check", runs: true, module: "cli/src/quint.rs" },
+  { stage: "Spec", cmd: "slop trace", runs: true, module: "cli/src/larp" },
   { stage: "Spec", cmd: "slop prove", note: "beta", runs: false, module: "cli/src/prove.rs" },
   { stage: "Spec", cmd: "slop mcp", runs: false, module: "cli/src/mcp/mod.rs" },
-  { stage: "Logic", cmd: "slop gen", runs: false, module: "cli/src/generate" },
+  { stage: "Logic", cmd: "slop gen", runs: true, module: "cli/src/generate" },
   { stage: "Logic", cmd: "slop hw check <node>", runs: false, module: "cli/src/hw.rs" },
-  { stage: "Logic", cmd: "slop build <node>", runs: false, module: "cli/src/build.rs" },
-  { stage: "Logic", cmd: "slop emu <node>", runs: false, module: "cli/src/emu.rs" },
+  { stage: "Logic", cmd: "slop build <node>", runs: true, module: "cli/src/build.rs" },
+  { stage: "Logic", cmd: "slop emu <node>", runs: true, module: "cli/src/emu.rs" },
   { stage: "Observe", cmd: "slop replay host <trace>", flag: "--node <node>", runs: false, module: "cli/src/replay" },
   { stage: "Observe", cmd: "slop larp <trace>", flag: "--bench <port>", runs: false, module: "cli/src/larp" },
   { stage: "Prove", cmd: "slop report sign", flag: "--node <node>", runs: false, module: "cli/src/report.rs" },
   { stage: "Prove", cmd: "slop report verify", runs: false, module: "cli/src/report.rs" },
-  { stage: "Prove", cmd: "slop ota <node>", flag: "--port <port> <app.bin>", runs: false, module: "cli/src/ota.rs" },
+  { stage: "Prove", cmd: "slop ota <node>", flag: "--port <port> <app.bin>", runs: true, module: "cli/src/ota.rs" },
 ];
 
 /** The text of the chip next to a command. */
