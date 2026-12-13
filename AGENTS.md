@@ -14,8 +14,8 @@ It works for any agent. Do not rely on features of one vendor.
 
 Four slices build this repo in parallel. See [Work in parallel](#work-in-parallel).
 A directory that does not exist yet comes with the GitHub issue that owns it.
-The commands below show the full interface. These run today: `slop check`, `slop trace`, `slop gen`, `slop build`, `slop emu`, `slop devices`, `slop replay` and `slop ota`.
-These are still stubs: `slop prove`, `slop hw check`, `slop larp`, `slop report` and `slop mcp`.
+The commands below show the full interface. These run today: `slop check`, `slop trace`, `slop gen`, `slop build`, `slop emu`, `slop devices`, `slop replay`, `slop larp` and `slop ota`.
+These are still stubs: `slop prove`, `slop hw check`, `slop report` and `slop mcp`.
 The landing page is live at <https://slop.from.ar>. See `landing-page/README.md`.
 `slop trace` writes the ITF trace and its LARP script.
 `slop larp` replays the script on the boards.
@@ -665,6 +665,16 @@ The server signs one JSON object per board. Keys are sorted. No extra whitespace
 | `verdict` | `pass` only if every trace passes. |
 | `key_id`, `signature` | Ed25519 signature over the canonical JSON. |
 
+Each LARP run maps its named outcome to the report `result` and CLI exit code in one table:
+
+| Outcome | Meaning | Report `result` | Exit code |
+| --- | --- | --- | --- |
+| `reproduces_bug` | Counterexample trace: boards followed the trace to the end. | `fail` | `1` |
+| `leaves_trace` | Counterexample trace: boards left the trace within one tick of the host-replay divergence step and on the node host replay names. | `pass` | `0` |
+| `matches` | Non-counterexample trace: boards followed the trace to the end. | `pass` | `0` |
+| `differs` | Boards diverged from a non-counterexample trace, or diverged from a counterexample at a different step or on a different node than host replay. | `fail` | `1` |
+| `no_verdict` | Run incomplete, bench/setup error, zero compared fields, or compared step ratio below 50%. | none | `3` |
+
 The web app checks a report against the board:
 
 1. It connects with esptool-js. This resets the board.
@@ -745,9 +755,7 @@ Answer a question in the item issue that touches it, then remove it here.
 3. `now_ms` is a 32-bit millisecond counter. It wraps after 24.8 days. [A, B]
 4. HELLO and OTA frames have no authentication. [B, C]
 6. The spec restarts a node on the next tick. A real board needs 1 s or more. [A, C]
-7. Tank and cistern send `STATE` only on change, so LARP compares only the controller. [B, C]
 8. The tank PCB pins IO3 and IO4 need a check on the real board. [C]
-10. "PASS" means the boards leave the counterexample. It does not mean "the system is fixed". [C]
 
 ## Commits and pull requests
 
