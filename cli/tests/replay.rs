@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use common::{FIXTURE, GUARD, REPO, copy_dir, require_quint, skip_tool_tests, slop, text};
+use common::{FENCE, FIXTURE, GUARD, REPO, copy_dir, require_quint, skip_tool_tests, slop, text};
 
 /// Fails the test if no C compiler is available, unless tool tests are skipped.
 fn require_cc() -> bool {
@@ -672,4 +672,36 @@ fn replay_host_exits_3_on_a_pick_that_does_not_fit_the_input() {
     let text = text(&out);
     assert!(text.contains("input `cmd`"), "{text}");
     assert!(text.contains("`Jog` is not a variant"), "{text}");
+}
+
+/// Issue 109, the shape of the ArduPilot fence audit: the trace action `step`
+/// only names `tick`, and the fence input `breach` is built from a `val` on
+/// the next drone state. Replay cannot read `breach` from the trace, so it
+/// gives no verdict (exit 3), never a FAIL that blames the generator.
+#[test]
+fn replay_host_gives_no_verdict_when_an_input_comes_from_a_val() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    if !require_cc() {
+        return;
+    }
+    let project = tempfile::tempdir().unwrap();
+    copy_dir(Path::new(FENCE), project.path());
+    let out = slop(
+        project.path(),
+        &quint,
+        &["trace", "--spec", "quint/fence/system_v1.qnt"],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let trace = project.path().join("quint/traces/system_v1.itf.json");
+    for spec in ["quint/fence/system_v1.qnt", "quint/fence/system_v2.qnt"] {
+        let out = replay(project.path(), &quint, &trace, "fence", spec);
+        let log = text(&out);
+        assert_eq!(out.status.code(), Some(3), "{spec}: {log}");
+        assert!(log.contains("node `fence`"), "{spec}: {log}");
+        assert!(log.contains("breach"), "{spec}: {log}");
+        assert!(log.contains("action `step`"), "{spec}: {log}");
+        assert!(!log.contains("generator"), "{spec}: {log}");
+    }
 }

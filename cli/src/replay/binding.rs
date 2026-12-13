@@ -23,8 +23,9 @@
 //!    that assumes a node stores the input it was given.
 //! 6. Otherwise the input is unknown. Replay runs the logic with several
 //!    values for it and stops with no verdict (exit 3) if the verdict
-//!    changes, so an input that matters is never guessed. A sum-type input
-//!    stops at once, as there is no small set of values to try.
+//!    changes, so an input that matters is never guessed. A replay with an
+//!    unknown input never fails (exit 1) either: it gives no verdict. A
+//!    sum-type input stops at once, as there is no small set of values to try.
 //!
 //! A pick or a variable that does not fit the input also stops with no
 //! verdict (exit 3), with the node, the input, the action and the reason.
@@ -129,7 +130,7 @@ pub fn for_node(
                         ),
                     ));
                 }
-                let entry = format!("{path} ({why})");
+                let entry = format!("{path} in action `{action}` ({why})");
                 if !unknown.contains(&entry) {
                     unknown.push(entry);
                 }
@@ -832,12 +833,23 @@ impl SystemIr {
                             walk.stack.pop();
                             walk.scope = scope;
                         }
-                    } else if let Some(name) = object.get("name").and_then(Value::as_str)
-                        && self.is_node_step(module, name, walk.node)
-                    {
-                        // `C::step` passed as a value: its inputs are built elsewhere.
-                        *walk.found = true;
-                        walk.calls.opaque = true;
+                    } else if let Some(name) = object.get("name").and_then(Value::as_str) {
+                        if self.is_node_step(module, name, walk.node) {
+                            // `C::step` passed as a value: its inputs are built elsewhere.
+                            *walk.found = true;
+                            walk.calls.opaque = true;
+                        } else if !walk.scope.iter().any(|(local, _)| local == name)
+                            && let Some(index) = self.resolve(module, name)
+                            && !walk.stack.contains(&index)
+                        {
+                            // A bare name of a definition, as in `action step = tick`:
+                            // the action runs its body, so it calls what the body calls.
+                            let scope = std::mem::take(&mut walk.scope);
+                            walk.stack.push(index);
+                            self.walk(&self.defs[index].module, &self.defs[index].body, walk);
+                            walk.stack.pop();
+                            walk.scope = scope;
+                        }
                     }
                     for value in object.values() {
                         self.walk(module, value, walk);

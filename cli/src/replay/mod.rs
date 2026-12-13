@@ -229,6 +229,9 @@ fn host_inner(
         same_logic,
         logic.divergence.as_ref().map(|d| d.0),
     );
+    if matches!(v, Verdict::Bug { .. } | Verdict::Differs { .. }) && !logic.unknown.is_empty() {
+        return Err(unbound(node, &logic.unknown));
+    }
     let result = match &v {
         Verdict::Bug { step } => bail!(
             "the `{node}` logic differs from the trace of its own spec at step {step}. \
@@ -325,6 +328,9 @@ fn own_logic(
         if !quiet_stdout {
             print_difference(trace, *k, fields);
         }
+        if !own.unknown.is_empty() {
+            return Err(unbound(node, &own.unknown));
+        }
         bail!(
             "the `{node}` logic of {name}, the spec of the trace, differs from the trace at step {k}. \
              The generator or the input rules in cli/src/replay/binding.rs are wrong"
@@ -409,6 +415,22 @@ struct Replayed {
     divergence: Option<(usize, Diff)>,
     /// Output fields with no variable in the trace: not compared.
     unmatched: Vec<String>,
+    /// Inputs that neither the trace nor the spec gives, with their action.
+    unknown: Vec<String>,
+}
+
+/// A difference from the trace is a FAIL (exit 1) only when every input came
+/// from the trace or the spec. With an unknown input the difference may come
+/// from the value replay tried, so it gives no verdict (exit 3) instead.
+fn unbound(node: &str, unknown: &[String]) -> anyhow::Error {
+    crate::exit::error(
+        crate::exit::Code::NoVerdict,
+        format!(
+            "node `{node}` differs from the trace, but the input(s) {} come from neither \
+             the trace nor the system spec. Replay cannot judge this node",
+            unknown.join(", ")
+        ),
+    )
 }
 
 fn replay(
@@ -516,6 +538,7 @@ fn replay(
         code,
         divergence,
         unmatched,
+        unknown: binding.unknown.clone(),
     })
 }
 
