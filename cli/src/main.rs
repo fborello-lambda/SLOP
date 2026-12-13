@@ -46,8 +46,11 @@ pub enum Cmd {
         #[command(flatten)]
         run: RunArgs,
         /// Write only the LARP script of this ITF trace, from the spec that made it
-        #[arg(long, value_name = "ITF", conflicts_with_all = ["max_samples", "max_steps"])]
+        #[arg(long, value_name = "ITF", conflicts_with_all = ["max_samples", "max_steps", "seed", "out"])]
         itf: Option<PathBuf>,
+        /// Write the ITF trace to this path [default: quint/traces/<spec name>.itf.json]
+        #[arg(long, value_name = "FILE")]
+        out: Option<PathBuf>,
     },
     /// Prove an invariant with Lean through Quint's Veil backend (beta)
     Prove {
@@ -169,6 +172,9 @@ pub struct RunArgs {
     /// Steps per run. Cover every timeout in the spec [default: quint.max_steps in slop.toml, else 100]
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
     pub max_steps: Option<u32>,
+    /// Random seed for simulation [default: quint.seed in slop.toml, else 1]
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u64).range(1..))]
+    pub seed: Option<u64>,
 }
 
 impl RunArgs {
@@ -176,6 +182,7 @@ impl RunArgs {
         QuintSettings {
             max_samples: self.max_samples.unwrap_or(base.max_samples),
             max_steps: self.max_steps.unwrap_or(base.max_steps),
+            seed: self.seed.unwrap_or(base.seed),
         }
     }
 }
@@ -197,7 +204,17 @@ fn run(cli: &Cli) -> Result<()> {
         Cmd::Check { run, verbose } => {
             quint::run_check(cli.config.as_deref(), cli.spec.as_deref(), run, *verbose)
         }
-        Cmd::Trace { .. } => Err(exit::not_implemented()),
+        Cmd::Trace {
+            run,
+            itf: None,
+            out,
+        } => quint::run_trace(
+            cli.config.as_deref(),
+            cli.spec.as_deref(),
+            run,
+            out.as_deref(),
+        ),
+        Cmd::Trace { itf: Some(_), .. } => Err(exit::not_implemented()),
         Cmd::Prove { .. } => Err(exit::not_implemented()),
         Cmd::Hw { .. } => Err(exit::not_implemented()),
         Cmd::Gen { .. } => Err(exit::not_implemented()),
