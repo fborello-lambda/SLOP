@@ -38,7 +38,10 @@ static bool send(glue_t *g, uint8_t type, uint16_t value, uint32_t *count)
     if (err == ESP_ERR_INVALID_STATE) {
         g->tx_skipped++;
     } else {
-        g->tx_failed++;
+        if (g->tx_failed++ == 0) {
+            ESP_LOGW(TAG, "send type=%u refused: %s (later failures only counted)", type,
+                     esp_err_to_name(err));
+        }
     }
     return false;
 }

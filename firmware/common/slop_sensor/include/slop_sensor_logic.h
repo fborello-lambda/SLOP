@@ -1,6 +1,9 @@
 // Adapter from a node's generated logic.h to slop_sensor_logic_t. Include it after logic.h,
 // from one file of a node whose logic has Input { now_ms, sim } and Output { send, level }.
-#pragma once
+#ifdef SLOP_SENSOR_LOGIC_H
+#error "include slop_sensor_logic.h from one file only: it holds the logic state"
+#endif
+#define SLOP_SENSOR_LOGIC_H
 
 #include "slop_msg.h"
 #include "slop_sensor.h"
