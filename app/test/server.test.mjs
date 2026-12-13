@@ -32,6 +32,12 @@ async function setup(t) {
   const api = {
     '/api/thing': async (url) => ({ name: url.searchParams.get('name') }),
     '/api/bytes': async () => Buffer.from([1, 2, 3]),
+    '/api/refused': async () => {
+      throw Object.assign(new Error('path not allowed: "x"'), { status: 400 });
+    },
+    '/api/broken': async () => {
+      throw new Error('a secret detail');
+    },
     '/api/missing': async () => {
       throw Object.assign(new Error('no'), { status: 404 });
     },
@@ -114,6 +120,11 @@ test('with the token every route answers', async (t) => {
   assert.equal((await get(app, '/api/bytes', AUTH)).headers['content-type'], 'application/octet-stream');
   assert.equal((await get(app, '/api/missing', AUTH)).status, 404);
   assert.equal((await get(app, '/api/unknown', AUTH)).status, 404);
+  // A refused request says why. Any other failure says nothing of the backend.
+  const refused = await get(app, '/api/refused', AUTH);
+  assert.deepEqual([refused.status, refused.body], [400, 'path not allowed: "x"\n']);
+  const broken = await get(app, '/api/broken', AUTH);
+  assert.deepEqual([broken.status, broken.body], [500, 'server error\n']);
   for (const lib of ['/vendor/viz.js', '/vendor/esptool.js']) {
     const res = await get(app, lib, AUTH);
     assert.equal(res.status, 200, lib);

@@ -59,6 +59,7 @@ The browser sends these messages over `/ws`. `project` is a project id from `/ap
 | `{ "type": "chat", "text": "...", "project": "." }` | Starts a turn. The reply comes at once. The turn arrives as `{ "type": "agent", "project", "event" }` messages, up to `turn_end`. |
 | `{ "type": "cancel", "project": "." }` | Ends the running turn. |
 | `{ "type": "reset", "project": "." }` | Ends the running turn and forgets the conversation of this project. Other projects keep theirs. |
+| `{ "type": "apply", "files": [{ "path", "text", "base" }], "project": "." }` | Writes the files, then runs `slop check`. See "Apply" below. |
 | `{ "type": "bench_cmd", "cmd": { "cmd": "fault", "kind": "drop", "on": true } }` | Checks the command with `public/lib/benchcmd.mjs`, gives it an id, writes `@C` to the bench and replies with the `ack` once the bench acks ok. A bad command, `ok: false` or no ack in time is an `error`. |
 | `{ "type": "bench_log" }` | Replies with the newest bench lines. Every new line arrives as `{ "type": "bench", "line" }`. |
 
@@ -66,6 +67,29 @@ The browser sends these messages over `/ws`. `project` is a project id from `/ap
 `node app/scripts/bench-cmd.mjs "<launch link>" '{"cmd":"clear"}'` sends one bench command to a running backend.
 
 `node app/scripts/smoke-chat.mjs "<launch link>" "hello"` sends one message to a running backend and prints the events. A turn of a real agent spends tokens of your account.
+
+### Apply
+
+The agent writes no file. It proposes the whole text of a file in the chat, in a fenced block whose first line names the path:
+
+````text
+```quint file=quint/tank_pump/system_v2.qnt
+module system_v2 { ... }
+```
+````
+
+1. The page shows each proposal as a card with the difference to the file on disk (`GET /api/file?path=...`).
+2. The user presses Apply. Only then does the page send the `apply` message, and only then does the backend write.
+3. The backend sends `{ "type": "files", "project", "files" }` to every browser and runs `slop check` on the project. The result arrives as `{ "type": "check", "project", "state": "done", "ok", "code", "text" }`. `ok` is `null` when the check gave no verdict.
+
+Rules of the backend (`server/files.mjs`, `server/apply.mjs`):
+
+- It writes only `slop.toml` and `quint/<system>/<file>.qnt` of the project, never a generated file, never through a symlink, at most 20 files of 256 KiB.
+- `base` is the SHA-256 of the file that the diff showed, or `null` for a new file. If the file on disk is another one by now, nothing is written.
+- It refuses while the agent of that project runs a turn.
+- All files of one message are checked first and then written together.
+- A path in `slop.toml` (`spec`, `project`, `hardware`) must stay inside the project.
+- The check result is for the user. The agent calls its own `check` tool after the user says the files are in place.
 
 ## Stages
 
@@ -104,6 +128,8 @@ node app/scripts/screenshot.mjs "<launch link>" out/ui
 | `server/bench/` | The bench port: open it once (`serial.mjs`), split lines and match acks (`link.mjs`), stream lines and answer `bench_cmd` (`service.mjs`). |
 | `public/lib/benchcmd.mjs`, `public/lib/benchlog.mjs` | The one bench command check, used by the page and the backend, and the `@L` line parser. |
 | `server/project.mjs` | Read-only project data for the stages, under `/api/`. |
+| `server/files.mjs`, `server/apply.mjs` | Apply: the path rule and the write of proposed files, the `apply` message and `slop check` after it. |
+| `public/lib/proposals.mjs`, `public/lib/diff.mjs` | Finds the proposed files in a text of the agent, the one path rule for Apply, and the line diff. |
 | `server/reference/` | Reference diagrams of the demo, shown until `slop gen` writes diagrams. |
 | `public/app.js`, `public/ui/` | The page: state and backend calls in `app.js`, views without state in `ui/`. |
 | `public/lib/` | Decisions of the page with no DOM, with tests: stage status, reconnect, SVG cleaning. |
