@@ -197,6 +197,16 @@ It rejects everything else with a clear error.
 
 The generated files are not the whole component. Each logic and plant component has a `CMakeLists.txt` written by hand. It builds the component with `-Wall -Wextra -Werror`.
 
+### Quint modelling idioms for firmware audits
+
+Common traps when transcribing real C/C++ firmware into the Quint subset:
+
+- **Unsigned 32-bit wraparound.** The subset has signed 32-bit `int` only, with no `uint32_t`. Encode an unsigned elapsed check `(uint32_t)(now - last) > T` as a signed difference with wrap guard: `val d = now - last; d < 0 or d > T`. Generated C computes `+`, `-`, and `*` in `int64_t` and casts back to `int32_t` (`slop_add`/`slop_sub`/`slop_mul`), so arithmetic wraps cleanly without undefined behavior.
+- **Assignment with `or`.** Quint parses `x' = a or b` as `(x' = a) or b` (error `QNT200`). Always parenthesize boolean expressions on the right-hand side: `x' = (a or b)`.
+- **Integer `nondet` choices.** Quint 0.35 requires a set from `to` for integer nondeterminism: `nondet v = oneOf(0.to(9))`.
+- **Re-entrant or ISR events.** Model interrupts, DMA callbacks, or concurrent bus events (e.g. a NAK or ISR write) as an explicit named `action` in `any { ... }` that can interleave between two steps of the main loop body.
+- **Constants above the step budget.** If a debounce, pulse, or timeout constant exceeds `[quint].max_steps`, bounded simulation or model checking cannot reach it. Raise `[quint].max_steps` (or `--max-steps`), and use `slop check --exhaustive` when a counterexample requires many consecutive rare steps.
+
 ### Glue contract
 
 C, generated in `logic.h`:
