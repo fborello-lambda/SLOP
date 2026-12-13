@@ -56,6 +56,6 @@ Components that hold state start with `"use client"`. The rest render when the p
 ## Keep in step with the repo
 
 - The `runs today` and `planned` chips come from `content/commands.ts`. Set `runs` to `true` in the pull request that lands the command. A test refuses `runs: true` while the command's module is missing.
-- The commands in `components/close/Close.tsx` must run as written on a fresh clone once `slop check` lands. Until then their chip says `planned`.
+- The commands in `components/close/Close.tsx` must run as written on a fresh clone. `slop check` on the first spec of the tank demo must report that `safe` is violated.
 - The pipeline text follows the root `AGENTS.md`: the power fault, the 3 s freshness rule for the tank and the cistern, the beta Lean proof, the KiCad pin map, the emulator and the serial update.
 - The page loads nothing from the network: no font service, no script, no image host. A test checks the source for it.
