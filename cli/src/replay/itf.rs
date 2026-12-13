@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde_json::{Map, Value};
 
 pub struct Trace {
@@ -106,6 +106,17 @@ pub fn tag(value: &Value) -> Result<&str> {
         .get("tag")
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow!("expected a variant, found {value}"))
+}
+
+/// The value that the action leading to `state` picked for `nondet name`.
+/// State `k` carries the picks of action `k` in `mbt::nondetPicks`, with
+/// `None` for each pick that the action did not use.
+pub fn nondet_pick<'a>(state: &'a Map<String, Value>, name: &str) -> Result<&'a Value> {
+    let value = field(var(state, "mbt::nondetPicks")?, name)?;
+    match tag(value)? {
+        "Some" => field(value, "value"),
+        _ => bail!("the step picked no `{name}`"),
+    }
 }
 
 /// The items of a list or a set. A list is a JSON array, a set `{"#set": [...]}`.
