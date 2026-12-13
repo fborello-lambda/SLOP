@@ -36,3 +36,10 @@ project = "firmware/bench"
 max_samples = 1000
 max_steps = 400
 seed = 1
+
+# `slop prove` (Lean through Quint's Veil backend, beta). It proves `pump_fresh`
+# on the controller_v2 wrapper only, not the system invariant `safe`.
+[prove]
+spec = "quint/tank_pump/controller_proof_v2.qnt"
+invariant = "pump_fresh"
+proofs = "quint/tank_pump/controller_proof_v2.lean"
