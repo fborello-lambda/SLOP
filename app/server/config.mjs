@@ -1,6 +1,7 @@
-// Backend configuration: the environment, the slop binary and the MCP config that runs `slop mcp`.
-import { accessSync, constants, statSync } from 'node:fs';
-import { delimiter, isAbsolute, join, resolve } from 'node:path';
+// Backend configuration: the environment, the projects, the slop binary, the MCP config that runs
+// `slop mcp`, and what the agent gets from app-skills/: its tools and its system prompt.
+import { accessSync, constants, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { delimiter, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_PORT = 5173;
@@ -15,9 +16,27 @@ function wholeNumber(env, name, fallback, min, max) {
   return n;
 }
 
+// A project is a folder with a slop.toml. SLOP_PROJECTS lists the folders, relative to the repo and
+// separated by commas. The first one is the default. A browser names a project by its id only.
+function readProjects(root, list) {
+  const projects = [];
+  if (!list) list = undefined; // empty means not set
+  for (const part of (list ?? '.').split(',').map((s) => s.trim()).filter(Boolean)) {
+    const dir = resolve(root, part);
+    const id = relative(root, dir).split(sep).join('/') || '.';
+    if (isAbsolute(id) || id === '..' || id.startsWith('../')) throw new Error(`SLOP_PROJECTS: "${part}" is outside the repo`);
+    if (list !== undefined && !existsSync(join(dir, 'slop.toml'))) throw new Error(`SLOP_PROJECTS: "${part}" has no slop.toml`);
+    if (projects.some((p) => p.id === id)) throw new Error(`SLOP_PROJECTS: "${part}" is listed twice`);
+    projects.push({ id, dir });
+  }
+  if (projects.length === 0) throw new Error('SLOP_PROJECTS names no folder');
+  return projects;
+}
+
 export function readConfig({ env = process.env, root }) {
   return {
     root,
+    projects: readProjects(root, env.SLOP_PROJECTS),
     host: env.HOST || DEFAULT_HOST,
     port: wholeNumber(env, 'PORT', DEFAULT_PORT, 0, 65535),
     agent: env.SLOP_AGENT || 'claude',
@@ -55,6 +74,33 @@ export function findSlopBin({ root, env = process.env }) {
   throw new Error('slop binary not found: run `cargo build -p slop`, or set SLOP_BIN to a built slop');
 }
 
+/** The plain names of the MCP tools the agent may call. */
+export function allowedTools(root) {
+  const spec = JSON.parse(readFileSync(join(root, 'app-skills/slop-pipeline/tools.json'), 'utf8'));
+  return spec.tools.map((t) => t.name);
+}
+
+const SKILL_FILES = /^(SKILL\.md|.+\.json|.+\.qnt)$/;
+const first = (name) => (a, b) => (a === name ? -1 : b === name ? 1 : a.localeCompare(b));
+
+/** Every app skill with its data files, in one text. The pipeline skill comes first: it drives the chat. */
+export function systemPrompt(root) {
+  const base = join(root, 'app-skills');
+  const parts = [
+    'You are the SLOP chat agent in the SLOP web app. Follow the skills below. You call only the slop MCP tools. ' +
+      'When you propose spec text or a slop.toml change, show the whole file in the chat. The user applies it in the app.',
+  ];
+  const skills = readdirSync(base).filter((d) => statSync(join(base, d)).isDirectory()).sort(first('slop-pipeline'));
+  for (const skill of skills) {
+    for (const file of readdirSync(join(base, skill)).filter((f) => SKILL_FILES.test(f)).sort(first('SKILL.md'))) {
+      const rel = `app-skills/${skill}/${file}`;
+      parts.push(`===== ${rel} =====\n${readFileSync(join(root, rel), 'utf8')}`);
+    }
+  }
+  return parts.join('\n\n');
+}
+
+/** The MCP config of one project. `root` is the folder of its slop.toml. */
 export function mcpConfig({ root, slopBin }) {
   if (!slopBin) throw new Error('mcpConfig needs the path of a built slop binary');
   return { mcpServers: { slop: { type: 'stdio', command: slopBin, args: ['--config', join(root, 'slop.toml'), 'mcp'] } } };

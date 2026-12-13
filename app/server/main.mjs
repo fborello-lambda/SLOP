@@ -1,25 +1,48 @@
 // Entry point: `pnpm --filter app dev`. The environment variables are in app/README.md.
-import { dirname, resolve } from 'node:path';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
-import { findSlopBin, readConfig } from './config.mjs';
+import { createAgentPool, handleAgentMessages } from './agents/pool.mjs';
+import { defaultRegistry } from './agents/registry.mjs';
+import { allowedTools, findSlopBin, readConfig, systemPrompt } from './config.mjs';
 import { createHub, notYet } from './hub.mjs';
 import { startAppServer } from './http.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const cfg = readConfig({ env: process.env, root });
 
+const hub = createHub();
+const work = mkdtempSync(join(tmpdir(), 'slop-app-'));
+process.on('exit', () => rmSync(work, { recursive: true, force: true }));
+
+// The agent needs the built slop binary for its tools. Without it the chat answers with the reason.
 let slopBin = null;
+let pool = null;
+let off = null;
 try {
   slopBin = findSlopBin({ root, env: process.env });
+  const systemPromptPath = join(work, 'system-prompt.md');
+  writeFileSync(systemPromptPath, systemPrompt(root));
+  pool = createAgentPool({
+    projects: cfg.projects,
+    adapter: defaultRegistry().create(cfg.agent, { bin: cfg.agentBin ?? undefined, model: cfg.agentModel }),
+    slopBin,
+    work,
+    systemPromptPath,
+    allowedTools: allowedTools(root),
+    turnTimeoutMs: cfg.turnTimeoutMs,
+    onEvent: (project, event) => hub.publish({ type: 'agent', project, event }),
+  });
 } catch (err) {
-  console.error(`${err.message}. The agent stays off until then.`);
+  off = err.message;
+  console.error(`${off}. The agent stays off until then.`);
 }
-
-const hub = createHub();
 hub.status('slop', () => slopBin !== null);
+handleAgentMessages(hub, { pool, projects: cfg.projects, off });
 // Message types of parts that are not built yet. Each part replaces its line when it lands.
-for (const [type, issue] of [['chat', 37], ['cancel', 37], ['reset', 37], ['apply', 41], ['bench_cmd', 43]]) hub.handle(type, notYet(issue));
+for (const [type, issue] of [['apply', 41], ['bench_cmd', 43]]) hub.handle(type, notYet(issue));
 
 let app;
 try {
@@ -41,11 +64,24 @@ if (process.stdin.isTTY) {
 
 let closing = false;
 async function shutdown(code) {
-  if (closing) process.exit(1); // a second Ctrl-C does not wait
+  if (closing) {
+    pool?.killNow(); // a second Ctrl-C does not wait, and leaves no turn behind
+    process.exit(1);
+  }
   closing = true;
   prompt?.close();
+  // SIGTERM for the process group of each turn, then SIGKILL for what is left.
+  await pool?.close();
   await app.close();
   process.exit(code);
 }
-process.on('SIGINT', () => shutdown(0));
-process.on('SIGTERM', () => shutdown(0));
+// SIGHUP: the terminal closed. A turn runs in its own process group, so it would live on.
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => shutdown(0));
+// A crash must not leave an agent or slop mcp running.
+function crash(err) {
+  console.error(err);
+  pool?.killNow();
+  process.exit(1);
+}
+process.on('uncaughtException', crash);
+process.on('unhandledRejection', crash);
