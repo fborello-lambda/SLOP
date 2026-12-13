@@ -67,6 +67,8 @@ const DEFAULT_TIMEOUT_SECS: u64 = 30 * 60;
 const TIMEOUT_VAR: &str = "SLOP_BUILD_TIMEOUT";
 /// The lock file, in the build folder of the project. It holds the PID of the build.
 const LOCK_FILE: &str = "slop-build.lock";
+/// How long idf.py gets between SIGTERM and SIGKILL when it is stopped.
+const STOP_GRACE: Duration = Duration::from_secs(3);
 
 /// How `slop build` reports its result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,9 +198,14 @@ pub fn command(
 ) -> Result<()> {
     // idf.py runs in its own process group so a timeout can kill ninja and the
     // compilers with it. Ctrl-C then reaches only slop, which passes it on.
+    // The handler also catches SIGTERM and SIGHUP, so a closed terminal or a
+    // kill of slop does not leave idf.py building behind a lock that looks stale.
     proc::manage();
-    if let Err(e) = ctrlc::set_handler(proc::cancel) {
-        eprintln!("slop: warning: cannot catch Ctrl-C ({e}). Ctrl-C may leave idf.py running");
+    if let Err(e) = ctrlc::set_handler(|| proc::terminate(STOP_GRACE)) {
+        eprintln!(
+            "slop: warning: cannot catch Ctrl-C, SIGTERM and SIGHUP ({e}). They may leave \
+             idf.py running"
+        );
     }
     let result = run(project, spec_override, name);
     if output == Output::Json {
@@ -635,18 +642,36 @@ impl BuildLock {
                         path.display(),
                         if holder.is_empty() { "?" } else { holder }
                     );
-                    match fs::remove_file(path) {
-                        Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                            return Err(e)
-                                .with_context(|| format!("cannot remove {}", path.display()));
-                        }
-                        _ => {}
-                    }
+                    remove_stale_lock(path, holder, pid)?;
                 }
             }
         }
         bail!("cannot take the build lock {}", path.display())
     }
+}
+
+/// Removes the lock at `path` if it still holds `seen`, the PID of a dead
+/// build. Two builds may both find the same stale lock. The lock is renamed
+/// aside first, which is atomic, and checked there: if another build took
+/// the lock in between, it is linked back, so that build keeps it.
+fn remove_stale_lock(path: &Path, seen: &str, own_pid: &str) -> Result<()> {
+    let mut aside = path.as_os_str().to_owned();
+    aside.push(format!(".stale.{own_pid}"));
+    let aside = PathBuf::from(aside);
+    match fs::rename(path, &aside) {
+        Ok(()) => {}
+        // Another build removed it already.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e).with_context(|| format!("cannot move {}", path.display())),
+    }
+    let held = fs::read_to_string(&aside).unwrap_or_default();
+    if held.trim() != seen {
+        // A live build's lock: give it back. A link fails if a third build
+        // took the name meanwhile; that build holds the lock then.
+        let _ = fs::hard_link(&aside, path);
+    }
+    let _ = fs::remove_file(&aside);
+    Ok(())
 }
 
 impl Drop for BuildLock {
@@ -711,8 +736,10 @@ fn idf_build(
         .stderr(writer);
     let tee = thread::spawn(move || tee_lines(reader, log));
 
-    // The timer cancels the child when the timeout ends first. proc kills its
-    // whole process group: idf.py, cmake, ninja and the compilers.
+    // The timer stops the child when the timeout ends first. proc signals its
+    // whole process group: idf.py, cmake, ninja and the compilers. SIGTERM
+    // first, SIGKILL after STOP_GRACE. A child that succeeded before the timer
+    // fired keeps its success: proc reports it as such.
     let timed_out = Arc::new(AtomicBool::new(false));
     let (done, done_rx) = mpsc::channel::<()>();
     let timer = {
@@ -720,7 +747,7 @@ fn idf_build(
         thread::spawn(move || {
             if done_rx.recv_timeout(timeout) == Err(mpsc::RecvTimeoutError::Timeout) {
                 timed_out.store(true, Ordering::SeqCst);
-                proc::cancel();
+                proc::terminate(STOP_GRACE);
             }
         })
     };
@@ -745,6 +772,11 @@ fn idf_build(
             } else {
                 "idf.py was cancelled".to_string()
             };
+            let why = format!(
+                "{why}. A compiler it killed may have left a half-written file in the build \
+                 folder: run `idf.py -C {} fullclean` if the next build fails oddly",
+                project_dir.display()
+            );
             return Err(stopped(why, &log_path, &log_rel, staging_rel));
         }
         Err(e) => return Err(proc::run_error(&e, idf, IDF_HINT)),
@@ -1202,7 +1234,11 @@ fn publish(staging: &Path, out: &Path) -> Result<()> {
         }
         return Err(e.into());
     }
-    remove_dir_if_present(&old)
+    // The new output is in place. A leftover old copy is only clutter.
+    if let Err(e) = remove_dir_if_present(&old) {
+        eprintln!("slop: warning: {e:#}");
+    }
+    Ok(())
 }
 
 fn remove_dir_if_present(path: &Path) -> Result<()> {
@@ -1880,6 +1916,26 @@ project = "firmware/bench"
     }
 
     #[test]
+    fn a_stale_lock_removal_never_takes_a_lock_another_build_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock_path = dir.path().join(LOCK_FILE);
+
+        // Build B saw the stale lock of PID 7, but build A replaced it first.
+        fs::write(&lock_path, "8").unwrap();
+        remove_stale_lock(&lock_path, "7", "9").unwrap();
+        assert_eq!(fs::read_to_string(&lock_path).unwrap(), "8");
+        assert_eq!(names(dir.path()), [LOCK_FILE]);
+
+        // The lock is still the stale one: it goes.
+        fs::write(&lock_path, "7").unwrap();
+        remove_stale_lock(&lock_path, "7", "9").unwrap();
+        assert!(names(dir.path()).is_empty());
+
+        // Another build removed it already: nothing to do.
+        remove_stale_lock(&lock_path, "7", "9").unwrap();
+    }
+
+    #[test]
     fn reads_the_timeout_from_the_environment() {
         assert_eq!(
             timeout(None).unwrap(),
@@ -1905,7 +1961,8 @@ project = "firmware/bench"
         fs::write(
             &idf,
             format!(
-                "#!/bin/sh\necho 'fake build started'\nsleep 60 &\necho $! > '{}'\nwait\n",
+                // The group ignores SIGTERM, so only the SIGKILL after the grace ends it.
+                "#!/bin/sh\ntrap '' TERM\necho 'fake build started'\nsleep 60 &\necho $! > '{}'\nwait\n",
                 grandchild.display()
             ),
         )
@@ -1931,7 +1988,8 @@ project = "firmware/bench"
         assert_eq!(failed.code, None);
         assert!(
             failed.message.contains("did not finish within 1 s")
-                && failed.message.contains("SLOP_BUILD_TIMEOUT"),
+                && failed.message.contains("SLOP_BUILD_TIMEOUT")
+                && failed.message.contains("fullclean"),
             "{}",
             failed.message
         );
