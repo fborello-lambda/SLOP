@@ -119,6 +119,7 @@ Every stage always shows a status. A stage with no backend yet says "not yet" an
 - The diagram stage shows reference diagrams of the demo, marked as such, until `slop gen` writes `out/gen/*.dot`.
 - The hardware stage shows the SVG files of `out/hardware/<node>/` and the `hardware_sha256` of `out/<node>/manifest.json`.
 - The proof stage shows `spec`, `scope`, `result` and `beta` of `out/proof.json` as the file gives them. Its status is "proved" or "not proved", from `result`.
+- The flash stage flashes a node from Chrome or Edge over Web Serial with esptool-js. It reads `merged.file`, `merged.offset`, `merged.size` and `merged.md5` of `out/<node>/manifest.json`, checks the chip against the node's `target`, writes the image and compares `flashMd5sum` with `merged.md5`. It never offers the bench: the backend holds the bench port, so the bench is flashed with `idf.py`. A node with the same chip as the bench asks the person to confirm the board by its MAC. The backend never opens a serial port; a person picks the port in the browser.
 - A diagram is drawn in the browser from a DOT file. Links, event handlers and scripts are removed from the drawing.
 - On a phone the page has one column: the rail picks the chat or one stage. On a wide screen the chat stays next to the stage.
 
@@ -144,6 +145,7 @@ node app/scripts/screenshot.mjs "<launch link>" out/ui
 | `server/bench/` | The bench port: open it once (`serial.mjs`), split lines and match acks (`link.mjs`), stream lines and answer `bench_cmd` (`service.mjs`). |
 | `public/lib/benchcmd.mjs`, `public/lib/benchlog.mjs` | The one bench command check, used by the page and the backend, and the `@L` line parser. |
 | `server/project.mjs` | Read-only project data for the stages, under `/api/`. |
+| `server/flash.mjs` | The flash plan of every board and the merged image of a node, under `/api/flash`. |
 | `server/files.mjs`, `server/apply.mjs` | Apply: the path rule and the write of proposed files, the `apply` message and `slop check` after it. |
 | `public/lib/proposals.mjs`, `public/lib/diff.mjs` | Finds the proposed files in a text of the agent, the one path rule for Apply, and the line diff. |
 | `server/reference/` | Reference diagrams of the demo, shown until `slop gen` writes diagrams. |
