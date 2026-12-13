@@ -1,0 +1,3 @@
+# `slop emu controller`: no I2C device, so the board runs headless (no panel), as on a bare module.
+ready = "logic init"
+console = "uart0"
