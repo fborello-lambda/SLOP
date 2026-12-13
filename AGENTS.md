@@ -834,4 +834,8 @@ Keep these true in docs and in the UI:
 - Time on the boards is an int32 in milliseconds and wraps after about 24.8 days. The spec keeps every age it compares within that range: the plant forgets a stale PUMP_CMD, so a wrapped age cannot revive it.
 - The spec models a power cut and restart of the tank and the cistern (`power`). It does not model a restart of the controller or the bench.
 - In the spec a node whose power returns reports on the next tick. A real node must boot and hear a bench HELLO first, about 1 s or more. A LARP step right after power returns has this known timing gap. `slop replay host` gives no verdict on such a trace (exit code 3): it cannot restart the node logic.
+- `slop replay host` reads each node input from the first source that applies, per action that calls `step`: `now_ms`, a literal in the call, a `nondet` pick of the step, a system variable (its value before the step), then a node state field with the same name and type.
+- A pick or a system variable wins over a node state field with the same name. A `val`, a `nondet` or a parameter that hides a system variable is not that variable.
+- When the verdict depends on any other input, replay names the input and gives no verdict (exit code 3). A sum-type input of that kind, and a pick or a variable that does not fit its input, stop at once with exit code 3.
+- For such an unknown int or bool input, replay tries a few sample values. A verdict that holds for all of them is a sample, not a proof.
 - The spec holds reorder and delay frames more simply than the bench. A held frame goes out after its hold time. The delay queue has no size limit.

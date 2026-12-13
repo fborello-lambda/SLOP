@@ -9,16 +9,27 @@
 //! A node with `now_ms`, `<sensor>_msg` and `<sensor>` inputs, and `has_<sensor>`
 //! and `<sensor>_at_ms` in its state, is a controller: one step per LEVEL that
 //! arrived, then the tick. Any other node steps on the actions that call its
-//! `step`. Each input of such a node comes from the first rule that applies:
+//! `step`. The binding of each input is per action: a name means what it
+//! means where that action calls `step`. Each input comes from the first rule
+//! that applies:
 //! 1. `now_ms` is the time of the trace state.
-//! 2. A literal in every call of `<node>::step` in the system spec.
-//! 3. A field of the node state with the same name and type: the one rule
+//! 2. A literal in every call of `<node>::step` in the action.
+//! 3. A `nondet` name in scope at the call, read from `mbt::nondetPicks` of
+//!    the trace state that the step made.
+//! 4. A system variable that no `val`, `nondet` or parameter hides at the
+//!    call, read from the trace state before the step: the action reads its
+//!    variables in that state.
+//! 5. A field of the node state with the same name and type: the one rule
 //!    that assumes a node stores the input it was given.
-//! 4. Otherwise the input is unknown. Replay runs the logic with several
-//!    values for it and stops with an error if the verdict changes, so an
-//!    input that matters is never guessed.
+//! 6. Otherwise the input is unknown. Replay runs the logic with several
+//!    values for it and stops with no verdict (exit 3) if the verdict
+//!    changes, so an input that matters is never guessed. A sum-type input
+//!    stops at once, as there is no small set of values to try.
+//!
+//! A pick or a variable that does not fit the input also stops with no
+//! verdict (exit 3), with the node, the input, the action and the reason.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -42,7 +53,8 @@ pub struct Binding {
     pub outputs: Vec<(String, String)>,
     /// Output fields with no variable in the trace. Replay does not compare them.
     pub unmatched: Vec<String>,
-    /// Inputs that nothing in the trace or the spec gives. See rule 4.
+    /// Inputs that nothing in the trace or the spec gives, each with the
+    /// reason. See rule 6.
     pub unknown: Vec<String>,
     node: String,
     feed: Feed,
@@ -53,15 +65,22 @@ pub struct Binding {
 enum Feed {
     /// One step per `<sensor>_msg` that arrived, then one for the tick.
     Controller { sensors: Vec<String> },
-    /// One step on each action that calls the node's `step`.
-    Steps { inputs: Vec<(String, Source)> },
+    /// One step on each action that calls the node's `step`, with the
+    /// inputs that action passes.
+    Steps {
+        inputs: BTreeMap<String, Vec<(String, Source)>>,
+    },
 }
 
 enum Source {
     NowMs,
     State(String, LeafType),
     Const(Val),
-    Unknown(LeafType),
+    /// `nondet` name, and the path inside the picked value.
+    Pick(String, String, LeafType),
+    /// System variable, and the path inside its value.
+    Var(String, String, LeafType),
+    Unknown(LeafType, String),
 }
 
 /// Values tried for an unknown input, one per replay.
@@ -85,15 +104,38 @@ pub fn for_node(
     }
     let state_var = state_var(trace, node, state)?;
     let scan = SystemIr::load(quint, spec)?.scan(node);
-    let feed = feed(node, input, state, &scan.literals)?;
-    let unknown = match &feed {
-        Feed::Steps { inputs } => inputs
-            .iter()
-            .filter(|(_, source)| matches!(source, Source::Unknown(_)))
-            .map(|(path, _)| path.clone())
-            .collect(),
-        Feed::Controller { .. } => Vec::new(),
-    };
+    let vars: BTreeSet<String> = trace.states[0]
+        .keys()
+        .filter(|name| !name.starts_with("mbt::"))
+        .cloned()
+        .collect();
+    let feed = feed(node, input, state, &scan, &vars);
+    // Only the actions the trace takes matter: a wrapper such as
+    // `step = any { ... }` also calls `step`, but never shows in a trace.
+    let taken: BTreeSet<&str> = (1..trace.states.len()).map(|k| trace.action(k)).collect();
+    let mut unknown = Vec::new();
+    if let Feed::Steps { inputs } = &feed {
+        for (action, inputs) in inputs.iter().filter(|(a, _)| taken.contains(a.as_str())) {
+            for (path, source) in inputs {
+                let Source::Unknown(kind, why) = source else {
+                    continue;
+                };
+                if matches!(kind, LeafType::Enum(_)) {
+                    return Err(exit::error(
+                        exit::Code::NoVerdict,
+                        format!(
+                            "node `{node}`, input `{path}`, action `{action}`: cannot bind the \
+                             sum-type input: {why}. Replay cannot judge this node"
+                        ),
+                    ));
+                }
+                let entry = format!("{path} ({why})");
+                if !unknown.contains(&entry) {
+                    unknown.push(entry);
+                }
+            }
+        }
+    }
     let (outputs, unmatched) = output_vars(output, trace)?;
     Ok(Binding {
         state_var,
@@ -157,6 +199,19 @@ impl Binding {
                 }
                 let now_ms = i32_of(int(var(next, "now_ms")?)?, "now_ms")?;
                 let node_state = var(next, &self.state_var)?;
+                // An action with no entry calls `step` only with inputs that
+                // need no binding.
+                let inputs = inputs.get(action).map(Vec::as_slice).unwrap_or(&[]);
+                let no_verdict = |path: &str, why: String| {
+                    exit::error(
+                        exit::Code::NoVerdict,
+                        format!(
+                            "node `{}`, input `{path}`, action `{action}`: {why}. Replay \
+                             cannot judge this node",
+                            self.node
+                        ),
+                    )
+                };
                 let mut values = Vec::new();
                 for (path, source) in inputs {
                     let value = match source {
@@ -164,8 +219,25 @@ impl Binding {
                         Source::State(path, kind) => read_path(node_state, path, kind)
                             .ok_or_else(|| anyhow!("cannot read `{path}` in the node state"))?,
                         Source::Const(value) => value.clone(),
-                        Source::Unknown(LeafType::Bool) => Val::Bool(fill % 2 == 1),
-                        Source::Unknown(_) => Val::Int(FILLS[fill % FILLS.len()]),
+                        Source::Pick(name, rest, kind) => {
+                            let pick = itf::nondet_pick(next, name)
+                                .map_err(|e| no_verdict(path, format!("{e:#}")))?;
+                            fit(pick, rest, kind).map_err(|why| {
+                                no_verdict(path, format!("the pick `{name}` does not fit: {why}"))
+                            })?
+                        }
+                        Source::Var(name, rest, kind) => {
+                            let value =
+                                var(prev, name).map_err(|e| no_verdict(path, format!("{e:#}")))?;
+                            fit(value, rest, kind).map_err(|why| {
+                                no_verdict(
+                                    path,
+                                    format!("the variable `{name}` does not fit: {why}"),
+                                )
+                            })?
+                        }
+                        Source::Unknown(LeafType::Bool, _) => Val::Bool(fill % 2 == 1),
+                        Source::Unknown(..) => Val::Int(FILLS[fill % FILLS.len()]),
                     };
                     values.push((path.clone(), value));
                 }
@@ -175,12 +247,7 @@ impl Binding {
     }
 }
 
-fn feed(
-    node: &str,
-    input: &[Leaf],
-    state: &[Leaf],
-    literals: &BTreeMap<String, Option<Val>>,
-) -> Result<Feed> {
+fn feed(node: &str, input: &[Leaf], state: &[Leaf], scan: &Scan, vars: &BTreeSet<String>) -> Feed {
     let mut sensors = Vec::new();
     for leaf in input {
         let Some(sensor) = leaf.path.strip_suffix("_msg") else {
@@ -198,32 +265,68 @@ fn feed(
         }
     }
     if !sensors.is_empty() && input.iter().any(|field| field.path == "now_ms") {
-        return Ok(Feed::Controller { sensors });
+        return Feed::Controller { sensors };
     }
 
-    let mut inputs = Vec::new();
-    for leaf in input {
-        let source = if leaf.path == "now_ms" {
-            Source::NowMs
-        } else if let Some(Some(value)) = literals.get(&leaf.path) {
-            Source::Const(value.clone())
-        } else if let Some(field) = state
-            .iter()
-            .find(|field| field.path == leaf.path && same_kind(&field.kind, &leaf.kind))
-        {
-            Source::State(field.path.clone(), field.kind.clone())
-        } else if matches!(leaf.kind, LeafType::Enum(_)) {
-            bail!(
-                "node `{node}`: input `{}` is a sum type that the system spec does not \
-                 give as a literal. Replay cannot derive it",
-                leaf.path
-            );
-        } else {
-            Source::Unknown(leaf.kind.clone())
-        };
-        inputs.push((leaf.path.clone(), source));
+    let inputs = scan
+        .calls
+        .iter()
+        .map(|(action, args)| {
+            let inputs = input
+                .iter()
+                .map(|leaf| (leaf.path.clone(), source(node, leaf, state, args, vars)))
+                .collect();
+            (action.clone(), inputs)
+        })
+        .collect();
+    Feed::Steps { inputs }
+}
+
+/// Where one input comes from, in an action whose calls pass `args`.
+fn source(
+    node: &str,
+    leaf: &Leaf,
+    state: &[Leaf],
+    args: &BTreeMap<String, Arg>,
+    vars: &BTreeSet<String>,
+) -> Source {
+    let (top, rest) = leaf.path.split_once('.').unwrap_or((&leaf.path, ""));
+    let arg = args.get(top);
+    if leaf.path == "now_ms" {
+        return Source::NowMs;
     }
-    Ok(Feed::Steps { inputs })
+    match arg {
+        Some(Arg::Lit(value)) if rest.is_empty() => return Source::Const(value.clone()),
+        Some(Arg::Name(name, Bound::Nondet)) => {
+            return Source::Pick(name.clone(), rest.to_string(), leaf.kind.clone());
+        }
+        Some(Arg::Name(name, Bound::Free)) if vars.contains(name) => {
+            return Source::Var(name.clone(), rest.to_string(), leaf.kind.clone());
+        }
+        _ => {}
+    }
+    if let Some(field) = state
+        .iter()
+        .find(|field| field.path == leaf.path && same_kind(&field.kind, &leaf.kind))
+    {
+        return Source::State(field.path.clone(), field.kind.clone());
+    }
+    let why = match arg {
+        Some(Arg::Name(name, Bound::Local)) => format!(
+            "`{name}` is a `val`, a parameter or a local definition at the call, not a system \
+             variable or a nondet pick"
+        ),
+        Some(Arg::Name(name, _)) => {
+            format!("`{name}` is not a system variable or a nondet pick")
+        }
+        Some(Arg::Lit(_)) => format!("the step call passes a literal for the record `{top}`"),
+        Some(Arg::Expr) => {
+            "the step call computes it, it is not a system variable or a nondet pick".to_string()
+        }
+        Some(Arg::Mixed) => format!("the calls of `{node}::step` pass different values"),
+        None => "the system spec does not pass it as a field of a record".to_string(),
+    };
+    Source::Unknown(leaf.kind.clone(), why)
 }
 
 fn same_kind(a: &LeafType, b: &LeafType) -> bool {
@@ -365,19 +468,38 @@ fn read_state(value: &Value, leaves: &[Leaf]) -> Option<Vec<Val>> {
 }
 
 fn read_path(record: &Value, path: &str, kind: &LeafType) -> Option<Val> {
+    fit(record, path, kind).ok()
+}
+
+/// The value at `path` in `record` as a `kind`, or why it does not fit.
+fn fit(record: &Value, path: &str, kind: &LeafType) -> std::result::Result<Val, String> {
     let mut value = record;
-    for part in path.split('.') {
-        value = value.get(part)?;
+    for part in path.split('.').filter(|part| !part.is_empty()) {
+        value = value
+            .get(part)
+            .ok_or_else(|| format!("it has no field `{part}`"))?;
     }
     match kind {
-        LeafType::Int => Some(Val::Int(i32::try_from(itf::int(value).ok()?).ok()?)),
-        LeafType::Bool => Some(Val::Bool(value.as_bool()?)),
+        LeafType::Int => {
+            let n = itf::int(value).map_err(|_| "it is not an int".to_string())?;
+            i32::try_from(n)
+                .map(Val::Int)
+                .map_err(|_| format!("{n} does not fit in a 32-bit int"))
+        }
+        LeafType::Bool => value
+            .as_bool()
+            .map(Val::Bool)
+            .ok_or_else(|| "it is not a bool".to_string()),
         LeafType::Enum(variants) => {
-            let tag = itf::tag(value).ok()?;
-            variants
-                .iter()
-                .any(|variant| variant == tag)
-                .then(|| Val::Enum(tag.to_string()))
+            let tag = itf::tag(value).map_err(|_| "it is not a sum-type value".to_string())?;
+            if variants.iter().any(|variant| variant == tag) {
+                Ok(Val::Enum(tag.to_string()))
+            } else {
+                Err(format!(
+                    "`{tag}` is not a variant of the input type ({})",
+                    variants.join(", ")
+                ))
+            }
         }
     }
 }
@@ -501,12 +623,43 @@ struct SystemIr {
     actions: Vec<(String, String, Value)>,
 }
 
+/// What the calls of the node's `step` pass for one input field.
+#[derive(Clone, Debug, PartialEq)]
+enum Arg {
+    /// The same literal in every call.
+    Lit(Val),
+    /// The same bare name in every call, and what binds it there.
+    Name(String, Bound),
+    /// Another expression.
+    Expr,
+    /// Calls that disagree.
+    Mixed,
+}
+
+/// What a name means where `step` is called.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Bound {
+    /// A `nondet` binding: the trace records its pick.
+    Nondet,
+    /// A `val`, a local definition or a parameter. It hides a system
+    /// variable of the same name.
+    Local,
+    /// Nothing in scope binds it: a system variable or a top-level name.
+    Free,
+}
+
 #[derive(Default)]
 struct Scan {
     actions: BTreeMap<String, bool>,
-    /// Literal value of each input field, in every call of the node's `step`.
-    /// `None`: the field is not a literal, or two calls disagree.
-    literals: BTreeMap<String, Option<Val>>,
+    /// For each action that calls the node's `step`: what every call in it
+    /// passes for each input field. Empty when a call is opaque.
+    calls: BTreeMap<String, BTreeMap<String, Arg>>,
+}
+
+/// The calls of the node's `step` in one action.
+#[derive(Default)]
+struct Calls {
+    args: BTreeMap<String, Arg>,
     /// A call whose input is not a record literal: its fields are unknown.
     opaque: bool,
 }
@@ -554,12 +707,9 @@ impl SystemIr {
                     }
                     Some("def") => {
                         let name = decl["name"].as_str().unwrap_or_default().to_string();
-                        let expr = &decl["expr"];
-                        let body = if expr["kind"] == "lambda" {
-                            expr["expr"].clone()
-                        } else {
-                            expr.clone()
-                        };
+                        // Keep the lambda of a parameterized definition: its
+                        // parameters hide system variables.
+                        let body = decl["expr"].clone();
                         if decl["qualifier"] == "action" {
                             this.actions
                                 .push((module_name.clone(), name.clone(), body.clone()));
@@ -609,75 +759,115 @@ impl SystemIr {
         let mut scan = Scan::default();
         for (module, name, body) in &self.actions {
             let mut found = false;
-            self.walk(module, node, body, &mut Vec::new(), &mut found, &mut scan);
+            let mut calls = Calls::default();
+            let mut walk = Walk {
+                node,
+                stack: Vec::new(),
+                scope: Vec::new(),
+                found: &mut found,
+                calls: &mut calls,
+            };
+            self.walk(module, body, &mut walk);
             let entry = scan.actions.entry(name.clone()).or_insert(false);
             *entry |= found;
-        }
-        if scan.opaque {
-            scan.literals.clear();
+            if found {
+                if calls.opaque {
+                    calls.args.clear();
+                }
+                scan.calls.insert(name.clone(), calls.args);
+            }
         }
         scan
     }
 
-    fn walk(
-        &self,
-        module: &str,
-        node: &str,
-        expr: &Value,
-        stack: &mut Vec<usize>,
-        found: &mut bool,
-        scan: &mut Scan,
-    ) {
+    fn walk(&self, module: &str, expr: &Value, walk: &mut Walk) {
         match expr {
             Value::Array(items) => {
                 for item in items {
-                    self.walk(module, node, item, stack, found, scan);
+                    self.walk(module, item, walk);
                 }
             }
-            Value::Object(object) => {
-                if let Some(opcode) = object.get("opcode").and_then(Value::as_str) {
-                    if self.is_node_step(module, opcode, node) {
-                        *found = true;
-                        let args = object.get("args").and_then(Value::as_array);
-                        record_call(args.and_then(|a| a.get(1)), scan);
-                    } else if let Some(index) = self.resolve(module, opcode)
-                        && !stack.contains(&index)
-                    {
-                        stack.push(index);
-                        self.walk(
-                            &self.defs[index].module,
-                            node,
-                            &self.defs[index].body,
-                            stack,
-                            found,
-                            scan,
-                        );
-                        stack.pop();
+            Value::Object(object) => match object.get("kind").and_then(Value::as_str) {
+                // `nondet x = e; body`, `val x = e; body`: `x` is bound in
+                // `body` only.
+                Some("let") => {
+                    let opdef = &object["opdef"];
+                    self.walk(module, opdef, walk);
+                    let bound = if opdef["qualifier"] == "nondet" {
+                        Bound::Nondet
+                    } else {
+                        Bound::Local
+                    };
+                    let name = opdef["name"].as_str().unwrap_or_default().to_string();
+                    walk.scope.push((name, bound));
+                    self.walk(module, &object["expr"], walk);
+                    walk.scope.pop();
+                }
+                Some("lambda") => {
+                    let params = object["params"]
+                        .as_array()
+                        .map(Vec::as_slice)
+                        .unwrap_or(&[]);
+                    for param in params {
+                        let name = param["name"].as_str().unwrap_or_default().to_string();
+                        walk.scope.push((name, Bound::Local));
                     }
-                } else if let Some(name) = object.get("name").and_then(Value::as_str)
-                    && self.is_node_step(module, name, node)
-                {
-                    // `C::step` passed as a value: its inputs are built elsewhere.
-                    *found = true;
-                    scan.opaque = true;
+                    self.walk(module, &object["expr"], walk);
+                    walk.scope.truncate(walk.scope.len() - params.len());
                 }
-                for value in object.values() {
-                    self.walk(module, node, value, stack, found, scan);
+                _ => {
+                    if let Some(opcode) = object.get("opcode").and_then(Value::as_str) {
+                        if self.is_node_step(module, opcode, walk.node) {
+                            *walk.found = true;
+                            let args = object.get("args").and_then(Value::as_array);
+                            record_call(args.and_then(|a| a.get(1)), &walk.scope, walk.calls);
+                        } else if let Some(index) = self.resolve(module, opcode)
+                            && !walk.stack.contains(&index)
+                        {
+                            // A definition sees only its own parameters and
+                            // the top-level names, not the caller's locals.
+                            let scope = std::mem::take(&mut walk.scope);
+                            walk.stack.push(index);
+                            self.walk(&self.defs[index].module, &self.defs[index].body, walk);
+                            walk.stack.pop();
+                            walk.scope = scope;
+                        }
+                    } else if let Some(name) = object.get("name").and_then(Value::as_str)
+                        && self.is_node_step(module, name, walk.node)
+                    {
+                        // `C::step` passed as a value: its inputs are built elsewhere.
+                        *walk.found = true;
+                        walk.calls.opaque = true;
+                    }
+                    for value in object.values() {
+                        self.walk(module, value, walk);
+                    }
                 }
-            }
+            },
             _ => {}
         }
     }
 }
 
-/// Notes the literals of one call `<node>::step(state, input)`.
-fn record_call(input: Option<&Value>, scan: &mut Scan) {
+/// The state of a walk through one action.
+struct Walk<'a> {
+    node: &'a str,
+    /// Definitions entered, to stop on recursion.
+    stack: Vec<usize>,
+    /// Names bound at this point, innermost last.
+    scope: Vec<(String, Bound)>,
+    found: &'a mut bool,
+    calls: &'a mut Calls,
+}
+
+/// Notes what one call `<node>::step(state, input)` passes.
+fn record_call(input: Option<&Value>, scope: &[(String, Bound)], calls: &mut Calls) {
     let Some(input) = input else {
-        scan.opaque = true;
+        calls.opaque = true;
         return;
     };
     if input["opcode"] != "Rec" {
-        scan.opaque = true;
+        calls.opaque = true;
         return;
     }
     let args = input["args"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -685,22 +875,33 @@ fn record_call(input: Option<&Value>, scan: &mut Scan) {
         let Some(field) = pair[0]["value"].as_str() else {
             continue;
         };
-        let literal = match pair[1]["kind"].as_str() {
-            Some("bool") => pair[1]["value"].as_bool().map(Val::Bool),
-            Some("int") => pair[1]["value"]
+        let value = &pair[1]["value"];
+        let arg = match pair[1]["kind"].as_str() {
+            Some("bool") => value.as_bool().map(|b| Arg::Lit(Val::Bool(b))),
+            Some("int") => value
                 .as_i64()
                 .and_then(|n| i32::try_from(n).ok())
-                .map(Val::Int),
+                .map(|n| Arg::Lit(Val::Int(n))),
+            Some("name") => pair[1]["name"].as_str().map(|n| {
+                let bound = scope
+                    .iter()
+                    .rev()
+                    .find(|(name, _)| name == n)
+                    .map_or(Bound::Free, |(_, bound)| *bound);
+                Arg::Name(n.to_string(), bound)
+            }),
             _ => None,
-        };
-        scan.literals
+        }
+        .unwrap_or(Arg::Expr);
+        calls
+            .args
             .entry(field.to_string())
             .and_modify(|seen| {
-                if *seen != literal {
-                    *seen = None;
+                if *seen != arg {
+                    *seen = Arg::Mixed;
                 }
             })
-            .or_insert(literal);
+            .or_insert(arg);
     }
 }
 
@@ -751,50 +952,214 @@ mod tests {
                 leaf("cistern_at_ms", LeafType::Int),
                 leaf("cistern", LeafType::Int),
             ],
-            &BTreeMap::new(),
-        )
-        .unwrap();
+            &Scan::default(),
+            &BTreeSet::new(),
+        );
         assert!(matches!(controller, Feed::Controller { .. }));
+    }
+
+    /// The inputs that `feed` gives the action `tick`.
+    fn tick_inputs(
+        state: &[Leaf],
+        args: &[(&str, Arg)],
+        vars: &BTreeSet<String>,
+    ) -> Vec<(String, Source)> {
+        let mut scan = Scan::default();
+        scan.calls.insert(
+            "tick".into(),
+            args.iter()
+                .map(|(field, arg)| (field.to_string(), arg.clone()))
+                .collect(),
+        );
+        let Feed::Steps { mut inputs } = feed("heater", &heater_input(), state, &scan, vars) else {
+            panic!("heater is not a controller");
+        };
+        inputs.remove("tick").unwrap()
     }
 
     #[test]
     fn an_input_comes_from_a_literal_or_the_state_and_is_otherwise_unknown() {
         // `has_temp: true` is a literal in the call. `temp` is stored in the state.
-        let literals = BTreeMap::from([("has_temp".to_string(), Some(Val::Bool(true)))]);
-        let Feed::Steps { inputs } =
-            feed("heater", &heater_input(), &heater_state(), &literals).unwrap()
-        else {
-            panic!("heater is not a controller");
-        };
+        let has_temp = ("has_temp", Arg::Lit(Val::Bool(true)));
+        let inputs = tick_inputs(&heater_state(), &[has_temp], &BTreeSet::new());
         assert!(matches!(inputs[0].1, Source::NowMs));
         assert!(matches!(inputs[1].1, Source::Const(Val::Bool(true))));
         assert!(matches!(inputs[2].1, Source::State(..)));
 
         // Without the literal, and with no `temp` in the state, nothing is guessed.
         let state = vec![heater_state().remove(0)];
-        let Feed::Steps { inputs } =
-            feed("heater", &heater_input(), &state, &BTreeMap::new()).unwrap()
-        else {
-            panic!("heater is not a controller");
-        };
-        assert!(matches!(inputs[1].1, Source::Unknown(LeafType::Bool)));
-        assert!(matches!(inputs[2].1, Source::Unknown(LeafType::Int)));
+        let inputs = tick_inputs(&state, &[], &BTreeSet::new());
+        assert!(matches!(inputs[1].1, Source::Unknown(LeafType::Bool, _)));
+        assert!(matches!(inputs[2].1, Source::Unknown(LeafType::Int, _)));
+    }
+
+    #[test]
+    fn an_input_named_after_a_system_variable_or_a_pick_is_read_from_the_trace() {
+        // `{ has_temp: sensor_ok, temp: reading }`: `sensor_ok` is a system
+        // variable, `reading` a `nondet` pick of the action.
+        let vars = BTreeSet::from(["sensor_ok".to_string(), "reading".to_string()]);
+        let state = vec![heater_state().remove(0)];
+        let inputs = tick_inputs(
+            &state,
+            &[
+                ("has_temp", Arg::Name("sensor_ok".into(), Bound::Free)),
+                ("temp", Arg::Name("reading".into(), Bound::Nondet)),
+            ],
+            &vars,
+        );
+        assert!(
+            matches!(&inputs[1].1, Source::Var(name, _, LeafType::Bool) if name == "sensor_ok")
+        );
+        assert!(matches!(&inputs[2].1, Source::Pick(name, _, LeafType::Int) if name == "reading"));
+
+        // A `val` or a parameter that hides the variable is not the variable.
+        let inputs = tick_inputs(
+            &state,
+            &[("has_temp", Arg::Name("sensor_ok".into(), Bound::Local))],
+            &vars,
+        );
+        assert!(matches!(&inputs[1].1, Source::Unknown(LeafType::Bool, _)));
     }
 
     #[test]
     fn a_literal_that_calls_disagree_on_is_not_a_literal() {
-        let mut scan = Scan::default();
+        let mut calls = Calls::default();
         let call = |value: bool| {
             serde_json::json!({
                 "opcode": "Rec",
                 "args": [{"kind": "str", "value": "has_temp"}, {"kind": "bool", "value": value}]
             })
         };
-        record_call(Some(&call(true)), &mut scan);
-        record_call(Some(&call(true)), &mut scan);
-        assert_eq!(scan.literals["has_temp"], Some(Val::Bool(true)));
-        record_call(Some(&call(false)), &mut scan);
-        assert_eq!(scan.literals["has_temp"], None);
+        record_call(Some(&call(true)), &[], &mut calls);
+        record_call(Some(&call(true)), &[], &mut calls);
+        assert_eq!(calls.args["has_temp"], Arg::Lit(Val::Bool(true)));
+        record_call(Some(&call(false)), &[], &mut calls);
+        assert_eq!(calls.args["has_temp"], Arg::Mixed);
+    }
+
+    #[test]
+    fn a_name_is_bound_by_the_innermost_binding_in_scope() {
+        let call = serde_json::json!({
+            "opcode": "Rec",
+            "args": [{"kind": "str", "value": "temp"}, {"kind": "name", "name": "t"}]
+        });
+        let bound = |scope: &[(String, Bound)]| {
+            let mut calls = Calls::default();
+            record_call(Some(&call), scope, &mut calls);
+            calls.args["temp"].clone()
+        };
+        assert_eq!(bound(&[]), Arg::Name("t".into(), Bound::Free));
+        let scope = [
+            ("t".to_string(), Bound::Nondet),
+            ("t".to_string(), Bound::Local),
+        ];
+        assert_eq!(bound(&scope), Arg::Name("t".into(), Bound::Local));
+        assert_eq!(bound(&scope[..1]), Arg::Name("t".into(), Bound::Nondet));
+    }
+
+    /// A binding of the guard: `door` from a variable, `cmd` from a pick.
+    fn guard(action: &str) -> Binding {
+        let kind =
+            |variants: &[&str]| LeafType::Enum(variants.iter().map(|v| v.to_string()).collect());
+        let inputs = vec![
+            ("now_ms".to_string(), Source::NowMs),
+            (
+                "door".to_string(),
+                Source::Var("door".into(), String::new(), kind(&["Open", "Closed"])),
+            ),
+            (
+                "cmd".to_string(),
+                Source::Pick("cmd".into(), String::new(), kind(&["Run", "Halt"])),
+            ),
+        ];
+        Binding {
+            state_var: "guard".to_string(),
+            outputs: Vec::new(),
+            unmatched: Vec::new(),
+            unknown: Vec::new(),
+            node: "guard".to_string(),
+            feed: Feed::Steps {
+                inputs: BTreeMap::from([(action.to_string(), inputs)]),
+            },
+            action_steps: BTreeMap::from([(action.to_string(), true)]),
+        }
+    }
+
+    fn guard_state(door: &str, cmd: &str) -> State {
+        serde_json::json!({
+            "now_ms": {"#bigint": "100"},
+            "guard": {"mode": {"tag": "Stopped", "value": {"#tup": []}}},
+            "door": {"tag": door, "value": {"#tup": []}},
+            "mbt::nondetPicks": {
+                "cmd": {"tag": "Some", "value": {"tag": cmd, "value": {"#tup": []}}}
+            }
+        })
+        .as_object()
+        .unwrap()
+        .clone()
+    }
+
+    #[test]
+    fn a_variable_is_read_before_the_step_also_on_step_1() {
+        // State 0 holds the door before the first step; the step closes it.
+        let (prev, next) = (guard_state("Open", "Run"), guard_state("Closed", "Run"));
+        let inputs = guard("tick").inputs("tick", &prev, &next, 0).unwrap();
+        assert_eq!(inputs[0][1], ("door".to_string(), Val::Enum("Open".into())));
+        assert_eq!(inputs[0][2], ("cmd".to_string(), Val::Enum("Run".into())));
+    }
+
+    #[test]
+    fn a_pick_or_variable_that_does_not_fit_has_no_verdict_and_says_why() {
+        let prev = guard_state("Open", "Run");
+        let err = guard("tick")
+            .inputs("tick", &prev, &guard_state("Open", "Jog"), 0)
+            .unwrap_err();
+        assert_eq!(crate::exit::code(&err), crate::exit::Code::NoVerdict);
+        let text = format!("{err:#}");
+        for part in [
+            "node `guard`",
+            "input `cmd`",
+            "action `tick`",
+            "`Jog` is not a variant",
+            "Run, Halt",
+        ] {
+            assert!(text.contains(part), "{text}");
+        }
+
+        let mut next = guard_state("Open", "Run");
+        next.remove("mbt::nondetPicks");
+        let err = guard("tick").inputs("tick", &prev, &next, 0).unwrap_err();
+        assert_eq!(crate::exit::code(&err), crate::exit::Code::NoVerdict);
+
+        let mut prev = guard_state("Open", "Run");
+        prev.insert("door".into(), serde_json::json!({"#bigint": "1"}));
+        let err = guard("tick")
+            .inputs("tick", &prev, &next.clone(), 0)
+            .unwrap_err();
+        assert_eq!(crate::exit::code(&err), crate::exit::Code::NoVerdict);
+        assert!(format!("{err:#}").contains("input `door`"), "{err:#}");
+    }
+
+    #[test]
+    fn values_that_do_not_fit_say_why() {
+        let big = serde_json::json!({"#bigint": "4294967296"});
+        assert!(
+            fit(&big, "", &LeafType::Int)
+                .unwrap_err()
+                .contains("32-bit")
+        );
+        assert!(
+            fit(&big, "", &LeafType::Bool)
+                .unwrap_err()
+                .contains("not a bool")
+        );
+        let record = serde_json::json!({"a": true});
+        assert!(
+            fit(&record, "b", &LeafType::Bool)
+                .unwrap_err()
+                .contains("no field `b`")
+        );
+        assert_eq!(fit(&record, "a", &LeafType::Bool), Ok(Val::Bool(true)));
     }
 
     #[test]
@@ -862,7 +1227,9 @@ mod tests {
             unmatched: Vec::new(),
             unknown: Vec::new(),
             node: node.to_string(),
-            feed: Feed::Steps { inputs: Vec::new() },
+            feed: Feed::Steps {
+                inputs: BTreeMap::new(),
+            },
             action_steps: BTreeMap::from([("tick".into(), true), ("fault_off".into(), false)]),
         }
     }
