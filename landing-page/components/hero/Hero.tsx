@@ -10,8 +10,8 @@ export function Hero({ appUrl }: { appUrl: string }) {
       <div className="wrap">
         <BenchProvider>
           <div className="hero-copy">
-            <h1 id="h-hero">This firmware passed all its tests.<br />It fails at 02:13.</h1>
-            <p className="lede">Tests check the cases you thought of. SLOP starts from one rule your system must never break. It searches for a run that breaks the rule, then generates the firmware logic from your spec.</p>
+            <h1 id="h-hero">Press the button once.<br />It counts two.</h1>
+            <p className="lede">A real switch bounces for a few milliseconds. The firmware sees two presses. Tests with a clean signal never catch it. SLOP checks the rule your device must never break, like one press, one count, then generates the firmware from it.</p>
             <div className="actions">
               <SlopButton href={appUrl} id="slop-launch" />
               <ReplayButton />

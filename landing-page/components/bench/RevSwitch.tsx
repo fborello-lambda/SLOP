@@ -9,7 +9,7 @@ export function RevSwitch() {
     <div className={v.offer ? "rev nudge" : "rev"} id="rev" role="radiogroup" aria-labelledby="rev-label">
       <label>
         <input type="radio" name="rev" value="A" checked={v.rev === "A"} onChange={() => setRev("A")} />
-        <span><b>Rev A</b>written by hand</span>
+        <span><b>Rev A</b>main.c, written by hand</span>
       </label>
       <label>
         <input ref={revB} type="radio" name="rev" value="B" checked={v.rev === "B"} onChange={() => setRev("B")} />

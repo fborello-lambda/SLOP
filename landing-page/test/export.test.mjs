@@ -23,8 +23,8 @@ test('the built page has one SLOP launch link, and it opens the app', { skip }, 
 });
 
 test('the built page is readable before any script runs', { skip }, () => {
-  // the drawing, the state machines, the listings and the recorded output are in the HTML itself
-  for (const s of ['FIRMWARE', 'STRIP LIGHT', 'REV A · main.c', 'REV B · the spec', 'void', 'Invariant violated', ...LIMITS.map(shown)]) {
+  // the drawing, the real recalls, the code and the use cases are in the HTML itself
+  for (const s of ['ESP32', 'SW1 · BUTTON', 'Before: main.c', 'After: dose.qnt', 'drop_pill', 'More than once.', 'Z-1484-06', 'Infusion pump', ...LIMITS.map(shown)]) {
     assert.ok(html.includes(s), `not in out/index.html: ${s}`);
   }
 });

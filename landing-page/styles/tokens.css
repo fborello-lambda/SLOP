@@ -27,6 +27,17 @@
   --bp-grid: oklch(96.5% 0.018 240 / 0.055);
   --bp-grid-2: oklch(96.5% 0.018 240 / 0.11);
   --bp-red: oklch(81% 0.125 28);
+  /* code snippets: a dark sheet with syntax colours */
+  --code-bg: oklch(24% 0.05 265);
+  --code-fg: oklch(93% 0.012 255);
+  --code-dim: oklch(70% 0.03 260);
+  --code-rule: oklch(93% 0.012 255 / 0.16);
+  --code-bad: oklch(72% 0.17 27);
+  --code-ok: oklch(78% 0.14 155);
+  --syn-kw: oklch(76% 0.14 300);
+  --syn-ty: oklch(80% 0.11 200);
+  --syn-n: oklch(83% 0.13 70);
+  --syn-fn: oklch(82% 0.12 230);
 
   --draw: var(--font-osifont), var(--font-franklin), sans-serif;
   --body: var(--font-franklin), system-ui, sans-serif;

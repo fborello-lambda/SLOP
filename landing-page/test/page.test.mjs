@@ -43,7 +43,8 @@ test('the page says what is simulated and what needs JavaScript', () => {
 
 test('the page loads nothing from the network', () => {
   // Links to other sites are fine. Loading from them is not.
-  const allowed = new Set([REPO_URL, DEFAULT_APP_URL]);
+  const sources = [...text['content/dose.ts'].matchAll(/href: "([^"]+)"/g)].map((m) => m[1]);
+  const allowed = new Set([REPO_URL, DEFAULT_APP_URL, ...sources]);
   for (const [file, src] of Object.entries(text)) {
     for (const [url] of src.matchAll(/https?:\/\/[^\s"'`)<]+/g)) assert.ok(allowed.has(url), `${file} names ${url}`);
     assert.deepEqual(src.match(/\bfetch\(|\bimport\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|next\/font\/google|next\/script|next\/image/g) || [], [], file);

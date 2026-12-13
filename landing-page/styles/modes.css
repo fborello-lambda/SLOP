@@ -12,6 +12,5 @@
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  .buzz.on .arc { opacity: 1; }
   .flow.on { stroke-dasharray: 0.1 11.9; }
 }
