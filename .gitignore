@@ -13,3 +13,4 @@ managed_components/
 __pycache__/
 *.pyc
 *.kicad_prl
+.vercel

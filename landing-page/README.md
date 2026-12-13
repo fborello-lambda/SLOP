@@ -25,7 +25,7 @@ The button carries no token. The app server (#36) keeps its session in a cookie 
 
 The page is live at <https://slop.from.ar>, on the Vercel project `slop`. It is built with `SLOP_APP_URL=off` until the app is public.
 `.github/workflows/landing-page.yml` runs when `landing-page/` changes. It deploys a preview for a pull request and production from `main`.
-To deploy by hand from `landing-page/`, run `vercel build --prod`, then `vercel deploy --prebuilt --prod`.
+The Vercel project's root directory is `landing-page/`. To deploy by hand from the repo root, run `vercel build --prod`, then `vercel deploy --prebuilt --prod`.
 The DNS for `slop.from.ar` is a CNAME in Cloudflare to `cname.vercel-dns.com`, with the proxy off.
 
 The exported page expects to sit at the root of its host. To serve it under a path, set `basePath` in `next.config.mjs`.
