@@ -12,13 +12,12 @@ cargo run -p slop -- check \\
 const CHECK = COMMANDS.find((c) => c.cmd === "slop check")!;
 
 /** The last screen: the SLOP button again, or the first command to run by hand. */
-export function Close({ appUrl }: { appUrl: string }) {
+export function Close({ appUrl }: { appUrl: string | null }) {
   return (
     <section className="close" aria-labelledby="h-close">
       <div className="wrap">
         <div className="close-main">
-          <h2 id="h-close">Start with the one sentence your system must never break.</h2>
-          <p>Describe your system, state the rule, and see if any run breaks it.</p>
+          <h2 id="h-close">Don&apos;t ship slop. Build it with SLOP.</h2>
           <SlopButton href={appUrl} big />
         </div>
         <div className="today">

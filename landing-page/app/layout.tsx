@@ -7,8 +7,6 @@ export const metadata: Metadata = {
   title: "SLOP: from a safety spec to tested firmware",
   description:
     "Tests check the cases you thought of. SLOP starts from one rule your system must never break, and searches for a run that breaks it. Early work: the page marks what runs today and what is planned.",
-  // An empty icon: the page has none, and the browser should not ask for one.
-  icons: { icon: "data:," },
 };
 
 export const viewport: Viewport = { themeColor: "#eff4f9" };

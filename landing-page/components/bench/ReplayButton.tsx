@@ -2,7 +2,7 @@
 
 import { useBench } from "./BenchProvider";
 
-/** Starts the recorded day again and brings the bench into view. */
+/** Replays the recorded press and brings the bench into view. */
 export function ReplayButton() {
   const { replay } = useBench();
   const onClick = () => {
@@ -10,5 +10,5 @@ export function ReplayButton() {
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     document.getElementById("bench")?.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
   };
-  return <button className="textbtn" id="replay" type="button" onClick={onClick}>Replay both failures</button>;
+  return <button className="textbtn" id="replay" type="button" onClick={onClick}>Replay the press</button>;
 }

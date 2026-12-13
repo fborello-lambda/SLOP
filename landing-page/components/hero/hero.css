@@ -9,7 +9,7 @@
 @media (max-width: 1200px) {
   .hero .wrap { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); grid-template-areas: "h a" "s s" "l l"; gap: 18px var(--g); align-items: start; }
   .hero-copy { display: contents; }
-  .hero h1 { grid-area: h; padding-top: 6px; }
+    .hero h1 { grid-area: h; padding-top: 6px; }
   .hero .sheet { grid-area: s; margin-block: 6px 12px; }
   .hero .lede { grid-area: l; max-width: 36em; }
   .hero .actions { grid-area: a; margin-top: 0; align-self: end; justify-content: flex-end; }

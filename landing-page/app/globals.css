@@ -11,11 +11,8 @@
 @import "../components/bench/drawing/drawing.css";
 @import "../components/bench/coach.css";
 @import "../components/bench/rig.css";
-@import "../components/machine/machine.css";
-@import "../components/machine/trace.css";
-@import "../components/spec/spec.css";
-@import "../components/spec/printout.css";
-@import "../components/spec/listing.css";
+@import "../components/dose/dose.css";
+@import "../components/why/why.css";
 @import "../components/pipeline/pipeline.css";
 @import "../components/pipeline/report.css";
 @import "../components/close/close.css";

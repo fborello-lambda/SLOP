@@ -1,39 +1,23 @@
-// Illustration only: a browser model of the bench for visitors, written by hand. Not generated SLOP logic.
+// Illustration only: a browser model of the button counter for visitors, written by hand. Not generated SLOP logic.
 
-export type Mode = "Idle" | "Night" | "Alarm";
 export type Rev = "A" | "B";
-export interface Inputs { light: number; temp: number; key: boolean }
-export interface Outputs { led: Mode; strip: boolean; buzzer: boolean }
+export type Level = 0 | 1;
 
-export const DARK = 300; // light below this: Night
-export const BRIGHT = 350; // light above this: back to Idle
-export const HOT = 60; // temp above this: Alarm
+/** What a real switch does on one press: the contact bounces before it settles. Each step is [ms, level]. */
+export const PRESS: [number, Level][] = [[0, 1], [2, 0], [3, 1], [4, 0]];
 
-/** Rev A, the hand-written switch. Two transitions are missing on purpose. */
-export function stepA(mode: Mode, i: Inputs): Mode {
-  switch (mode) {
-    case "Idle":
-      if (i.temp > HOT) return "Alarm";
-      if (i.light < DARK) return "Night";
-      return "Idle";
-    case "Night":
-      return i.light > BRIGHT ? "Idle" : "Night"; // never looks at temp
-    default:
-      return "Alarm"; // never looks at the key
-  }
+/** Rev B counts a press once the line stays low this long. */
+export const DEBOUNCE_MS = 20;
+
+/** The falling edges in a trace, in ms. */
+export const falls = (trace: [number, Level][]) =>
+  trace.filter(([, level], i) => i > 0 && level === 0 && trace[i - 1][1] === 1).map(([ms]) => ms);
+
+/** When each revision adds one to the count, in ms after the press starts. */
+export function counts(rev: Rev, trace = PRESS): number[] {
+  // Rev A, as written by hand: an interrupt on every falling edge
+  if (rev === "A") return falls(trace);
+  // Rev B, the behaviour the spec states: one count, after the line settles low
+  const [lastMs, level] = trace[trace.length - 1];
+  return level === 0 ? [lastMs + DEBOUNCE_MS] : [];
 }
-
-/** Rev B, the behaviour the spec states: temperature first, in every mode. */
-export function stepB(mode: Mode, i: Inputs): Mode {
-  if (i.temp > HOT) return "Alarm";
-  if (mode === "Alarm") return i.key ? "Idle" : "Alarm";
-  if (mode === "Night") return i.light > BRIGHT ? "Idle" : "Night";
-  return i.light < DARK ? "Night" : "Idle";
-}
-
-export const step: Record<Rev, (mode: Mode, i: Inputs) => Mode> = { A: stepA, B: stepB };
-
-export const outputs = (mode: Mode, i: Inputs): Outputs => ({ led: mode, strip: i.light < DARK, buzzer: mode === "Alarm" });
-
-/** The invariant from system.qnt: temp_now > 60 implies out.buzzer. */
-export const safe = (mode: Mode, i: Inputs): boolean => !(i.temp > HOT) || outputs(mode, i).buzzer;
