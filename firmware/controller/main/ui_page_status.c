@@ -94,17 +94,18 @@ static void update_node(const ui_model_t *m, const node_tile_t *v, int64_t now)
     char buf[24];
     ui_reading_t r = ui_reading(&m->v, v->id);
     bool have = r != UI_READING_NO_DATA;
-    bool live = r == UI_READING_LIVE || r == UI_READING_UNKNOWN;
-    int32_t pm = m->v.level[v->id] > 1000 ? 1000 : m->v.level[v->id];
+    bool live = r == UI_READING_LIVE;  // UNKNOWN (no <node>_fresh output) is shown neutral
+    int32_t pm = m->v.level[v->id] > 1000 ? 1000 : m->v.level[v->id];  // the bar range
     if (have) {
         snprintf(buf, sizeof(buf), "%d.%d%%", (int)(pm / 10), (int)(pm % 10));
         ui_set_text(v->pct, buf);
-        snprintf(buf, sizeof(buf), "%d / 1000", (int)m->v.level[v->id]);
+        snprintf(buf, sizeof(buf), "%d / 1000", (int)pm);
         ui_set_text(v->permille, buf);
         ui_set_dur(v->age, now - m->level[v->id].at_us);
     }
-    ui_set_color(v->pct, !have ? COL_MUTED : live ? COL_TEXT : COL_STALE);
-    ui_set_color(v->permille, live ? COL_TEXT_2 : COL_STALE);
+    lv_color_t ink = r == UI_READING_STALE ? COL_STALE : COL_TEXT_2;
+    ui_set_color(v->pct, !have ? COL_MUTED : live ? COL_TEXT : ink);
+    ui_set_color(v->permille, live ? COL_TEXT_2 : ink);
     lv_bar_set_value(v->bar, have ? pm : 0, LV_ANIM_OFF);
     ui_set_indicator(v->bar, live ? COL_WATER : COL_LINE_HI);
     lv_color_t fg = r == UI_READING_LIVE ? COL_OK : r == UI_READING_STALE ? COL_WARN : COL_MUTED;

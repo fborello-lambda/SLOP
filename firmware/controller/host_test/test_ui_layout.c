@@ -139,6 +139,8 @@ static void test_header(void)
     fits("header chip", 16, TXT_HDR_CHIP, HDR_CHIP_W - 2 * CHIP_PAD_HOR);
     fits("team name", 20, TXT_HDR_TEAM, HDR_TEAM_W);
     fits("uptime", 16, TXT_UPTIME_MAX, HDR_UPTIME_W);
+    fits("uptime", 16, "up 599 min", HDR_UPTIME_W);  // the widest minute form of ui_fmt_dur
+    fits("uptime", 16, "up 59.9 s", HDR_UPTIME_W);
     fits("OTA chip", 16, TXT_OTA_MAX, HDR_UPTIME_W - 2 * CHIP_PAD_HOR);
     fits("fault summary", 16, TXT_FAULTS_MAX, HDR_LINK_W - 2 * CHIP_PAD_HOR);
 }

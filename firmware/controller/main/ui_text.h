@@ -7,7 +7,7 @@
 #define TXT_HDR_CHIP    "DISPLAY ONLY"     // chip, f16
 #define TXT_OTA_FMT     "OTA %d%%"         // chip, f16; takes the uptime slot while an OTA runs
 #define TXT_OTA_MAX     "OTA 100%"
-#define TXT_UPTIME_MAX  "up 9999 min"      // f16, the widest uptime before clipping
+#define TXT_UPTIME_MAX  "up 99999 h"       // f16, the widest ui_fmt_dur uptime (UI_DUR_MAX_H)
 #define TXT_FAULTS_MAX  "9 WARNINGS"       // chip, f16, the widest ui_fault_summary text
 
 // STATUS page.

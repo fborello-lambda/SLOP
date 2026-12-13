@@ -282,6 +282,7 @@ bool ui_init(const board_lcd_t *lcd)
         s_page_defs[i]->build(s_pages[i], SLOP_ID_CONTROLLER);
     }
     tab_bar(scr);
+    ui_view_init(&s_model.v, SLOP_ID_CONTROLLER);  // before the first draw: OTA idle, self set
     show_page(0);
     lv_timer_create(refresh_cb, VIEW_MS, NULL);
 

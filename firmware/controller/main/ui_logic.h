@@ -21,8 +21,14 @@
 #define UI_OUT_MAX 4                        // rows of the OUTPUTS list (ui_layout.h)
 #define UI_NAME_MAX 16                      // longest field or node name, with the NUL
 
-#define UI_STALE_US (3 * 1000 * 1000)        // PUMP_STATE older than this cannot be compared
-#define UI_MISMATCH_US (1500 * 1000)         // a shorter difference is relay delay, not mismatch
+// Display-only thresholds for the relay verdict. They are not spec rules and decide nothing;
+// the pump comes only from the generated logic. UI_STALE_US matches FRESH_MS (3000 ms) of the
+// controller spec, so a PUMP_STATE ages out on screen like a LEVEL does in the logic.
+// UI_MISMATCH_US is 1.5x the bench CMD_TIMEOUT_MS (1 s): within it a difference can be the
+// relay catching up, or dropping out after a lost PUMP_CMD, so it shows as WAITING.
+#define UI_STALE_US (3 * 1000 * 1000)
+#define UI_MISMATCH_US (1500 * 1000)
+#define UI_DUR_MAX_H 99999  // ui_fmt_dur clamps here (11 years), so its widest text is known
 #define UI_TX_FAIL_WINDOW_US (10 * 1000 * 1000)  // a tx failure this recent is a fault
 #define UI_OTA_IDLE (-1)
 

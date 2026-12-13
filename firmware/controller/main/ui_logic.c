@@ -156,8 +156,11 @@ void ui_fmt_dur(char *buf, size_t n, int64_t us)
         snprintf(buf, n, "%d.%d s", (int)(ms / 1000), (int)((ms % 1000) / 100));
     } else if (ms < 600 * 1000) {
         snprintf(buf, n, "%d s", (int)(ms / 1000));
-    } else {
+    } else if (ms < 600 * 60 * 1000) {
         snprintf(buf, n, "%d min", (int)(ms / 60000));
+    } else {
+        int64_t h = ms / 3600000;
+        snprintf(buf, n, "%d h", (int)(h > UI_DUR_MAX_H ? UI_DUR_MAX_H : h));
     }
 }
 
@@ -264,7 +267,7 @@ static void peer_row(ui_fault_t *f, const ui_model_t *m, uint8_t id, int64_t now
         return;
     case UI_READING_UNKNOWN:
         snprintf(detail, sizeof(detail), "last %s ago, no fresh output", d);
-        row(f, UI_SEV_OK, label, detail);
+        row(f, UI_SEV_WARN, label, detail);
         return;
     }
 }
@@ -274,10 +277,15 @@ size_t ui_faults(const ui_model_t *m, int64_t now_us, ui_fault_t out[UI_FAULT_RO
     const ui_radio_t *r = &m->v.radio;
     char d[48], t[16];
     size_t n = 0;
-    row(&out[n++], r->radio ? UI_SEV_OK : UI_SEV_FAULT, "RADIO",
-        r->radio ? "ESP-NOW up" : "ESP-NOW down, retrying");
-    row(&out[n++], r->bench ? UI_SEV_OK : UI_SEV_FAULT, "BENCH LINK",
-        r->bench ? "bench heard" : "no bench frame for 10 s");
+    if (!m->have) {  // no view from the glue yet: say nothing is known, not that it failed
+        row(&out[n++], UI_SEV_WARN, "RADIO", "waiting for the first view");
+        row(&out[n++], UI_SEV_WARN, "BENCH LINK", "waiting for the first view");
+    } else {
+        row(&out[n++], r->radio ? UI_SEV_OK : UI_SEV_FAULT, "RADIO",
+            r->radio ? "ESP-NOW up" : "ESP-NOW down, retrying");
+        row(&out[n++], r->bench ? UI_SEV_OK : UI_SEV_FAULT, "BENCH LINK",
+            r->bench ? "bench heard" : "no bench frame for 10 s");
+    }
     if (m->tx_fail_at_us != 0 && now_us - m->tx_fail_at_us <= UI_TX_FAIL_WINDOW_US) {
         ui_fmt_dur(t, sizeof(t), now_us - m->tx_fail_at_us);
         snprintf(d, sizeof(d), "%lu failed, last %s ago", (unsigned long)r->tx_fail, t);

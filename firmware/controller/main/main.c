@@ -74,7 +74,6 @@ static void step(glue_t *g, const logic_input_t *in)
         g->sent_state_id = g->state_id;
         ESP_LOGI(TAG, "tx STATE seq=%u val=%u", seq, g->state_id);
     }
-    show(g);
 }
 
 static void on_level(glue_t *g, const slop_msg_t *m)
@@ -136,6 +135,7 @@ static void tick(glue_t *g)
         g->pump_sent_valid = true;
         g->pump_sent_value = pump;
     }
+    show(g);  // after the send, so the screen shows this tick's PUMP_CMD
 }
 
 static void summary(const glue_t *g)

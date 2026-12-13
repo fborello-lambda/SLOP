@@ -81,6 +81,9 @@ static void test_fmt_dur(void)
     check_dur(S(599), "599 s");
     check_dur(S(600), "10 min");
     check_dur(S(3600), "60 min");
+    check_dur(S(600 * 60) - 1, "599 min");
+    check_dur(S(600 * 60), "10 h");
+    check_dur(S((int64_t)UI_DUR_MAX_H * 3600 * 10), "99999 h");  // clamped
 }
 
 static ui_pump_verdict_t verdict(ui_sample_t cmd, ui_sample_t rel, int64_t now)
@@ -409,6 +412,42 @@ static void test_faults(void)
     assert(worst == UI_SEV_FAULT && strcmp(sum, "1 FAULT") == 0);
 }
 
+static void test_seeded_view(void)
+{
+    // What ui.c draws before the glue's first ui_update: no OTA chip and no fault.
+    ui_model_t m;
+    memset(&m, 0, sizeof(m));
+    ui_view_init(&m.v, SLOP_ID_CONTROLLER);
+    assert(m.v.ota_pct == UI_OTA_IDLE && m.v.self == SLOP_ID_CONTROLLER);
+    ui_fault_t f[UI_FAULT_ROWS];
+    char sum[24];
+    ui_sev_t worst;
+    assert(ui_faults(&m, S(1), f) == UI_FAULT_ROWS);
+    ui_fault_summary(f, UI_FAULT_ROWS, sum, sizeof(sum), &worst);
+    assert(worst != UI_SEV_FAULT);
+    for (int i = 0; i < UI_FAULT_ROWS; i++) {
+        assert(f[i].sev != UI_SEV_FAULT);
+    }
+}
+
+static void test_unknown_is_not_healthy(void)
+{
+    // Seen from the tank, the controller is a peer with no controller_fresh output: the
+    // logic says nothing about its freshness, so the row warns instead of showing OK.
+    assert(ui_fresh_field(SLOP_ID_CONTROLLER) == -1);
+    ui_model_t m;
+    memset(&m, 0, sizeof(m));
+    view_t v;
+    ui_view_init(&v, SLOP_ID_TANK);
+    v.radio.radio = v.radio.bench = true;
+    level(&v, SLOP_ID_CONTROLLER, 500);
+    ui_model_note(&m, &v, S(1));
+    assert(ui_reading(&m.v, SLOP_ID_CONTROLLER) == UI_READING_UNKNOWN);
+    ui_fault_t f[UI_FAULT_ROWS];
+    ui_faults(&m, S(1), f);
+    assert(sev_of(f, "CONTROLLER LEVEL") == UI_SEV_WARN);
+}
+
 static void test_ota(void)
 {
     // OTA is inert until B8 fills it: the view starts idle and the model carries it through.
@@ -443,6 +482,8 @@ int main(void)
     test_peers();
     test_reading_matches_logic();
     test_faults();
+    test_seeded_view();
+    test_unknown_is_not_healthy();
     test_ota();
     printf("test_ui_logic: all tests passed (%d outputs%s, %d modes%s, %d peers)\n", UI_OUT_COUNT,
 #ifdef UI_FIELDS_FALLBACK
