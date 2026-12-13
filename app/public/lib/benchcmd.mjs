@@ -61,6 +61,15 @@ export function validateCommand(c) {
   }
 }
 
+/**
+ * Why the bench may ack a valid command ok:false, or ''. Relay 3 drives the pump: the plant sets it
+ * every tick, so a manual write holds only while stuck_pump is on. The check still accepts it.
+ */
+export function refusalHint(c) {
+  if (c?.cmd === 'relay' && c.ch === 3) return 'ch3 is only manual while stuck_pump is on';
+  return '';
+}
+
 /** The same check as a value: { ok: true, cmd } or { ok: false, error }. */
 export function checkCommand(c) {
   try {

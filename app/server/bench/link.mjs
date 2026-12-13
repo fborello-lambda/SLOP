@@ -5,7 +5,7 @@
 // It opens no port itself: see serial.mjs.
 import { createLineSplitter } from '../lines.mjs';
 import { parseBenchLine } from '../../public/lib/benchlog.mjs';
-import { validateCommand } from '../../public/lib/benchcmd.mjs';
+import { refusalHint, validateCommand } from '../../public/lib/benchcmd.mjs';
 
 export const ACK_TIMEOUT_MS = 2000;
 export const MAX_QUEUE = 16;
@@ -29,7 +29,8 @@ export function createBenchLink({ readable, writable, onLine = () => {}, onClose
     if (ev?.ev !== 'ack' || !pending || ev.id !== pending.id) return;
     const job = pending;
     pending = null;
-    finish(job, ev.ok === true ? null : new Error(`the bench refused command ${job.id}: ${JSON.stringify(job.cmd)}`), ev);
+    const hint = refusalHint(job.cmd);
+    finish(job, ev.ok === true ? null : new Error(`the bench refused command ${job.id}: ${JSON.stringify(job.cmd)}${hint ? ` (${hint})` : ''}`), ev);
     pump();
   });
   readable.on('data', (d) => lines.push(d));

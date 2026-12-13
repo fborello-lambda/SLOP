@@ -40,7 +40,7 @@ Open this link once: http://127.0.0.1:5173/?launch=<code>
 | `SLOP_AGENT` | `claude` | Name of the agent adapter in `server/agents/registry.mjs`. |
 | `SLOP_AGENT_BIN`, `SLOP_AGENT_MODEL` | none | Program and model of the agent CLI. |
 | `SLOP_TURN_TIMEOUT_MS` | 30 minutes | Longest agent turn. Then the backend kills it. |
-| `SLOP_BENCH_PORT` | none | Serial port of the bench, best a `/dev/serial/by-id/...` path. The backend opens it once at start (that resets the bench) and opens no other port. Without it the bench panel shows the bench as off. |
+| `SLOP_BENCH_PORT` | none | Serial port of the bench, best a `/dev/serial/by-id/...` path. The backend opens it once at start (that resets the bench) and opens no other port. When the port closes or does not open, it tries again every 3 s. Without it the bench panel shows the bench as off. |
 | `SLOP_BENCH_ACK_MS` | 2000 | How long a bench command waits for its `ack`. |
 
 ## Agent

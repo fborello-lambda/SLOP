@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
-import { checkCommand, validateCommand } from '../public/lib/benchcmd.mjs';
+import { checkCommand, refusalHint, validateCommand } from '../public/lib/benchcmd.mjs';
 import { parseBenchLine, eventNodes, describeEvent } from '../public/lib/benchlog.mjs';
 import { createBenchLink } from '../server/bench/link.mjs';
 import { createBenchService } from '../server/bench/service.mjs';
@@ -151,4 +151,46 @@ test('the service streams bench lines to the browsers and keeps the newest', asy
   assert.deepEqual(seen.map((m) => m.type), ['bench', 'bench', 'bench']);
   assert.deepEqual(svc.recent().map((l) => l.kind), ['text', 'event'], 'keeps only the newest 2');
   await svc.close();
+});
+
+test('a refused relay 3 command says it is manual only during stuck_pump', async () => {
+  assert.equal(refusalHint({ cmd: 'relay', ch: 3, on: true }), 'ch3 is only manual while stuck_pump is on');
+  assert.equal(refusalHint({ cmd: 'relay', ch: 4, on: true }), '');
+  assert.equal(checkCommand({ cmd: 'relay', ch: 3, on: true }).ok, true, 'still valid: it works during stuck_pump');
+  const r = rig();
+  const a = r.link.send({ cmd: 'relay', ch: 3, on: true });
+  await r.tick();
+  r.ack(1, false);
+  await assert.rejects(a, /the bench refused command 1: .*\(ch3 is only manual while stuck_pump is on\)/);
+  r.link.close();
+});
+
+test('the service reopens the port after it closes or fails to open, until close()', async () => {
+  const hub = createHub();
+  const ports = [];
+  let fails = 1;
+  const open = async () => {
+    if (fails-- > 0) throw new Error('ENOENT');
+    const p = Object.assign(new PassThrough(), { isOpen: true });
+    p.close = (cb) => { p.isOpen = false; cb?.(); };
+    ports.push(p);
+    return p;
+  };
+  const svc = createBenchService({ hub, path: '/dev/fake', open, retryMs: 10, log: { log() {}, error() {} } });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  await svc.start();
+  assert.equal(hub.readStatus().bench.state, 'reconnecting');
+  assert.match(hub.readStatus().bench.reason, /could not open \/dev\/fake: ENOENT/);
+  await wait(40);
+  assert.equal(hub.readStatus().bench.state, 'on');
+  ports[0].end(); // unplug
+  await wait(5);
+  assert.equal(hub.readStatus().bench.state, 'reconnecting');
+  await wait(40);
+  assert.equal(hub.readStatus().bench.state, 'on');
+  assert.equal(ports.length, 2);
+  assert.ok(svc.recent().some((l) => l.kind === 'link' && l.state === 'reconnecting'), 'the page hears it');
+  await svc.close();
+  await wait(40);
+  assert.equal(ports.length, 2, 'no retry after close');
 });

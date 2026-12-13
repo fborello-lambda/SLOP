@@ -53,7 +53,13 @@ export function createBenchView({ send, load }) {
     }
   }
 
+  function drawStatus(s) {
+    status.textContent = !s ? 'The backend has no bench part.' : s.state === 'on' ? `Bench on ${s.path}.` : s.state === 'reconnecting' ? `Bench reconnecting: ${s.reason}. The backend tries again every 3 s.` : `Bench off: ${s.reason ?? s.state}.`;
+    status.className = `bench-status ${s?.state === 'on' ? 'on' : 'off'}`;
+  }
+
   function add(line) {
+    if (line.kind === 'link' && line.state) drawStatus({ ...st.state, state: line.state, reason: line.text.replace(/^bench reconnecting: /, '') });
     if (st.paused) {
       pushCapped(held, line, KEEP);
       pauseBtn.textContent = `Resume (${held.length} new)`;
@@ -120,8 +126,7 @@ export function createBenchView({ send, load }) {
     /** Draws the bench status from /api/status, and loads the kept lines the first time. */
     async show(benchStatus) {
       st.state = benchStatus;
-      status.textContent = !benchStatus ? 'The backend has no bench part.' : benchStatus.state === 'on' ? `Bench on ${benchStatus.path}.` : `Bench off: ${benchStatus.reason ?? benchStatus.state}.`;
-      status.className = `bench-status ${benchStatus?.state === 'on' ? 'on' : 'off'}`;
+      drawStatus(benchStatus);
       if (!st.loaded) {
         st.loaded = true;
         try {

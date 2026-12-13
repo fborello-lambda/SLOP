@@ -6,8 +6,9 @@ import { validateCommand } from '../../public/lib/benchcmd.mjs';
 import { pushCapped } from '../../public/lib/benchlog.mjs';
 
 export const KEEP_LINES = 500;
+export const RETRY_MS = 3000;
 
-export function createBenchService({ hub, path, open, ackTimeoutMs, keep = KEEP_LINES, log = console }) {
+export function createBenchService({ hub, path, open, ackTimeoutMs, keep = KEEP_LINES, retryMs = RETRY_MS, log = console }) {
   const recent = [];
   const streams = new Set();
   let link = null;
@@ -15,6 +16,8 @@ export function createBenchService({ hub, path, open, ackTimeoutMs, keep = KEEP_
   let state = path ? 'opening' : 'off';
   let reason = path ? null : 'no bench port: set SLOP_BENCH_PORT';
   let seq = 0;
+  let stopped = false;
+  let retry = null;
 
   function emit(item) {
     const msg = { ...item, n: ++seq, at: Date.now() };
@@ -24,29 +27,43 @@ export function createBenchService({ hub, path, open, ackTimeoutMs, keep = KEEP_
     for (const res of streams) res.write(data);
   }
 
+  // After a failed open or a closed port (unplugged), try again every retryMs until close().
+  function again(why) {
+    port = null;
+    link = null;
+    if (stopped) {
+      state = 'off';
+      reason = why;
+      return;
+    }
+    state = 'reconnecting';
+    reason = why;
+    emit({ kind: 'link', state, text: `bench reconnecting: ${why}` });
+    clearTimeout(retry);
+    retry = setTimeout(start, retryMs);
+    retry.unref?.();
+  }
+
   async function start() {
-    if (!path) return;
+    if (!path || stopped) return;
     try {
       port = await open(path);
+      if (stopped) return void port.close?.(() => {});
       port.on('error', (err) => log.error(`bench port: ${err.message}`));
       link = createBenchLink({
         readable: port,
         writable: port,
         ackTimeoutMs,
         onLine: emit,
-        onClose: (why) => {
-          state = 'off';
-          reason = why;
-          emit({ kind: 'link', text: `bench link off: ${why}` });
-        },
+        onClose: (why) => again(why),
       });
       state = 'on';
       reason = null;
       log.log(`bench link on ${path}`);
+      emit({ kind: 'link', state, text: `bench link on ${path}` });
     } catch (err) {
-      state = 'off';
-      reason = `could not open ${path}: ${err.message}`;
-      log.error(`bench link off: ${reason}`);
+      log.error(`bench link off: could not open ${path}: ${err.message}`);
+      again(`could not open ${path}: ${err.message}`);
     }
   }
 
@@ -75,6 +92,8 @@ export function createBenchService({ hub, path, open, ackTimeoutMs, keep = KEEP_
       req.on('close', () => streams.delete(res));
     },
     async close() {
+      stopped = true;
+      clearTimeout(retry);
       for (const res of streams) res.end();
       streams.clear();
       link?.close();
