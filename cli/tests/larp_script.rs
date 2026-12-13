@@ -201,13 +201,14 @@ fn trace_itf_resolves_relative_and_symlink_paths_without_hitting_repo_root() {
 }
 
 #[test]
-fn trace_fails_fast_on_missing_larp_actions_and_unbound_nodes() {
+fn trace_reports_missing_larp_actions_and_unbound_nodes() {
     let Some(quint) = require_quint() else {
         return;
     };
     let repo = Path::new(REPO);
 
-    // Spec missing `fault_off` must fail up front before running simulation or writing an ITF trace.
+    // Spec missing `fault_off`: the ITF is still written (issue 96), and the
+    // missing action is reported as the reason for no LARP script.
     let sandbox = tempfile::tempdir().unwrap();
     let root = sandbox.path();
     fs::copy(repo.join("slop.toml"), root.join("slop.toml")).unwrap();
@@ -225,7 +226,7 @@ fn trace_fails_fast_on_missing_larp_actions_and_unbound_nodes() {
         .replace("fault_off", "release_fault");
     fs::write(&common, common_text).unwrap();
 
-    let bad_out = root.join("should_not_exist.itf.json");
+    let bad_out = root.join("no_actions.itf.json");
     let fail_sim = slop(
         root,
         &quint,
@@ -237,16 +238,18 @@ fn trace_fails_fast_on_missing_larp_actions_and_unbound_nodes() {
             bad_out.to_str().unwrap(),
         ],
     );
-    assert_eq!(fail_sim.status.code(), Some(1));
+    assert!(fail_sim.status.success(), "{}", text(&fail_sim));
     assert!(
-        text(&fail_sim).contains("missing LARP action(s): fault_off"),
+        text(&fail_sim).contains("no LARP script for this trace")
+            && text(&fail_sim).contains("missing LARP action(s): fault_off"),
         "{}",
         text(&fail_sim)
     );
     assert!(
-        !bad_out.exists(),
-        "fail-fast action check must stop before writing an ITF trace"
+        bad_out.exists(),
+        "the ITF trace comes before the LARP check"
     );
+    assert!(!root.join("no_actions.larp.json").exists());
 
     let dummy_itf = root.join("dummy.itf.json");
     fs::copy(repo.join("quint/traces/v1.itf.json"), &dummy_itf).unwrap();

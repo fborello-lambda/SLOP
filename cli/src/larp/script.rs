@@ -79,15 +79,26 @@ pub fn run_trace(
     let quint = Quint::find(&project.root)?;
     let settings = args.settings(project.manifest.quint);
     let out = match out {
-        Some(path) => {
-            let resolved = resolve_cli_out(&project.root, path)?;
-            let _ = path_for(&resolved)?;
-            Some(resolved)
-        }
+        Some(path) => Some(resolve_cli_out(&project.root, path)?),
         None => None,
     };
     let (ir, map_json) = parse_spec(&project.root, &spec)?;
-    validate_spec_actions(&ir, &spec_name)?;
+
+    // `node_layout` binds a node to the tank_pump layout by its name alone, so
+    // a node named `controller` in another system looks bound too. The binding
+    // holds only when the spec is really tank_pump-shaped: it defines every
+    // LARP action (`set_plant`, `tick`, `fault_on`, `fault_off`). Otherwise the
+    // ITF is still written first, and the missing actions are reported as the
+    // reason for no LARP script, like the unbound-node path above. A binding
+    // that comes from the system itself is issue 88.
+    if let Err(err) = validate_spec_actions(&ir, &spec_name) {
+        quint::trace(&project, &quint, &spec, settings, out.as_deref())?;
+        eprintln!("slop: no LARP script for this trace: {err:#}");
+        return Ok(());
+    }
+    if let Some(path) = &out {
+        let _ = path_for(path)?;
+    }
 
     let itf = quint::trace(&project, &quint, &spec, settings, out.as_deref())?;
     let script = write_parsed(&project, &spec, &itf, Some((ir, map_json)))?;
@@ -241,12 +252,10 @@ pub fn validate_spec_actions(ir: &Value, spec_name: &str) -> Result<()> {
                                 queue.push_back(target);
                             }
                         }
-                        Some(def_name) => {
-                            if module_defines_action(target, def_name) {
-                                actions.insert(def_name);
-                            }
+                        Some(def_name) if module_defines_action(target, def_name) => {
+                            actions.insert(def_name);
                         }
-                        None => {}
+                        _ => {}
                     }
                 }
             }
