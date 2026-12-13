@@ -214,6 +214,20 @@ pub fn run_with_link(
             "LARP script has no steps",
         ));
     }
+    if !script.unbound_actions.is_empty() {
+        let shown: Vec<String> = script
+            .unbound_actions
+            .iter()
+            .map(|u| format!("`{}` (step {})", u.action, u.i))
+            .collect();
+        return Err(exit::error(
+            exit::Code::NoVerdict,
+            format!(
+                "LARP script contains unbound action(s) with no bench @C command: {}",
+                shown.join(", ")
+            ),
+        ));
+    }
     if script.tick_ms <= 0 {
         return Err(exit::error(
             exit::Code::NoVerdict,
@@ -1040,6 +1054,7 @@ mod tests {
                     expect: mk_expect("On", true),
                 },
             ],
+            unbound_actions: Vec::new(),
         }
     }
 

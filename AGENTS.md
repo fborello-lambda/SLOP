@@ -587,6 +587,15 @@ The server sends commands on the same port. Command lines start with `@C `:
 - `clear` turns off every active fault and emits one `fault` event (`"on":false`, no `node`) per non-power fault kind that was active, plus one `fault` event with `node` per node whose `power` feed was restored. It also resets the plant state to `init` (dropping any pending `PUMP_CMD`) and answers with its `ack` carrying bench uptime `t`, so LARP does not rely on a port-open reset.
 - `relay` takes integer `ch` in `1..8` and boolean `on`. `relay` on channel 3 lasts at most one plant tick (100 ms). The plant output drives channel 3 every tick, so a manual `@C relay` with `ch` 3 holds only while `stuck_pump` is on. Other channels keep what `@C relay` sets.
 - `plant` takes integer `tank` and `cistern` in `0..1000` (permille; boot values are 500 and 500) and sets the true levels. It keeps the rest of the plant state, including the last PUMP_CMD and its age.
+- Spec action to `@C` command mapping in LARP scripts:
+
+| Spec action (`mbt::actionTaken`) | Bench `@C` command | Notes |
+| --- | --- | --- |
+| `set_plant` | `@C {"id":...,"cmd":"plant","tank":...,"cistern":...}` | Establishes spec time `0` (`ack.t`). |
+| `fault_on` | `@C {"id":...,"cmd":"fault","kind":...,"node":...,"on":true}` | `node` omitted for global faults. |
+| `fault_off` | `@C {"id":...,"cmd":"fault","kind":...,"node":...,"on":false}` | `node` omitted for global faults. |
+| `tick` | none | Advances spec time by one fixed `tick_ms`. |
+| any other action | unbound (none) | Listed in `unbound_actions` with its step index; `slop larp` reports `no_verdict` (exit 3) if run on a bench. |
 
 ### Serial OTA
 
