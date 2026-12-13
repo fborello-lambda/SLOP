@@ -419,6 +419,11 @@ fn banner_spec_sha256(banner: &str) -> Option<&str> {
 /// The hash of the system spec and every file it imports: the output of
 /// `sha256sum <files> | sha256sum`, with the paths relative to the project root.
 fn spec_sha256(root: &Path, spec_rel: &Path) -> Result<String> {
+    Ok(listing_sha256(&spec_files(root, spec_rel)?))
+}
+
+/// The spec and every file it imports, with paths relative to `root`.
+pub fn spec_files(root: &Path, spec_rel: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>> {
     let mut seen: Vec<PathBuf> = Vec::new();
     let mut queue = vec![normalize(spec_rel)];
     while let Some(rel) = queue.pop() {
@@ -437,15 +442,13 @@ fn spec_sha256(root: &Path, spec_rel: &Path) -> Result<String> {
         }
         seen.push(rel);
     }
-    let files = seen
-        .into_iter()
+    seen.into_iter()
         .map(|rel| {
             let bytes = fs::read(root.join(&rel))
                 .with_context(|| format!("cannot read {}", slash(&rel)))?;
             Ok((rel, bytes))
         })
-        .collect::<Result<Vec<_>>>()?;
-    Ok(listing_sha256(&files))
+        .collect()
 }
 
 /// The paths in `import ... from "<path>"` and `export ... from "<path>"`.
@@ -1332,7 +1335,7 @@ fn out_dir_of(staging_rel: &Path) -> PathBuf {
 }
 
 /// Writes a sibling temporary file, then renames it, so a reader never sees half a file.
-fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
+pub fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
     let temp = path.with_extension("slop-tmp");
     let result = fs::write(&temp, content).and_then(|()| fs::rename(&temp, path));
     if result.is_err() {

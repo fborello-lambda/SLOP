@@ -13,6 +13,7 @@ mod mcp;
 mod ota;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod proc;
+mod prove;
 mod quint;
 mod replay;
 mod report;
@@ -280,7 +281,19 @@ fn run(cli: &Cli) -> Result<()> {
             json,
             ..
         } => run_trace_itf_cmd(cli.config.as_deref(), cli.spec.as_deref(), itf, *json),
-        Cmd::Prove { .. } => Err(exit::not_implemented()),
+        Cmd::Prove {
+            invariant,
+            proofs,
+            inductive,
+            synthesize,
+        } => prove::run(&prove::ProveArgs {
+            config: cli.config.as_deref(),
+            spec: cli.spec.as_deref(),
+            invariant: invariant.as_deref(),
+            proofs: proofs.as_deref(),
+            inductive: *inductive,
+            synthesize: *synthesize,
+        }),
         Cmd::Hw { command } => match command {
             HwCmd::Check { node } => hw::run_check(cli.config.as_deref(), node),
         },

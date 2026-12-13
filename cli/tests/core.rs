@@ -29,16 +29,6 @@ fn help_lists_every_planned_command() {
 }
 
 #[test]
-fn unported_commands_print_plain_not_implemented_yet() {
-    // `prove` is still a stub; update or remove this test once all commands land.
-    let out = slop_cmd(Path::new("."), &["prove"]);
-    assert_eq!(out.status.code(), Some(1));
-    let msg = text(&out);
-    assert!(msg.contains("not implemented yet"), "{msg}");
-    assert!(!msg.contains("issue"), "{msg}");
-}
-
-#[test]
 fn bad_arguments_exit_with_usage_code() {
     let out = slop_cmd(Path::new("."), &["--no-such-flag"]);
     assert_eq!(out.status.code(), Some(2));
