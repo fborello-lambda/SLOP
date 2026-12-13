@@ -41,6 +41,8 @@
 
   #hud { position: fixed; inset: 0; pointer-events: none; transition: opacity .3s; z-index: 5; }
   body.nohud #hud { opacity: 0; }
+  /* In the slides: no boxes and no timeline at the bottom. */
+  body.embed .label, body.embed .timeline { display: none; }
 
   .top { position: absolute; top: 1.2vw; left: 1.6vw; right: 1.6vw; display: flex; justify-content: space-between;
     align-items: center; gap: 1vw; font: 700 clamp(13px, 1.15vw, 40px)/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }

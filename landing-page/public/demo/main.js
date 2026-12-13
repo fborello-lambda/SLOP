@@ -35,6 +35,29 @@ const REAL_OUTRO = 25;
 const REAL_TOTAL = 30;
 const HOLD = 0.8; // seconds the last frame stays, fading out, before the loop restarts
 
+// The v1 machine tips over a few seconds after it fails. Real seconds. It creaks and leans, then
+// falls forward around the front edge of its tray and lands on its portafilter, with a small rebound.
+const PIVOT_Z = 19.5; // front edge of the tray, in the machine's own coordinates
+const FALL_T = 11;
+const FALL_CREAK = 1.5;
+const FALL_LEAN = 0.2; // radians reached at the end of the creak
+const FALL_DOWN = 0.85; // radians when it lies on the counter: it rests on its portafilter
+const FALL_G = 14; // rad/s^2
+const FALL_FREE = Math.sqrt((2 * (FALL_DOWN - FALL_LEAN)) / FALL_G);
+const FALL_IMPACT = FALL_T + FALL_CREAK + FALL_FREE;
+function fallAngle(T) {
+  const u = T - FALL_T;
+  if (u <= 0) return 0;
+  if (u < FALL_CREAK) {
+    const k = u / FALL_CREAK;
+    return FALL_LEAN * k * k * (3 - 2 * k) + Math.sin(u * 38) * 0.006 * k;
+  }
+  const v = u - FALL_CREAK;
+  if (v < FALL_FREE) return FALL_LEAN + 0.5 * FALL_G * v * v;
+  const w = v - FALL_FREE;
+  return FALL_DOWN - 0.14 * Math.exp(-5 * w) * Math.abs(Math.sin(11 * w));
+}
+
 /** Real time T to script time t. */
 function scriptTime(T) {
   if (T <= REAL_FAULT) return (T / REAL_FAULT) * FAULT_T;
@@ -55,6 +78,8 @@ const LOOP = !NAMED && params.get('loop') !== '0';
 const SPEED = Math.max(0.1, parseFloat(params.get('speed') || '1') || 1);
 if (params.get('hud') === '0') document.body.classList.add('nohud');
 const EMBED = NAMED || params.get('embed') === '1';
+// Inside the slides the machines are shown larger and without the boxes and the timeline at the bottom.
+if (EMBED) document.body.classList.add('embed');
 const OUTRO = !NAMED && params.get('outro') !== '0';
 
 // ---------- helpers ----------
@@ -451,8 +476,13 @@ class Machine {
     this.kind = kind; // 'old' or 'new'
     this.baseX = x;
     this.group = new THREE.Group();
-    this.group.position.set(x, 0, 0);
-    scene.add(this.group);
+    // The group sits in a pivot at the front edge of the tray, so the machine can tip forward around it.
+    this.pivot = new THREE.Group();
+    this.pivot.position.set(x, 0, PIVOT_Z);
+    this.group.position.set(0, 0, -PIVOT_Z);
+    this.pivot.add(this.group);
+    scene.add(this.pivot);
+    this.landed = false;
 
     const steel = new THREE.MeshStandardMaterial({ color: 0xc9ced5, metalness: 0.92, roughness: 0.3, emissive: 0xff2a00, emissiveIntensity: 0 });
     const steelDark = new THREE.MeshStandardMaterial({ color: 0x8e949c, metalness: 0.85, roughness: 0.42, emissive: 0xff2a00, emissiveIntensity: 0 });
@@ -582,7 +612,7 @@ class Machine {
   }
 
   /** Per frame, from time only. */
-  applyVisuals(t, realTime) {
+  applyVisuals(t, realTime, T) {
     const I = this.intensity(t);
     const heat = this.kind === 'old' ? smooth(18, 60, t) : 0;
 
@@ -591,10 +621,12 @@ class Machine {
     this.steelDark.emissiveIntensity = heat * 0.09;
     this.heatLight.intensity = heat * 200;
 
-    // Shaking.
-    const shake = this.kind === 'old' ? smooth(32, 60, t) : 0;
-    this.group.position.x = this.baseX + Math.sin(realTime * 61) * 0.16 * shake;
-    this.group.position.y = Math.abs(Math.sin(realTime * 47)) * 0.1 * shake;
+    // Shaking, until it falls.
+    const fall = this.kind === 'old' ? fallAngle(T) : 0;
+    const shake = this.kind === 'old' ? smooth(32, 60, t) * (1 - smooth(FALL_T, FALL_T + 0.8, T)) : 0;
+    this.pivot.position.x = this.baseX + Math.sin(realTime * 61) * 0.16 * shake;
+    this.pivot.position.y = Math.abs(Math.sin(realTime * 47)) * 0.1 * shake;
+    this.pivot.rotation.x = fall;
     this.group.rotation.z = Math.sin(realTime * 53) * 0.006 * shake;
 
     // Coffee, stream and tray puddle.
@@ -708,9 +740,34 @@ class Machine {
 
   // ---- emitters (called in fixed steps) ----
 
-  step(t, dt) {
-    const gx = this.group.position.x;
+  /** A point of the machine, in world coordinates. The machine may be tipped over. */
+  at(x, y, z) {
+    return this.group.localToWorld(new THREE.Vector3(x, y, z));
+  }
+
+  step(t, dt, T) {
+    this.pivot.updateMatrixWorld(true);
     const A = this.acc;
+
+    // The landing: a cloud of dust and sparks along the counter, once.
+    if (this.kind === 'old' && !this.landed && T >= FALL_IMPACT) {
+      this.landed = true;
+      for (let i = 0; i < 26; i++) {
+        const a = rr(0, Math.PI * 2);
+        smoke.emit({
+          x: this.baseX + rr(-10, 10), y: 1, z: PIVOT_Z + rr(-3, 4),
+          vx: Math.cos(a) * rr(4, 16), vy: rr(0.5, 3), vz: Math.sin(a) * rr(3, 12) + 4,
+          size0: 4, grow: 9, life: rr(1.6, 2.6), a0: 0.55, fadeIn: 0.1, r: 0.55, g: 0.5, b: 0.45, drag: 1.6, buoy: 0.2,
+        });
+      }
+      for (let i = 0; i < 40; i++) {
+        glowFx.emit({
+          x: this.baseX + rr(-8, 8), y: 2, z: PIVOT_Z + rr(-2, 3),
+          vx: rr(-14, 14), vy: rr(6, 22), vz: rr(2, 16),
+          size0: 0.6, grow: -0.3, life: rr(0.5, 1.4), a0: 1, fadeIn: 0.03, fadePow: 1, r: 1, g: 0.65, b: 0.25, drag: 0.5, buoy: -26, turb: 0,
+        });
+      }
+    }
 
     // Steam from the cup. Gone five seconds after the stop on v2.
     let cupSteam = 0;
@@ -718,8 +775,9 @@ class Machine {
     A.cup += cupSteam * 7 * dt;
     while (A.cup >= 1) {
       A.cup -= 1;
+      const c = this.at(rr(-1.8, 1.8), 2.8 + this.coffeeLevel(t) + 0.3, 15.2 + rr(-1.5, 1.5));
       smoke.emit({
-        x: gx + rr(-1.8, 1.8), y: 2.8 + this.coffeeLevel(t) + 0.3, z: 15.2 + rr(-1.5, 1.5),
+        x: c.x, y: c.y, z: c.z,
         vy: rr(3, 5), vx: rr(-0.3, 0.3), size0: 1.6, grow: 1.8, life: rr(1.8, 2.8), a0: 0.16, fadeIn: 0.3,
         r: 0.55, g: 0.57, b: 0.6, drag: 0.5, buoy: 0.3,
       });
@@ -739,8 +797,9 @@ class Machine {
       if (where < 0.6) { x = rr(-10, 10); y = 31.4; z = rr(-10, 8); }
       else if (where < 0.8) { x = rr(-3.5, 3.5); y = 22; z = 13.5; }
       else { x = rand() < 0.5 ? -11.8 : 11.8; y = rr(14, 28); z = rr(-8, 6); }
+      const p = this.at(x, y, z);
       smoke.emit({
-        x: gx + x, y, z,
+        x: p.x, y: p.y, z: p.z,
         vx: rr(-0.7, 0.7) + (where >= 0.8 ? Math.sign(x) * 1.2 : 0), vy: 4.5 + 6 * I + rr(0, 2), vz: where >= 0.6 && where < 0.8 ? rr(1, 2.5) : rr(-0.4, 0.4),
         size0: 3 + 3.5 * I + rr(0, 1.5), grow: 2.6 + 4.2 * I, life: rr(4.5, 7.5),
         a0: 0.28 + 0.6 * I, fadePow: 0.8, fadeIn: 0.7, r: dark, g: dark, b: dark * 1.03,
@@ -754,8 +813,9 @@ class Machine {
       if (A.burst > 3.6) {
         A.burst = 0;
         for (let i = 0; i < 9; i++) {
+          const p = this.at(rr(-8, 8), 31.4, rr(-8, 6));
           smoke.emit({
-            x: gx + rr(-8, 8), y: 31.4, z: rr(-8, 6), vx: rr(-1.5, 1.5), vy: rr(9, 14), vz: rr(-1, 1),
+            x: p.x, y: p.y, z: p.z, vx: rr(-1.5, 1.5), vy: rr(9, 14), vz: rr(-1, 1),
             size0: 5, grow: 6, life: rr(5, 7), a0: 0.7, fadeIn: 0.4, r: 0.03, g: 0.03, b: 0.035, glow: 0.6, drag: 0.4, buoy: 1,
           });
         }
@@ -767,8 +827,9 @@ class Machine {
     A.ember += 16 * emberK * dt;
     while (A.ember >= 1) {
       A.ember -= 1;
+      const p = this.at(rr(-8, 8), 31.5, rr(-8, 6));
       glowFx.emit({
-        x: gx + rr(-8, 8), y: 31.5, z: rr(-8, 6), vx: rr(-6, 6), vy: rr(8, 18), vz: rr(-4, 4),
+        x: p.x, y: p.y, z: p.z, vx: rr(-6, 6), vy: rr(8, 18), vz: rr(-4, 4),
         size0: 0.5, grow: -0.2, life: rr(0.8, 1.7), a0: 1, fadeIn: 0.05, fadePow: 1, r: 1, g: 0.6, b: 0.2, drag: 0.4, buoy: -22, turb: 0,
       });
     }
@@ -776,8 +837,9 @@ class Machine {
     A.flame += 42 * flameK * dt;
     while (A.flame >= 1) {
       A.flame -= 1;
+      const p = this.at(rr(-5, 4), 31.2 + rr(0, 1), rr(-6, 3));
       glowFx.emit({
-        x: gx + rr(-5, 4), y: 31.2 + rr(0, 1), z: rr(-6, 3), vx: rr(-1, 1), vy: rr(10, 17), vz: rr(-0.8, 0.8),
+        x: p.x, y: p.y, z: p.z, vx: rr(-1, 1), vy: rr(10, 17), vz: rr(-0.8, 0.8),
         size0: 4.2, grow: -4, life: rr(0.5, 0.95), a0: 0.55, fadeIn: 0.08, fadePow: 1, r: 1, g: 0.42, b: 0.07, drag: 0.8, buoy: 6, turb: 2.5,
       });
     }
@@ -905,7 +967,7 @@ function layout() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const needH = 76, needW = 92;
+  const needH = EMBED ? 60 : 76, needW = EMBED ? 90 : 92;
   camera.userData.dist = Math.max(needH / (2 * half), needW / (camera.aspect * 2 * half));
   camera.updateProjectionMatrix();
   const scale = (h * renderer.getPixelRatio()) / (2 * half);
@@ -927,8 +989,14 @@ function layout() {
 }
 function placeCamera(realTime) {
   const d = camera.userData.dist || 100;
-  camera.position.set(Math.sin(realTime * 0.12) * 3, 26, d);
-  camera.lookAt(0, 14, 0);
+  // The landing of the v1 machine shakes the camera for a moment.
+  const hit = T >= FALL_IMPACT ? Math.max(0, 1 - (T - FALL_IMPACT) / 0.7) : 0;
+  const jx = Math.sin(realTime * 83) * 0.9 * hit * hit;
+  const jy = Math.cos(realTime * 71) * 0.7 * hit * hit;
+  // The camera backs off while the machine falls toward it, so the fallen machine stays in the picture.
+  const pull = smooth(FALL_T + 0.6, FALL_T + 2.8, T);
+  camera.position.set(Math.sin(realTime * 0.12) * 3 + jx, (EMBED ? 24 : 26) + 5 * pull + jy, d * (1 + 0.2 * pull));
+  camera.lookAt(0, (EMBED ? 13 : 14) + 3 * pull, (EMBED ? 6 : 0) + 8 * pull);
   camera.updateMatrixWorld();
 }
 window.addEventListener('resize', layout);
@@ -948,12 +1016,12 @@ function reset() {
   rand = mulberry32(7);
   smoke.clear();
   glowFx.clear();
-  for (const m of machines) m.acc = { cup: 0, smoke: 0, flame: 0, ember: 0, burst: 0 };
+  for (const m of machines) { m.acc = { cup: 0, smoke: 0, flame: 0, ember: 0, burst: 0 }; m.landed = false; }
 }
 function stepSim(dt) {
   T += dt;
   t = scriptTime(T);
-  for (const m of machines) m.step(t, dt);
+  for (const m of machines) m.step(t, dt, T);
   smoke.update(dt);
   glowFx.update(dt);
 }
@@ -972,7 +1040,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 // Inside the slides the page sleeps until its slide is shown, so it costs nothing behind the others.
-let asleep = EMBED;
+let asleep = EMBED && params.get('play') !== '1'; // ?play=1: start awake, for a framed page that is opened on its own
 let warmed = false; // one frame is drawn even asleep, so the shaders are compiled before the slide opens
 window.addEventListener('message', (e) => {
   if (!EMBED || e.source !== window.parent) return;
@@ -994,7 +1062,7 @@ function frame(now) {
     if (T >= REAL_TOTAL + HOLD && LOOP) reset();
   }
   placeCamera(real);
-  for (const m of machines) m.applyVisuals(t, real);
+  for (const m of machines) m.applyVisuals(t, real, T);
   updateHud(T, t, real);
   renderer.render(scene, camera);
   if (!warmed) {
