@@ -195,7 +195,7 @@ function createProject(dir) {
         m = await manifest();
       } catch (err) {
         const note = err.problem ?? 'the project has no slop.toml yet';
-        for (const id of ['diagram', 'spec', 'logic', 'hardware', 'build', 'flash', 'proof']) out[id] = { status: 'todo', note };
+        for (const id of ['diagram', 'spec', 'logic', 'hardware', 'build', 'flash', 'proof', 'report']) out[id] = { status: 'todo', note };
         return out;
       }
       const count = (n, of, what) => `${n} of ${of} ${what}`;
@@ -228,6 +228,10 @@ function createProject(dir) {
         if (flashPlan(n, parsed).ok) flashable++;
       }
       out.flash = { status: flashable > 0 ? 'ready' : 'todo', note: count(flashable, m.nodes.length, 'images ready to flash') };
+      // Report (#44): a signed report on disk says only that the file exists. The page checks the signature and the board.
+      let reports = 0;
+      for (const n of m.nodes) if ((await tryText(m.r, `out/${n.name}/report.json`)) !== null) reports++;
+      out.report = { status: reports > 0 ? 'ondisk' : 'todo', note: `${count(reports, m.nodes.length, 'reports signed')}, signature and board not checked until you run the check` };
       // The proof status is the result in the file, never more.
       const p = await proof(m).catch(() => null);
       out.proof = p?.result === 'proved' ? { status: 'pass', text: 'proved', note: 'beta, from out/proof.json' }

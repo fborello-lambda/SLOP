@@ -28,7 +28,6 @@ export function panelHead(v) {
 
 const NOT_YET = {
   flash: 'This stage will flash the controller and the nodes from Chrome or Edge, and check the MD5 of what the board holds. A person picks the port.',
-  report: 'This stage will check a signed report against the board: the chip id and the MD5 of the firmware.',
 };
 
 export function notYetPanel(v) {
