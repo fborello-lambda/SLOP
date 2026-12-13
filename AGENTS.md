@@ -46,6 +46,7 @@ A missing command or stub exits non-zero with `not implemented yet`.
 8. Never commit a secret. This includes the signing key and Wi-Fi credentials.
 9. Do not install tools system-wide without the maintainer's approval. Prefer project dependencies.
 10. Pipeline code calls the `slop` CLI or the MCP tools. It never calls one agent vendor's SDK directly.
+11. Every finding on another repo gets one SLOP stamp v1, in the format of issue #98, posted as one comment there per target. Post it before anything goes upstream. Refuted and model-only results get a stamp too. Fill every field, or write `SKIPPED (reason)` or `NOT IMPLEMENTED (#issue)`. Nothing goes upstream without an independent refuter's verdict and a person's OK. An upstream post credits SLOP with a link to this repo, names Quint, and links its stamp.
 
 ## Repo layout
 
