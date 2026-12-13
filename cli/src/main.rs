@@ -5,6 +5,7 @@ mod devices;
 mod emu;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod exit;
+mod generate;
 mod larp;
 mod ota;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
@@ -226,7 +227,12 @@ fn run(cli: &Cli) -> Result<()> {
         }
         Cmd::Prove { .. } => Err(exit::not_implemented()),
         Cmd::Hw { .. } => Err(exit::not_implemented()),
-        Cmd::Gen { .. } => Err(exit::not_implemented()),
+        Cmd::Gen { node, check } => generate::run_cli(
+            cli.config.as_deref(),
+            cli.spec.as_deref(),
+            node.as_deref(),
+            *check,
+        ),
         Cmd::Build { target, json } => build::command(
             &config::Project::load(cli.config.as_deref())?,
             cli.spec.as_deref(),

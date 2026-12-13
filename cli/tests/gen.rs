@@ -1,0 +1,158 @@
+mod common;
+
+use std::fs;
+use std::path::Path;
+
+use common::{FIXTURE, REPO, compile, copy_dir, require_quint, slop, text};
+
+#[test]
+fn gen_writes_checks_compiles_and_detects_stale_files() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    let project = tempfile::tempdir().unwrap();
+    copy_dir(Path::new(FIXTURE), project.path());
+    let logic_dir = project.path().join("firmware/heater/components/logic");
+    let logic_c = logic_dir.join("logic.c");
+    let plant_dir = project.path().join("firmware/bench/components/plant");
+    let plant_c = plant_dir.join("plant.c");
+
+    let out = slop(project.path(), &quint, &["gen", "--check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out).contains("firmware/heater/components/logic/logic.c is missing"));
+
+    let out = slop(project.path(), &quint, &["gen", "--node", "heater"]);
+    assert!(out.status.success());
+    assert!(logic_c.is_file());
+    assert!(!plant_c.exists());
+
+    let out = slop(project.path(), &quint, &["gen"]);
+    assert!(out.status.success());
+    let header = fs::read_to_string(&logic_c)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .to_string();
+    assert!(
+        header.contains("quint/thermostat/system_v2.qnt"),
+        "{header}"
+    );
+    assert!(header.contains("spec sha256 "), "{header}");
+
+    let out = slop(project.path(), &quint, &["gen", "--check"]);
+    assert!(out.status.success());
+
+    // Generated C compiles cleanly under strict warnings (-Wall -Wextra -Werror).
+    let obj_dir = tempfile::tempdir().unwrap();
+    compile(
+        std::slice::from_ref(&logic_c),
+        &logic_dir,
+        &obj_dir.path().join("logic.o"),
+        false,
+    );
+    compile(
+        std::slice::from_ref(&plant_c),
+        &plant_dir,
+        &obj_dir.path().join("plant.o"),
+        false,
+    );
+
+    // A spec edit makes `--check` fail with `is stale`.
+    let spec_path = project.path().join("quint/thermostat/heater_v2.qnt");
+    let mut spec = fs::read_to_string(&spec_path).unwrap();
+    spec.push_str("\n// edit\n");
+    fs::write(&spec_path, spec).unwrap();
+
+    let out = slop(project.path(), &quint, &["gen", "--check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out).contains("is stale"));
+}
+
+#[test]
+fn tank_pump_generated_c_is_up_to_date_and_compiles() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    let repo = Path::new(REPO);
+    let out = slop(repo, &quint, &["gen", "--check"]);
+    assert!(out.status.success(), "{}", text(&out));
+
+    let obj_dir = tempfile::tempdir().unwrap();
+    for (dir, file) in [
+        ("firmware/controller/components/logic", "logic.c"),
+        ("firmware/tank/components/logic", "logic.c"),
+        ("firmware/cistern/components/logic", "logic.c"),
+        ("firmware/bench/components/plant", "plant.c"),
+    ] {
+        let dir_path = repo.join(dir);
+        let obj = obj_dir.path().join(format!("{}.o", dir.replace('/', "_")));
+        compile(&[dir_path.join(file)], &dir_path, &obj, false);
+    }
+}
+
+#[test]
+fn gen_rejects_constructs_outside_the_firmware_subset() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    let cases: &[(&str, &str, &str)] = &[
+        ("division", "temp < TEMP_LOW", "(temp / 2) < TEMP_LOW"),
+        ("reserved C field", "temp: int", "default: int"),
+        (
+            "missing mode",
+            "mode: Mode, temp: int",
+            "state_mode: Mode, temp: int",
+        ),
+        ("missing now_ms", "now_ms: int,", "ts_ms: int,"),
+    ];
+
+    for (label, from, to) in cases {
+        let project = tempfile::tempdir().unwrap();
+        copy_dir(Path::new(FIXTURE), project.path());
+        let heater = project.path().join("quint/thermostat/heater_v2.qnt");
+        let text_src = fs::read_to_string(&heater).unwrap().replace(from, to);
+        fs::write(&heater, text_src).unwrap();
+        // Keep system_v2 typechecking when renaming fields if needed by using heater_v2 standalone?
+        // Actually `system_v2.qnt` references `now_ms`, so test standalone or update system_v2.
+        if *label == "reserved C field" {
+            let sys = project.path().join("quint/thermostat/system_v2.qnt");
+            let mut s = fs::read_to_string(&sys).unwrap();
+            s = s.replace("temp: reading", "default: reading");
+            fs::write(&sys, s).unwrap();
+            let h = fs::read_to_string(&heater)
+                .unwrap()
+                .replace("i.temp", "i.default")
+                .replace("s.temp", "s.default")
+                .replace("temp: 20", "default: 20")
+                .replace("temp: temp", "default: temp");
+            fs::write(&heater, h).unwrap();
+        } else if *label == "missing mode" {
+            let h = fs::read_to_string(&heater)
+                .unwrap()
+                .replace("s.mode", "s.state_mode")
+                .replace("mode: Off", "state_mode: Off")
+                .replace("mode: mode", "state_mode: mode");
+            fs::write(&heater, h).unwrap();
+        } else if *label == "missing now_ms" {
+            let sys = project.path().join("quint/thermostat/system_v2.qnt");
+            let s = fs::read_to_string(&sys)
+                .unwrap()
+                .replace("now_ms: t,", "ts_ms: t,");
+            fs::write(&sys, s).unwrap();
+        }
+
+        let out = slop(project.path(), &quint, &["gen", "--node", "heater"]);
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "case `{label}` unexpectedly succeeded:\n{}",
+            text(&out)
+        );
+        let msg = text(&out);
+        assert!(
+            msg.contains("heater_v2.qnt:"),
+            "case `{label}` missing file:line location:\n{msg}"
+        );
+    }
+}
