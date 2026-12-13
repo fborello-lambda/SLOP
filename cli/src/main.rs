@@ -281,7 +281,12 @@ fn run(cli: &Cli) -> Result<()> {
                 *json,
             ),
         },
-        Cmd::Larp { .. } => Err(exit::not_implemented()),
+        Cmd::Larp { trace, bench } => larp::run_cli(
+            cli.config.as_deref(),
+            cli.spec.as_deref(),
+            trace.clone(),
+            bench.clone(),
+        ),
         Cmd::Ota {
             node,
             port,
