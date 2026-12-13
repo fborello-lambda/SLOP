@@ -1,0 +1,247 @@
+{
+  "version": 1,
+  "skill": "safety-questions",
+  "questions": [
+    {
+      "id": "hazard",
+      "theme": "hazard",
+      "required": true,
+      "standards": [
+        "IEC 61508",
+        "IEC 61511",
+        "IEC 60730"
+      ],
+      "prompt": "What is the worst thing this system could do to people, property or itself? Name the physical quantity and the limit it must never pass.",
+      "help": "For example: the tank overflows above 90 % full; the heater passes 80 °C. A limit needs a number and a unit.",
+      "answer": {
+        "kind": "text"
+      },
+      "produces": [
+        {
+          "target": "invariant",
+          "name": "safe",
+          "template": "val safe = <plant>.<quantity> <= <LIMIT>",
+          "where": "system spec, over the true value in the plant, not over a sensor reading"
+        },
+        {
+          "target": "plant_constant",
+          "template": "pure val <LIMIT> = <number>"
+        }
+      ]
+    },
+    {
+      "id": "safe_state",
+      "theme": "safe state",
+      "required": true,
+      "standards": [
+        "IEC 61508",
+        "IEC 61511"
+      ],
+      "prompt": "When the system is unsure, which state is safe? For each actuator, say if it must be off, on, or held where it is.",
+      "help": "The safe state is the one the system goes to when a sensor, the network or a board fails. For a pump that fills a tank, off is usually safe.",
+      "answer": {
+        "kind": "text"
+      },
+      "produces": [
+        {
+          "target": "invariant",
+          "name": "<actuator>_only_when",
+          "template": "val <actuator>_only_when = <ctrl>_<actuator> implies all { <every condition the later answers add> }",
+          "where": "system spec. The actuator leaves its safe state only while every condition holds"
+        },
+        {
+          "target": "node_type",
+          "template": "type Mode = <SafeMode> | <ActiveMode>"
+        }
+      ]
+    },
+    {
+      "id": "sensor_loss",
+      "theme": "loss of a sensor",
+      "required": true,
+      "standards": [
+        "IEC 61508",
+        "IEC 61511"
+      ],
+      "prompt": "What must happen when a sensor gives no reading at all, for example after start-up or when its board is off?",
+      "help": "A reading that never arrived is different from a reading of zero. The logic must know which one it has.",
+      "answer": {
+        "kind": "text"
+      },
+      "produces": [
+        {
+          "target": "node_state",
+          "template": "has_<reading>: bool"
+        },
+        {
+          "target": "invariant_condition",
+          "template": "<ctrl>.has_<reading>"
+        }
+      ]
+    },
+    {
+      "id": "comm_loss",
+      "theme": "loss of communication",
+      "required": true,
+      "standards": [
+        "IEC 61508",
+        "IEC 61511"
+      ],
+      "prompt": "What must the actuator do when the board that commands it goes silent? How long, in milliseconds, may it keep its last command?",
+      "help": "Answer for the actuator side. A relay that drops out when its commands stop is safe even if the controller dies.",
+      "answer": {
+        "kind": "text"
+      },
+      "produces": [
+        {
+          "target": "plant_constant",
+          "template": "pure val CMD_TIMEOUT_MS = <ms>"
+        },
+        {
+          "target": "plant",
+          "template": "the relay follows the last command only while it is at most CMD_TIMEOUT_MS old, then drops to the safe state"
+        },
+        {
+          "target": "system_spec",
+          "template": "fault actions node_down and drop, so the check covers silence"
+        }
+      ]
+    },
+    {
+      "id": "stale_data",
+      "theme": "stale data",
+      "required": true,
+      "standards": [
+        "IEC 61508",
+        "IEC 61511"
+      ],
+      "prompt": "How old may a reading be before the logic must stop trusting it? Give a time in milliseconds.",
+      "help": "Messages carry no timestamp. The age of a reading is the time since it arrived, on the receiver's own clock. The limit must be longer than the sensor's send period.",
+      "answer": {
+        "kind": "number",
+        "unit": "ms"
+      },
+      "produces": [
+        {
+          "target": "node_constant",
+          "template": "pure val FRESH_MS = <ms>"
+        },
+        {
+          "target": "node_state",
+          "template": "<reading>_at_ms: int"
+        },
+        {
+          "target": "system_constant",
+          "template": "pure val SAFE_FRESH_MS = <ms>"
+        },
+        {
+          "target": "invariant_condition",
+          "template": "now_ms - <ctrl>.<reading>_at_ms <= SAFE_FRESH_MS"
+        }
+      ]
+    },
+    {
+      "id": "restart_state",
+      "theme": "restart state",
+      "required": true,
+      "standards": [
+        "IEC 61508",
+        "IEC 61511"
+      ],
+      "prompt": "After a power cut or a reset, in which state must each board start? May the actuator start again on its own, or must it wait for fresh readings or for a person?",
+      "help": "A board that starts in the safe state and waits for fresh readings cannot act on data from before the reset.",
+      "answer": {
+        "kind": "text"
+      },
+      "produces": [
+        {
+          "target": "node_init",
+          "template": "pure val init: State = { mode: <SafeMode>, has_<reading>: false, ... }"
+        }
+      ]
+    },
+    {
+      "id": "manual_override",
+      "theme": "manual override",
+      "required": false,
+      "standards": [
+        "IEC 61511"
+      ],
+      "prompt": "Can a person override the logic, for example force the pump on or bypass a sensor? If yes, which limits must still hold during the override?",
+      "help": "An override is an input to the logic like any other. If the invariant may break during an override, the spec must say so in the invariant, not hide it.",
+      "answer": {
+        "kind": "text"
+      },
+      "produces": [
+        {
+          "target": "node_input",
+          "template": "override: bool"
+        },
+        {
+          "target": "invariant_condition",
+          "template": "the safe invariant still holds while override is on, or the invariant names the override as its only exemption"
+        }
+      ]
+    },
+    {
+      "id": "timing_limits",
+      "theme": "timing limits",
+      "required": false,
+      "standards": [
+        "IEC 61508",
+        "IEC 61511"
+      ],
+      "prompt": "How fast can the hazard develop? From the moment things go wrong, how long until the limit is passed, and how long does the system need to reach the safe state? Give times in milliseconds or seconds.",
+      "help": "The system must reach the safe state well before the hazard. Add up the worst case: stale-data limit, network delay, the actuator time-out and the check period.",
+      "answer": {
+        "kind": "text"
+      },
+      "produces": [
+        {
+          "target": "system_constant",
+          "template": "pure val TICK_MS = <ms>"
+        },
+        {
+          "target": "node_constant",
+          "template": "a switch-off threshold with a margin to the limit that covers the worst-case reaction time"
+        },
+        {
+          "target": "manifest",
+          "template": "[quint] max_steps so that max_steps * TICK_MS is longer than every time-out plus the time to the hazard"
+        }
+      ]
+    },
+    {
+      "id": "target_level",
+      "theme": "target safety level",
+      "required": false,
+      "standards": [
+        "IEC 61508",
+        "IEC 61511",
+        "IEC 60730"
+      ],
+      "prompt": "Which safety level does this system aim for, if any? For example a SIL from IEC 61508 or IEC 61511, or a software class from IEC 60730. Answer none if no standard applies yet.",
+      "help": "This records a goal. Answering it does not assess or confirm the level. A real level needs a hazard analysis and an assessment by qualified people.",
+      "answer": {
+        "kind": "choice",
+        "choices": [
+          "none",
+          "SIL 1",
+          "SIL 2",
+          "SIL 3",
+          "SIL 4",
+          "IEC 60730 class A",
+          "IEC 60730 class B",
+          "IEC 60730 class C",
+          "not sure"
+        ]
+      },
+      "produces": [
+        {
+          "target": "record",
+          "template": "target level: <answer>. A goal, not an assessment."
+        }
+      ]
+    }
+  ]
+}

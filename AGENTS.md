@@ -140,8 +140,10 @@ proofs = "quint/tank_pump/controller_proof_v2.lean"  # optional: Lean file for -
 Spec files for the demo:
 
 ```
-quint/tank_pump/system_v1.qnt      imports controller_v1.qnt
-quint/tank_pump/system_v2.qnt      imports controller_v2.qnt
+quint/tank_pump/system_common.qnt  shared system model imported by system_v1 and system_v2
+quint/tank_pump/system_v1.qnt      thin wrapper importing controller_v1.qnt
+quint/tank_pump/system_v2.qnt      thin wrapper importing controller_v2.qnt
+quint/tank_pump/network.qnt        ESP-NOW network and bench faults
 quint/tank_pump/controller_v1.qnt       module controller, stale-reading bug
 quint/tank_pump/controller_v2.qnt       module controller, 3 s freshness rule
 quint/tank_pump/controller_proof_v1.qnt Veil proof wrapper for controller_v1 (must fail)
@@ -418,6 +420,7 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 pnpm --filter app dev
 pnpm --filter landing-page dev
 pnpm test
+node app-skills/validate.mjs    # the app skills: question files, tool names against slop mcp, Quint excerpts
 ```
 
 ## Add a new system
@@ -550,7 +553,7 @@ The server sends commands on the same port. Command lines start with `@C `:
 - `stuck_pump`: holds the pump relay (channel 3) in its current state, ignoring `PUMP_CMD` and its timeout until released; on release, the next plant tick sets the relay from the last fresh `PUMP_CMD`. Not a network fault.
 - The pump relay is channel 3. Channels 1 and 2 feed the 5 V of the tank and the cistern through their NC contacts (`POWER_RELAY_*` in `firmware/bench/main/relays.h`, schematic in `hardware/bench_rig/`). Relay on opens the feed.
 - `power` needs `node` `tank` or `cistern`. `on` true switches that node's feed relay on, so the node loses power and sends nothing. `on` false switches it off, and the node boots again in its init state. `clear` restores power to every node and prints one `fault` event per node, with `node`. A failed relay write acks `ok` false, and `clear` then prints events only for the nodes it restored. Only the `power` fault drives channels 1 and 2: `@C relay` on channel 1 or 2 acks `ok` false. A bench reboot switches every relay off, so it restores every node's power without a `fault` event.
-- `clear` turns off every active fault and emits one `fault` event (`"on":false`, no `node`) per non-power fault kind that was active, plus one `fault` event with `node` per node whose `power` feed was restored.
+- `clear` turns off every active fault and emits one `fault` event (`"on":false`, no `node`) per non-power fault kind that was active, plus one `fault` event with `node` per node whose `power` feed was restored. It also resets the plant state to `init` (dropping any pending `PUMP_CMD`) and answers with its `ack` carrying bench uptime `t`, so LARP does not rely on a port-open reset.
 - `relay` takes integer `ch` in `1..8` and boolean `on`. `relay` on channel 3 lasts at most one plant tick (100 ms). The plant output drives channel 3 every tick, so a manual `@C relay` with `ch` 3 holds only while `stuck_pump` is on. Other channels keep what `@C relay` sets.
 - `plant` takes integer `tank` and `cistern` in `0..1000` (permille; boot values are 500 and 500) and sets the true levels. It keeps the rest of the plant state, including the last PUMP_CMD and its age.
 
@@ -767,7 +770,7 @@ This repo has no GitHub Actions and no other cloud CI. Do not add a workflow fil
 Git hooks in `.githooks/` are the CI. `pnpm install` turns them on with `git config core.hooksPath .githooks`.
 
 - `pre-commit` checks the staged files in a few seconds: no secret or key, `cargo fmt --check` for Rust, `quint typecheck` for Quint, a syntax check for JavaScript and Python, and `slop gen --check` when a spec, the manifest, the generator or a generated file changes.
-- `pre-push` runs the tests of the parts that changed against `origin/main`: `cargo clippy` and `cargo test` for Rust, `pnpm --filter <package> test` for `app` and `landing-page`, and `slop check` when a spec or the manifest changes.
+- `pre-push` runs the tests of the parts that changed against `origin/main`: `cargo clippy` and `cargo test` for Rust, `pnpm --filter <package> test` for `app` and `landing-page`, `node --test app-skills/validate.test.mjs` when the app skills or the MCP server change, and `slop check` when a spec or the manifest changes.
 - The hooks print which `slop` binary they run. Rebuild it after a rebase.
 - A missing tool prints `skip:` and the reason. A hook never passes or fails silently.
 - Keep tests lean. Run the minimal useful check first: build, then the fast tests of the part you changed. Add a test only when it guards a hard rule or a v0 interface.
