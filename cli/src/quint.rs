@@ -15,6 +15,7 @@ use crate::exit;
 
 const BIN: &str = if cfg!(windows) { "quint.cmd" } else { "quint" };
 const INSTALL_HINT: &str = "Run `pnpm install` at the repo root, or set QUINT to the quint binary";
+pub const TRACE_DIR: &str = "quint/traces";
 
 /// The simulator ran to the end, with the verdict the command did not want:
 /// `slop check` found a violation, or `slop trace` found none. `slop` exits with 1.
@@ -37,6 +38,14 @@ impl Error for Verdict {}
 pub enum Outcome {
     Holds,
     Violated,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SimulateOptions {
+    pub settings: QuintSettings,
+    pub seed: Option<u64>,
+    pub mbt: bool,
+    pub verbose: bool,
 }
 
 pub struct Quint {
@@ -69,15 +78,14 @@ impl Quint {
     }
 
     /// Runs the random simulator. `itf` is relative to the project root (or absolute)
-    /// and receives a trace on a violation.
+    /// and receives a trace on a violation. Pass `seed: Some(s)` for a reproducible run;
+    /// `None` lets Quint run multi-threaded.
     pub fn simulate(
         &self,
         spec: &Path,
         invariant: &str,
-        settings: QuintSettings,
-        mbt: bool,
+        options: SimulateOptions,
         itf: &Path,
-        verbose: bool,
     ) -> Result<Outcome> {
         let itf_path = self.root.join(itf);
         remove_if_present(&itf_path)?;
@@ -85,27 +93,30 @@ impl Quint {
             "run".into(),
             spec.into(),
             format!("--invariant={invariant}").into(),
-            format!("--max-samples={}", settings.max_samples).into(),
-            format!("--max-steps={}", settings.max_steps).into(),
+            format!("--max-samples={}", options.settings.max_samples).into(),
+            format!("--max-steps={}", options.settings.max_steps).into(),
         ];
-        if mbt {
+        if let Some(seed) = options.seed {
+            args.push(format!("--seed={seed}").into());
+        }
+        if options.mbt {
             args.push("--mbt".into());
         }
         let mut out_itf = OsString::from("--out-itf=");
         out_itf.push(itf);
         args.push(out_itf);
 
-        if verbose {
+        if options.verbose {
             log_command(&args);
         }
         let output = self.run_captured(args)?;
         if output.status.success() {
-            if verbose {
+            if options.verbose {
                 forward_output(&output);
             }
             Ok(Outcome::Holds)
         } else if itf_path.is_file() && is_invariant_violation(&output.stderr) {
-            if verbose {
+            if options.verbose {
                 forward_output(&output);
             }
             Ok(Outcome::Violated)
@@ -187,7 +198,7 @@ pub fn run_check(
     let spec = project.spec(spec_override)?;
     let quint = Quint::find(&project.root)?;
     let settings = args.settings(project.manifest.quint);
-    check(&project, &quint, &spec, settings, verbose)
+    check(&project, &quint, &spec, settings, args.seed, verbose)
 }
 
 /// Runs `typecheck`, optional `test`, and `run --invariant` for one spec.
@@ -196,6 +207,7 @@ pub fn check(
     quint: &Quint,
     spec: &Path,
     settings: QuintSettings,
+    seed: Option<u64>,
     verbose: bool,
 ) -> Result<()> {
     let invariant = &project.manifest.invariant;
@@ -215,7 +227,13 @@ pub fn check(
     // A private folder, removed on drop, so no other user can plant the file.
     let scratch = tempfile::tempdir().context("cannot create a temporary folder")?;
     let itf = scratch.path().join("check.itf.json");
-    match quint.simulate(spec, invariant, settings, false, &itf, verbose)? {
+    let options = SimulateOptions {
+        settings,
+        seed,
+        mbt: false,
+        verbose,
+    };
+    match quint.simulate(spec, invariant, options, &itf)? {
         Outcome::Holds => {
             eprintln!("slop: invariant `{invariant}` holds on {}", spec.display());
             Ok(())
@@ -229,6 +247,146 @@ pub fn check(
         }
         .into()),
     }
+}
+
+/// Entry point for `slop trace` (without `--itf`).
+pub fn run_trace(
+    config: Option<&Path>,
+    spec_override: Option<&Path>,
+    args: &RunArgs,
+    out: Option<&Path>,
+) -> Result<()> {
+    let project = Project::load(config)?;
+    let spec = project.spec(spec_override)?;
+    let quint = Quint::find(&project.root)?;
+    let settings = args.settings(project.manifest.quint);
+    let out = match out {
+        Some(path) => Some(resolve_cli_out(&project.root, path)?),
+        None => None,
+    };
+    let _ = trace(&project, &quint, &spec, settings, out.as_deref())?;
+    Ok(())
+}
+
+/// Runs seeded simulation with `--mbt`, normalizes `#meta` for byte-for-byte
+/// reproducibility, and writes the violating ITF trace.
+pub fn trace(
+    project: &Project,
+    quint: &Quint,
+    spec: &Path,
+    settings: QuintSettings,
+    out: Option<&Path>,
+) -> Result<PathBuf> {
+    let invariant = &project.manifest.invariant;
+    let itf = match out {
+        Some(path) => {
+            validate_out_path(path)?;
+            path.to_path_buf()
+        }
+        None => {
+            let stem = spec
+                .file_stem()
+                .context("the spec path has no file name")?
+                .to_string_lossy();
+            Path::new(TRACE_DIR).join(format!("{stem}.itf.json"))
+        }
+    };
+    let itf_abs = project.root.join(&itf);
+    if itf_abs.is_dir() {
+        anyhow::bail!("trace output {} is a directory", itf.display());
+    }
+
+    quint.typecheck(spec, false)?;
+    // Stage Quint's raw ITF in a private tempdir so a Hold, error, or `{seq}` in
+    // `--out` never leaves empty parent directories or un-normalized files behind.
+    let scratch = tempfile::tempdir().context("cannot create a temporary folder")?;
+    let raw_itf = scratch.path().join("trace.itf.json");
+    let options = SimulateOptions {
+        settings,
+        seed: Some(settings.seed),
+        mbt: true,
+        verbose: false,
+    };
+
+    match quint.simulate(spec, invariant, options, &raw_itf)? {
+        Outcome::Violated => {
+            let normalized = normalize_itf(&raw_itf)?;
+            if let Some(parent) = itf_abs.parent()
+                && !parent.as_os_str().is_empty()
+            {
+                fs::create_dir_all(parent)
+                    .with_context(|| format!("cannot create {}", parent.display()))?;
+            }
+            fs::write(&itf_abs, normalized)
+                .with_context(|| format!("cannot write {}", itf.display()))?;
+            eprintln!(
+                "slop: invariant `{invariant}` is violated. Trace written to {}",
+                itf.display()
+            );
+            Ok(itf)
+        }
+        Outcome::Holds => {
+            remove_if_present(&itf_abs)?;
+            Err(Verdict {
+                outcome: Outcome::Holds,
+                message: format!(
+                    "no violation of `{invariant}` found on {} in {} runs of up to {} steps (seed {}), so no trace was written. \
+                     Raise --max-samples or --max-steps if the spec should fail",
+                    spec.display(),
+                    settings.max_samples,
+                    settings.max_steps,
+                    settings.seed
+                ),
+            }
+            .into())
+        }
+    }
+}
+
+fn resolve_cli_out(root: &Path, path: &Path) -> Result<PathBuf> {
+    validate_out_path(path)?;
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        env::current_dir()?.join(path)
+    };
+    let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    Ok(abs
+        .strip_prefix(&canonical_root)
+        .or_else(|_| abs.strip_prefix(root))
+        .map(Path::to_path_buf)
+        .unwrap_or(abs))
+}
+
+fn validate_out_path(path: &Path) -> Result<()> {
+    let raw = path.as_os_str();
+    if raw.is_empty() {
+        anyhow::bail!("--out path must not be empty");
+    }
+    let has_trailing_sep = raw
+        .to_string_lossy()
+        .ends_with(['/', std::path::MAIN_SEPARATOR]);
+    if has_trailing_sep || path.file_name().is_none() {
+        anyhow::bail!("--out {} must name a file, not a directory", path.display());
+    }
+    Ok(())
+}
+
+/// Strips non-deterministic wall-clock fields (`description`, `timestamp`) from
+/// `#meta` so two seeded `slop trace` runs produce byte-for-byte identical files.
+fn normalize_itf(path: &Path) -> Result<String> {
+    let text =
+        fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let mut json: serde_json::Value = serde_json::from_str(&text)
+        .with_context(|| format!("trace {} is not valid JSON", path.display()))?;
+    if let Some(meta) = json
+        .get_mut("#meta")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        meta.remove("description");
+        meta.remove("timestamp");
+    }
+    Ok(serde_json::to_string(&json)? + "\n")
 }
 
 fn forward_output(output: &Output) {
