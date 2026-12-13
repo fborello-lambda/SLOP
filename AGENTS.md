@@ -296,7 +296,7 @@ Use `cargo run -p slop -- <command>`, or install the binary with `cargo install 
 `slop` finds Quint in the `QUINT` variable, then in `node_modules/.bin`, then on `PATH`.
 
 ```sh
-slop check                                          # typecheck, test, run the invariant (add --verbose for full Quint output)
+slop check                                          # typecheck, test, run the invariant (add --verbose for full Quint output; --exhaustive for Apalache)
 slop check --spec quint/tank_pump/system_v1.qnt     # same, on v1
 slop trace --spec quint/tank_pump/system_v1.qnt     # write the violating trace and its LARP script
 slop trace --spec quint/tank_pump/system_v1.qnt --itf quint/traces/v1.itf.json   # LARP script of a committed trace
