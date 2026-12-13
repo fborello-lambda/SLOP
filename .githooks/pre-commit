@@ -70,7 +70,18 @@ if has '^(quint/|slop\.toml$|cli/src/generate/|firmware/.*/components/(logic|pla
   elif [ -z "$slop" ]; then skip "slop gen --check: build slop first (cargo build)"
   else
     echo "slop gen --check with $slop"
-    "$slop" gen --check || bad "slop gen --check (run slop gen and stage the result)"
+    out=$("$slop" gen --check 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+      if [ "$out" = "error: not implemented yet" ]; then
+        skip "slop gen --check: not implemented yet"
+      else
+        printf '%s\n' "$out"
+        bad "slop gen --check (run slop gen and stage the result)"
+      fi
+    elif [ -n "$out" ]; then
+      printf '%s\n' "$out"
+    fi
   fi
 fi
 

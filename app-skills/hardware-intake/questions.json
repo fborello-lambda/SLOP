@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "skill": "hardware-intake",
+  "questions": [
+    {
+      "id": "nodes",
+      "scope": "system",
+      "topic": "nodes",
+      "required": true,
+      "standards": [],
+      "prompt": "Which boards does your system have, and what is each one for? Give each board a short name in lower case, for example tank or controller.",
+      "help": "A node is one board that runs generated logic. The bench board is test equipment and is not a node. A name uses only a to z, 0 to 9 and _, starts with a letter, and has at most 32 characters.",
+      "answer": { "kind": "text" },
+      "feeds": ["hardware", "spec"]
+    },
+    {
+      "id": "node_job",
+      "scope": "node",
+      "topic": "nodes",
+      "required": true,
+      "standards": [],
+      "prompt": "What does the {node} board do? Does it sense, decide, drive something, or show something to a person?",
+      "help": "One sentence is enough. A node that only reports makes no safety decision.",
+      "answer": { "kind": "text" },
+      "feeds": ["hardware", "spec"]
+    },
+    {
+      "id": "node_io",
+      "scope": "node",
+      "topic": "sensors and actuators",
+      "required": true,
+      "standards": [],
+      "prompt": "Which sensors does the {node} board read, and which actuators does it drive? For each one, give the signal type and, for an actuator, its voltage and current.",
+      "help": "Signal types: on/off contact, analog voltage, 4-20 mA loop, I2C, SPI, UART, pulse. Loads: a relay coil, a motor, a valve, a mains load.",
+      "answer": { "kind": "text" },
+      "feeds": ["hardware", "spec"]
+    },
+    {
+      "id": "stock_board_fit",
+      "scope": "node",
+      "topic": "stock board",
+      "required": true,
+      "standards": [],
+      "prompt": "Can a stock board do the {node} job: the 7 inch ESP32-S3 touch board, an ESP32-C3 mini board, or the ESP32-S3 relay board?",
+      "help": "A stock board fits if it has the inputs, outputs and power that the node needs, and it fits where the node goes. Answer no if the node needs, for example, a 4-20 mA input, a mains switch the board lacks, or battery or solar power.",
+      "answer": { "kind": "choice", "choices": ["yes", "no", "unsure"] },
+      "feeds": ["hardware"]
+    },
+    {
+      "id": "env_location",
+      "scope": "system",
+      "topic": "environment",
+      "required": false,
+      "standards": [],
+      "prompt": "Where does each board sit? For each board, say indoors, outdoors under a roof, or outdoors in the open, and name the place.",
+      "help": "The next environment questions ask about the harshest of these places. The case material and the IP target are then chosen for that place, which is safe for every board.",
+      "answer": { "kind": "text" },
+      "feeds": ["case"]
+    },
+    {
+      "id": "env_sun",
+      "scope": "system",
+      "topic": "environment",
+      "required": false,
+      "standards": [],
+      "prompt": "Does any board sit in direct sun?",
+      "help": "A closed box in direct sun gets much hotter than the air around it. Sun also breaks down some plastics.",
+      "answer": { "kind": "choice", "choices": ["yes", "no"] },
+      "feeds": ["case"]
+    },
+    {
+      "id": "env_temp_low",
+      "scope": "system",
+      "topic": "environment",
+      "required": false,
+      "standards": [],
+      "prompt": "What is the lowest air temperature at the harshest place, in degrees Celsius?",
+      "help": "Use the coldest day of the year, not the average. Some displays and batteries stop working below 0 °C.",
+      "answer": { "kind": "number", "unit": "°C" },
+      "feeds": ["case", "hardware"]
+    },
+    {
+      "id": "env_temp_high",
+      "scope": "system",
+      "topic": "environment",
+      "required": false,
+      "standards": [],
+      "prompt": "What is the highest air temperature at the harshest place, in degrees Celsius?",
+      "help": "Use the hottest day of the year, not the average. The case material depends on it.",
+      "answer": { "kind": "number", "unit": "°C" },
+      "feeds": ["case", "hardware"]
+    },
+    {
+      "id": "env_water_dust",
+      "scope": "system",
+      "topic": "environment",
+      "required": false,
+      "standards": ["IEC 60529"],
+      "prompt": "What water and dust reach the boards at the harshest place: none, dust only, dripping or splashing water, water jets such as rain with wind or a hose, short immersion, or long immersion?",
+      "help": "The answer sets the IP code target. The first digit of an IP code is for solid objects and dust (0 to 6), the second for water (0 to 9). Higher means more protection. For immersion, say how deep and for how long.",
+      "answer": { "kind": "choice", "choices": ["none", "dust only", "dripping or splashing", "water jets", "short immersion", "long immersion"] },
+      "feeds": ["case"]
+    },
+    {
+      "id": "env_mounting",
+      "scope": "system",
+      "topic": "environment",
+      "required": false,
+      "standards": [],
+      "prompt": "How is each board mounted, and which cables leave it? For example: on a wall, on a pole, inside a cabinet; a USB power cable, a sensor cable of 5 m.",
+      "help": "Mounting and cable exits set the case shape, the cable glands and the strain relief.",
+      "answer": { "kind": "text" },
+      "feeds": ["case", "hardware"]
+    },
+    {
+      "id": "case_wanted",
+      "scope": "system",
+      "topic": "case",
+      "required": false,
+      "standards": [],
+      "prompt": "Which boards need a printed case? Name them, or answer none.",
+      "help": "Answer none for a board that goes into a bought enclosure or a cabinet.",
+      "answer": { "kind": "text" },
+      "feeds": ["case"]
+    }
+  ],
+  "ip_targets": [
+    { "water_dust": "none", "ip": "IP20", "meaning": "No finger contact. No protection from water." },
+    { "water_dust": "dust only", "ip": "IP5X", "meaning": "Dust protected. Water not rated." },
+    { "water_dust": "dripping or splashing", "ip": "IP54", "meaning": "Dust protected, splashing water." },
+    { "water_dust": "water jets", "ip": "IP65", "meaning": "Dust tight, water jets." },
+    { "water_dust": "short immersion", "ip": "IP67", "meaning": "Dust tight, temporary immersion." },
+    { "water_dust": "long immersion", "ip": "IP68", "meaning": "Dust tight, continuous immersion. The depth and the time are agreed for the product, so record them." }
+  ],
+  "case_materials": [
+    {
+      "material": "PLA",
+      "softens_near_c": 60,
+      "uv": "poor",
+      "use": "Indoors only, away from heat. Do not use in direct sun or in a hot cabinet."
+    },
+    {
+      "material": "PETG",
+      "softens_near_c": 80,
+      "uv": "fair",
+      "use": "Indoors or outdoors under a roof. Not for long periods in direct sun."
+    },
+    {
+      "material": "ASA",
+      "softens_near_c": 100,
+      "uv": "good",
+      "use": "Outdoors and in direct sun."
+    }
+  ],
+  "decision": {
+    "new_boards": "yes if any node answers no to stock_board_fit. If a node is still unsure after the re-asks, the answer is yes, marked as an assumption to check.",
+    "case": "yes if case_wanted names at least one board.",
+    "case_material": "Pick the first material whose softening point is at least 20 °C above the hottest case temperature, and whose UV rating is good if env_sun is yes. Take the hottest case temperature as env_temp_high, plus 25 °C in direct sun. The softening points are approximate: tell the user to check the data sheet of the filament before printing.",
+    "ip_target": "Take the ip_targets row for env_water_dust. Say it is a target. Only a test of the finished case gives an IP rating.",
+    "next": "Always go to the safety questions next, also when new boards is yes. Board design is out of scope here: record it as a follow-up."
+  }
+}

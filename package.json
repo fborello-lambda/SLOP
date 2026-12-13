@@ -7,7 +7,9 @@
   },
   "scripts": {
     "prepare": "git config core.hooksPath .githooks || true",
-    "test": "pnpm -r --if-present test"
+    "test": "pnpm -r --if-present test",
+    "check:quint": "quint typecheck quint/tank_pump/system_v2.qnt && quint typecheck quint/tank_pump/system_v1.qnt && quint test quint/tank_pump/system_v2.qnt && quint test quint/tank_pump/system_v1.qnt && quint run quint/tank_pump/system_v2.qnt --invariant=safe --max-samples=1000 --max-steps=400 --seed=1",
+    "sweep:relay": "node quint/tank_pump/relay_sweep.mjs"
   },
   "devDependencies": {
     "@informalsystems/quint": "0.35.0"

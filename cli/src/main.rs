@@ -1,6 +1,7 @@
 mod build;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod config;
+mod emu;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod exit;
 mod ota;
@@ -211,7 +212,11 @@ fn run(cli: &Cli) -> Result<()> {
                 build::Output::Text
             },
         ),
-        Cmd::Emu { .. } => Err(exit::not_implemented()),
+        Cmd::Emu { target, timeout } => emu::command(
+            &config::Project::load(cli.config.as_deref())?,
+            target,
+            *timeout,
+        ),
         Cmd::Devices => Err(exit::not_implemented()),
         Cmd::Replay { .. } => Err(exit::not_implemented()),
         Cmd::Larp { .. } => Err(exit::not_implemented()),
