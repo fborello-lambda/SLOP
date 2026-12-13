@@ -329,6 +329,34 @@ Defined once in `cli/src/exit.rs` (`exit::Code`):
 | `3` | `Code::NoVerdict` | Outcome could not be decided: `slop larp` incomplete/setup error, `slop replay host` node restart, or `slop ota` state unknown after `END`. |
 | `<n>` | `Code::Child(n)` | Non-zero exit code forwarded from a child tool such as `quint` or `idf.py` (`0` maps to `1`). |
 
+### JSON output
+
+`slop check`, `slop trace`, `slop gen` and `slop replay host` accept `--json`.
+With `--json`, each command prints one JSON object to stdout on both success and failure, keeps human logs on stderr, and exits with the same code.
+
+Common verdict envelope:
+
+```json
+{
+  "ok": true,
+  "command": "check",
+  "verdict": "holds",
+  "exit_code": 0,
+  "spec": "quint/tank_pump/system_v2.qnt",
+  "invariant": "safe",
+  "message": "..."
+}
+```
+
+- `ok`: `true` iff `exit_code == 0`.
+- `command`: `"check"`, `"trace"`, `"gen"`, or `"replay host"`.
+- `verdict`:
+  - `check`: `"holds"` (`ok: true`), `"violated"` (`ok: false`), `"error"` (`ok: false`).
+  - `trace`: `"violated"` (`ok: true`, adds `trace` and optional `script`), `"holds"` (`ok: false`), `"written"` (`--itf`, `ok: true`, adds `trace` and `script`), `"error"` (`ok: false`).
+  - `gen`: `"written"` (`ok: true`, adds `check: false`, `files`, `diagrams`), `"fresh"` (`--check`, `ok: true`, adds `check: true`, `files`), `"stale"` (`--check`, `ok: false`, adds `check: true`, `stale`), `"error"` (`ok: false`). Optional `node` when `--node` is passed.
+  - `replay host`: `"pass"` (`ok: true`), `"not_involved"` (`ok: true`), `"fail"` (`ok: false`), `"no_verdict"` (`ok: false`, `exit_code: 3`), `"error"` (`ok: false`). Always includes `node` and `trace`; adds `steps` and optional `divergence_step` when replay ran.
+- `spec`, `invariant`, and `message` are omitted when not applicable.
+
 `slop trace` passes `--seed` from `[quint]` in `slop.toml` (default `1`) and strips wall-clock metadata so repeated runs write the same ITF trace byte for byte. `--out <file>` overrides the output path. `slop trace --itf <trace>` writes only the script of a committed trace.
 
 `slop larp <script or trace> --bench <port>`:
