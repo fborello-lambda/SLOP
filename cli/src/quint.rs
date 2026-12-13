@@ -70,6 +70,19 @@ impl Quint {
         })
     }
 
+    /// Writes the IR of `spec` to `ir` and its source map to `map`.
+    /// Both paths may be relative to the project root or absolute.
+    pub fn parse(&self, spec: &Path, ir: &Path, map: &Path) -> Result<()> {
+        let mut out = OsString::from("--out=");
+        out.push(ir);
+        let mut source_map = OsString::from("--source-map=");
+        source_map.push(map);
+        let args = vec!["parse".into(), out, source_map, spec.into()];
+        self.run_expect_success(args, false, || {
+            format!("quint parse failed on {}", spec.display())
+        })
+    }
+
     pub fn test(&self, spec: &Path, verbose: bool) -> Result<()> {
         let args = vec!["test".into(), spec.into()];
         self.run_expect_success(args, verbose, || {

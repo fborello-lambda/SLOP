@@ -718,7 +718,6 @@ Answer a question in the item issue that touches it, then remove it here.
 6. The spec restarts a node on the next tick. A real board needs 1 s or more. [A, C]
 7. Tank and cistern send `STATE` only on change, so LARP compares only the controller. [B, C]
 8. The tank PCB pins IO3 and IO4 need a check on the real board. [C]
-9. The `pins.h` renderer is outside the generator hash, so its banner does not go stale. [A, C]
 10. "PASS" means the boards leave the counterexample. It does not mean "the system is fixed". [C]
 
 ## Commits and pull requests
