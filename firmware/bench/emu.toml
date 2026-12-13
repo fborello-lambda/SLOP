@@ -1,0 +1,4 @@
+# `slop emu bench`: esp-emu settings for this image.
+ready = "hub up"
+# The TCA9554 relay expander, so relays_init finds it and drives every relay off.
+i2c = ["0:0x20"]
