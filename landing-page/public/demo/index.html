@@ -1,6 +1,10 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+<script>
+  // /demo and /demo/ are the same page, but only the second one resolves the relative paths below.
+  if (location.protocol !== 'file:' && !/\/$|\.html$/.test(location.pathname)) location.replace(`${location.pathname}/${location.search}${location.hash}`);
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pitch: hardware tan fácil como software</title>
@@ -138,13 +142,13 @@
     font: 400 34px/1 var(--draw); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-2); }
   .sponsor > div { display: flex; align-items: center; gap: 36px; padding: 22px 24px; }
   /* The mark is light blue: on the paper it would not be seen from the back of the room. */
-  .sponsor .mark { flex: none; display: grid; place-items: center; width: 280px; height: 124px; background: var(--ink); }
-  .sponsor .mark svg { width: 180px; height: auto; }
-  .sponsor b { padding-top: 12px; font: 400 120px/1 var(--draw); }
-  .sponsor .strike { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+  .sponsor .mark { flex: 1; display: grid; place-items: center; height: 124px; background: var(--ink); }
+  .sponsor .mark svg { width: 230px; height: auto; }
+  /* Only the word "Sponsor" is struck out, not the company. */
+  .sponsor .lab em { position: relative; display: inline-block; font-style: normal; }
+  .sponsor .strike { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
   .sponsor .strike path { fill: none; stroke-linecap: round; --at: calc(var(--sp, 0s) + 3s); --dur: 0.4s; }
-  .sponsor .strike .under { stroke: var(--sheet); stroke-width: 20; }
-  .sponsor .strike .over { stroke: var(--red); stroke-width: 13; }
+  .sponsor .strike .over { stroke: var(--red); stroke-width: 8; }
   .spirit { position: absolute; left: 1190px; top: 886px; width: 600px; text-align: center; font: 400 60px/1 var(--draw); word-spacing: -0.2em;
     transform: rotate(-2.5deg); --at: calc(var(--sp, 0s) + 3.45s); --cps: 0.045s; }
 
@@ -228,8 +232,10 @@
     <p class="B1 abs" style="left:130px;top:650px;width:1000px;--at:2.4s;--cps:.016s" data-letter>Entra una especificación de seguridad. Sale lógica de firmware, probada en placas reales.</p>
     <p class="url abs" style="left:130px;top:866px;--at:4s" data-letter>github.com/fborello-lambda/SLOP</p>
     <!-- The sponsor: shown, then struck out. We say aloud that it is a promise. -->
-    <a class="sponsor" href="https://heyato.ai/" target="_blank" rel="noopener" aria-label="Sponsor: Ato, tachado. Apoyado en espíritu.">
-      <span>Sponsor</span>
+    <a class="sponsor" href="https://heyato.ai/" target="_blank" rel="noopener" aria-label="Sponsor: Ato. La palabra sponsor está tachada: nos apoya en espíritu.">
+      <span class="lab"><em>Sponsor<svg class="strike" viewBox="0 0 180 40" preserveAspectRatio="none" aria-hidden="true">
+        <path class="over d" d="M-6 30 C 40 27, 110 15, 186 8"/>
+      </svg></em></span>
       <div>
         <span class="mark">
           <svg viewBox="0 0 1426 676" aria-hidden="true">
@@ -238,14 +244,9 @@
             <path fill="#1DCFFF" d="M1140.58 106.139C983.631 106.139 855.937 233.833 855.937 390.779C855.937 547.725 983.631 675.419 1140.58 675.419C1297.52 675.419 1425.22 547.725 1425.22 390.779C1425.22 233.833 1297.52 106.139 1140.58 106.139ZM1140.58 481.117C1090.68 481.117 1050.24 440.676 1050.24 390.779C1050.24 340.882 1090.68 300.441 1140.58 300.441C1190.47 300.441 1230.91 340.882 1230.91 390.779C1230.91 440.676 1190.47 481.117 1140.58 481.117Z"/>
           </svg>
         </span>
-        <b>Ato</b>
       </div>
-      <svg class="strike" viewBox="0 0 600 244" preserveAspectRatio="none" aria-hidden="true">
-        <path class="under d" d="M30 196 C 180 176, 410 128, 572 84"/>
-        <path class="over d" d="M30 196 C 180 176, 410 128, 572 84"/>
-      </svg>
     </a>
-    <p class="spirit red" data-letter>apoyado en espíritu</p>
+    <p class="spirit red" data-letter>nos apoya en espíritu</p>
   </section>
 
   <div class="frame"></div>
@@ -395,11 +396,10 @@
   });
   if (location.protocol === 'file:') {
     note.title.textContent = 'El demo necesita el servidor local';
-    note.text.textContent = 'Este archivo se abrió desde el disco, y así el navegador no carga la escena 3D. Hay que servir esta carpeta y abrir slides.html por http://localhost.';
+    note.text.textContent = 'Este archivo se abrió desde el disco, y así el navegador no carga la escena 3D. Hay que servir esta carpeta y abrir index.html por http://localhost.';
   } else {
-    // Here the 3D page is index.html. Published with these slides as the index, it is demo.html.
-    // The frame's name tells it that it is embedded: no query string is needed.
-    demo.src = /slides\.html$/.test(location.pathname) ? './index.html' : './demo.html';
+    // The 3D scene is demo.html, next to these slides. The frame's name tells it that it is embedded.
+    demo.src = './demo.html';
     slow = setTimeout(() => {
       note.title.textContent = 'El demo no arrancó';
       note.text.textContent = 'Recargá esta página. Si sigue así, pasá a la siguiente con la flecha.';
