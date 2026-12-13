@@ -2,7 +2,7 @@
 // the MD5 of the flash back and compare it with the build. The rules live in lib/flash.mjs; this file
 // draws them and drives the board. A person picks the port in the browser dialog.
 import { h } from './dom.js';
-import { checkChip, checkMd5, looksLikeBench, percent, webSerialProblem } from '../lib/flash.mjs';
+import { checkChip, checkMd5, checkSha256, looksLikeBench, percent, toHex, webSerialProblem } from '../lib/flash.mjs';
 
 /**
  * One flasher for the page. `panel(data)` returns the stage content. While a flash runs, it returns the
@@ -111,7 +111,7 @@ async function flash({ plan, benchTarget, url, say, progress }) {
     say(`Board ${chip}, MAC ${mac}. ${c.reason}`);
     if (!c.ok) return { ok: false, text: `Not flashed. ${c.reason}` };
     if (looksLikeBench(plan, { target: benchTarget }) &&
-      !globalThis.confirm(`The bench is also ${chip}. Is the board with MAC ${mac} the ${plan.node}, not the bench?`)) {
+      !globalThis.confirm(`The bench may be the same chip (${chip}). Is the board with MAC ${mac} the ${plan.node}, not the bench?`)) {
       return { ok: false, text: 'Not flashed. Pick the port of the right board.' };
     }
     say(`Downloading ${plan.image.file}.`);
@@ -119,6 +119,9 @@ async function flash({ plan, benchTarget, url, say, progress }) {
     if (!res.ok) throw new Error(`the image download failed: ${res.status}`);
     const data = new Uint8Array(await res.arrayBuffer());
     if (data.length !== plan.image.size) throw new Error(`the image has ${data.length} bytes, the manifest says ${plan.image.size}`);
+    const sha = checkSha256(toHex(await crypto.subtle.digest('SHA-256', data)), plan.image.sha256);
+    say(sha.reason);
+    if (!sha.ok) return { ok: false, text: `Not flashed. ${sha.reason}` };
     say(`Writing ${data.length} bytes at 0x${plan.image.offset.toString(16)}.`);
     await loader.writeFlash({
       fileArray: [{ data, address: plan.image.offset }],

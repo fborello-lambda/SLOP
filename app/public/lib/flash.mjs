@@ -10,11 +10,12 @@ export const NO_WEB_SERIAL = 'Flashing needs Web Serial. Open this page in Chrom
 
 const IMAGE_FILE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*\.bin$/;
 const MD5 = /^[0-9a-f]{32}$/;
+const SHA256 = /^[0-9a-f]{64}$/;
 
 export const isBench = (node) => !node || node.kind === 'bench' || node.name === 'bench';
 
 /**
- * The merged image of a `slop build` manifest for this node: { file, offset, size, md5 }, or a reason.
+ * The merged image of a `slop build` manifest for this node: { file, offset, size, md5, sha256 }, or a reason.
  * `slop build` writes it as the top-level `merged` entry of out/<node>/manifest.json.
  */
 export function mergedImage(manifest, node) {
@@ -28,7 +29,9 @@ export function mergedImage(manifest, node) {
   if (!Number.isSafeInteger(m.size) || m.size <= 0) return { ok: false, reason: 'The merged image has no valid size.' };
   const md5 = typeof m.md5 === 'string' ? m.md5.toLowerCase() : '';
   if (!MD5.test(md5)) return { ok: false, reason: 'The merged image has no valid MD5.' };
-  return { ok: true, image: { file: m.file, offset: m.offset, size: m.size, md5 } };
+  const sha256 = typeof m.sha256 === 'string' ? m.sha256.toLowerCase() : '';
+  if (!SHA256.test(sha256)) return { ok: false, reason: 'The merged image has no valid SHA-256.' };
+  return { ok: true, image: { file: m.file, offset: m.offset, size: m.size, md5, sha256 } };
 }
 
 /** What the page offers for one board of slop.toml: { node, target, ok, image?, reason? }. */
@@ -49,10 +52,23 @@ export function checkChip(target, chipName) {
 }
 
 /**
- * The bench is an ESP32-S3 like the controller, so the chip alone cannot tell them apart. For a node
- * whose chip matches the bench's, the person confirms with the MAC of the board on screen.
+ * The bench is an ESP32-S3 like the controller, so the chip alone cannot tell them apart. The person
+ * confirms the board by its MAC for every ESP32-S3 node, for a node with the bench's chip, and whenever
+ * slop.toml gives no bench target: then nothing rules the bench out.
  */
-export const looksLikeBench = (node, bench) => Boolean(bench?.target) && bench.target === node?.target;
+export const looksLikeBench = (node, bench) => !bench?.target || node?.target === 'esp32s3' || bench.target === node?.target;
+
+/** Hex of a digest (an ArrayBuffer or a typed array). */
+export const toHex = (buf) => [...new Uint8Array(buf.buffer ?? buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+/** The SHA-256 of the downloaded image against `merged.sha256` of the manifest, before anything is written. */
+export function checkSha256(downloaded, expected) {
+  const a = String(downloaded ?? '').toLowerCase();
+  const b = String(expected ?? '').toLowerCase();
+  return SHA256.test(a) && a === b
+    ? { ok: true, reason: `SHA-256 of the image matches the manifest.` }
+    : { ok: false, reason: `The image does not match the manifest (SHA-256 ${a || 'unknown'}, manifest ${b || 'none'}). Run slop build again.` };
+}
 
 /** The MD5 that the flasher stub computed on the board against the build. */
 export function checkMd5(onBoard, expected) {

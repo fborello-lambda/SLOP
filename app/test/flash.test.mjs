@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { BENCH_REFUSED, NO_WEB_SERIAL, checkChip, checkMd5, flashPlan, looksLikeBench, mergedImage, percent, webSerialProblem } from '../public/lib/flash.mjs';
+import { BENCH_REFUSED, NO_WEB_SERIAL, checkChip, checkSha256, toHex, checkMd5, flashPlan, looksLikeBench, mergedImage, percent, webSerialProblem } from '../public/lib/flash.mjs';
 import { createFlashApi } from '../server/flash.mjs';
 import { createProjectApi } from '../server/project.mjs';
 
@@ -20,7 +20,7 @@ const manifest = (over = {}) => ({
 });
 
 test('the merged image comes from the manifest that slop build writes', () => {
-  assert.deepEqual(mergedImage(manifest(), tank), { ok: true, image: { file: 'slop_tank_merged.bin', offset: 0, size: 4, md5: MD5 } });
+  assert.deepEqual(mergedImage(manifest(), tank), { ok: true, image: { file: 'slop_tank_merged.bin', offset: 0, size: 4, md5: MD5, sha256: 'ab'.repeat(32) } });
   assert.equal(mergedImage(manifest({ merged: { ...manifest().merged, md5: MD5.toUpperCase() } }), tank).image.md5, MD5);
   const bad = [
     [null, /Not built yet/],
@@ -31,6 +31,7 @@ test('the merged image comes from the manifest that slop build writes', () => {
     [manifest({ merged: { ...manifest().merged, offset: -1 } }), /offset/],
     [manifest({ merged: { ...manifest().merged, size: 0 } }), /size/],
     [manifest({ merged: { ...manifest().merged, md5: 'nope' } }), /MD5/],
+    [manifest({ merged: { ...manifest().merged, sha256: undefined } }), /SHA-256/],
   ];
   for (const [m, reason] of bad) {
     const r = mergedImage(m, tank);
@@ -58,7 +59,9 @@ test('the chip must match the target, and a node like the bench needs a person t
   assert.equal(checkChip('esp32', 'ESP32').ok, false);
   assert.equal(looksLikeBench({ target: 'esp32s3' }, bench), true, 'the controller is an ESP32-S3 like the bench');
   assert.equal(looksLikeBench(tank, bench), false);
-  assert.equal(looksLikeBench(tank, null), false);
+  assert.equal(looksLikeBench({ target: 'esp32s3' }, { target: 'esp32c6' }), true, 'every ESP32-S3 node is confirmed by MAC');
+  assert.equal(looksLikeBench(tank, null), true, 'no bench target: nothing rules the bench out');
+  assert.equal(looksLikeBench(tank, { target: null }), true);
 });
 
 test('the MD5 on the board must equal the build, and the browser must have Web Serial', () => {
@@ -131,4 +134,15 @@ test('the backend lists every board and serves only the image the manifest descr
   // A file that is not the size the manifest gives is not served.
   writeFileSync(join(p.base, 'out/tank/slop_tank_merged.bin'), Buffer.from([1, 2, 3]));
   await assert.rejects(p.get('/api/flash/image', { node: 'tank' }), is404);
+});
+
+test('the downloaded image must have the SHA-256 of the manifest before it is written', async () => {
+  const data = new Uint8Array([1, 2, 3, 4]);
+  const sha = toHex(await crypto.subtle.digest('SHA-256', data));
+  assert.equal(sha, '9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a');
+  assert.equal(checkSha256(sha, sha.toUpperCase()).ok, true);
+  const bad = checkSha256(sha, 'ab'.repeat(32));
+  assert.equal(bad.ok, false);
+  assert.match(bad.reason, /does not match the manifest.*slop build again/);
+  assert.equal(checkSha256('', '').ok, false, 'two empty hashes are no match');
 });
