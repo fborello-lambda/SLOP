@@ -43,6 +43,11 @@ static bool nvs_up(void)
         return true;
     }
     const esp_err_t first = err;
+    // Erase only for a full or newer-format partition; any other error keeps the data.
+    if (err != ESP_ERR_NVS_NO_FREE_PAGES && err != ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_LOGE(TAG, "nvs unusable (%s), boot count stays 0", esp_err_to_name(err));
+        return false;
+    }
     esp_err_t erase = nvs_flash_erase();
     if (erase == ESP_OK) {
         err = nvs_flash_init();

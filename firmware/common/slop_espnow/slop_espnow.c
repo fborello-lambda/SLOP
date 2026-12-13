@@ -119,6 +119,7 @@ static esp_err_t attempt(void)
         }
         s_step++;
     }
+    xQueueReset(s_q);  // drop events queued by callbacks during a partial init
     s_ready = true;
     if (s_failures > 0) {
         ESP_LOGI(TAG, "radio up after %lu failed tries", (unsigned long)s_failures);
