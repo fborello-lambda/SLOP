@@ -42,6 +42,12 @@ for pkg in app landing-page; do
   fi
 done
 
+if has '^(app-skills/|cli/src/mcp/)' && [ -f app-skills/validate.test.mjs ]; then
+  if ! command -v node >/dev/null; then skip "app-skills: node not found"
+  else node --test app-skills/validate.test.mjs || bad "app-skills"
+  fi
+fi
+
 if has '^(quint/|slop\.toml$)'; then
   slop=$(find_slop)
   if [ ! -f slop.toml ]; then skip "slop check: no slop.toml yet"
