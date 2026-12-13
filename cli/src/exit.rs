@@ -19,7 +19,8 @@ pub enum Code {
     /// Invalid CLI arguments (reserved for `clap`).
     Usage,
     /// Outcome could not be decided (LARP incomplete or setup error, host replay
-    /// cannot restart a node, or OTA outcome unknown after END).
+    /// cannot restart a node, OTA outcome unknown after END, or `slop prove`
+    /// skipped or Veil gave no verdict).
     NoVerdict,
     /// Non-zero exit code forwarded from a child tool (such as `quint` or `idf.py`).
     Child(u8),
