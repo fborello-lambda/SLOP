@@ -15,7 +15,7 @@ export const STAGES = [
   { id: 'flash', label: 'Flash' },
   { id: 'larp', label: 'LARP' },
   { id: 'proof', label: 'Proof', beta: true },
-  { id: 'report', label: 'Report', notYet: 44 },
+  { id: 'report', label: 'Report' },
 ];
 
 // "on disk" says only that the files exist. The page does not compare them with the spec.

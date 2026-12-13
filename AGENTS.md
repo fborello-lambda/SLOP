@@ -704,10 +704,13 @@ Each LARP run maps its named outcome to the report `result` and CLI exit code in
 
 The web app checks a report against the board:
 
-1. It connects with esptool-js. This resets the board.
-2. It reads the chip ID, the partition table and `otadata`, to find the app slot that boots.
-3. It runs `flashMd5sum` over `firmware_size` bytes of that slot. The flasher stub computes the hash, not the app.
-4. It compares the chip ID and the MD5 with the report. A mismatch shows the report as red.
+1. It checks the Ed25519 signature in the page, over the canonical JSON of the report, with `signing.pub` from the key folder of `slop report sign`. The `key_id` must name that key.
+2. It connects with esptool-js. This resets the board.
+3. It reads the chip ID, the partition table and `otadata`, to find the app slot that boots.
+4. It runs `flashMd5sum` over `firmware_size` bytes of that slot. The flasher stub computes the hash, not the app.
+5. It compares the chip ID and the MD5 with the report. A mismatch shows the report as red.
+
+The page shows green only when every check passes. A check that cannot run, for example a browser without Ed25519, leaves the report unverified. A signed `verdict` of `fail` is red even when the board matches.
 
 ## Work in parallel
 
@@ -778,7 +781,6 @@ The labels `must`, `should` and `nice` give the priority. Work on `must` first.
 Answer a question in the item issue that touches it, then remove it here.
 
 1. Nothing checks that the board runs the expected `firmware_sha256` during LARP. [C]
-2. The web check must verify the Ed25519 signature, not only the hashes. [C, D]
 3. `now_ms` is a 32-bit millisecond counter. It wraps after 24.8 days. [A, B]
 4. HELLO and OTA frames have no authentication. [B, C]
 6. The spec restarts a node on the next tick. A real board needs 1 s or more. [A, C]
