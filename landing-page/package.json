@@ -1,0 +1,23 @@
+{
+  "name": "landing-page",
+  "private": true,
+  "type": "module",
+  "description": "SLOP landing page. Next.js, exported as static files. The SLOP button opens the app.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node -e \"console.error('not implemented yet: #35'); process.exit(1)\""
+  },
+  "dependencies": {
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.0.2"
+  }
+}
