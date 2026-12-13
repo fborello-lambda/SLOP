@@ -30,8 +30,8 @@
 //! ([`Restart`]): the spec restarts the node in its init state, and the
 //! harness cannot restart the logic.
 //!
-//! Supports C nodes (`logic.c`/`logic.h`, built with `cc`). Rust nodes come
-//! with the Rust emitter in A10.
+//! Supports C nodes (`logic.c`/`logic.h`, built with `cc`) and Rust nodes
+//! (`logic.rs`, built with `rustc`).
 //!
 //! Why not the `quint-connect` crate: its runner always generates fresh
 //! traces with `quint run` from PATH, and its trace reader is private. It
