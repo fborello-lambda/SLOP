@@ -1,0 +1,21 @@
+digraph "system" {
+  graph [id="system", label="system", labelloc=t, rankdir=LR];
+  node [shape=box];
+  edge [fontsize=10];
+  subgraph cluster_bench {
+    graph [id="bench", label="bench, id 4, esp32s3"];
+    hub [id="node-bench", label="ESP-NOW hub\nfaults"];
+    plant [id="plant", label="plant model\nmodule plant"];
+    hub -> plant [id="bench-relays", label="relays"];
+    plant -> hub [id="plant-state", label="true state"];
+  }
+  n3 [id="node-controller", label="controller\nid 3, esp32s3, c"];
+  n3 -> hub [id="msg-controller-bench", label="2 PUMP_CMD\n4 HELLO\n5 STATE"];
+  hub -> n3 [id="msg-bench-controller", label="1 LEVEL\n3 PUMP_STATE\n4 HELLO"];
+  n1 [id="node-tank", label="tank\nid 1, esp32c3, c"];
+  n1 -> hub [id="msg-tank-bench", label="1 LEVEL\n4 HELLO\n5 STATE"];
+  hub -> n1 [id="msg-bench-tank", label="4 HELLO\n6 SIM"];
+  n2 [id="node-cistern", label="cistern\nid 2, esp32c3, c"];
+  n2 -> hub [id="msg-cistern-bench", label="1 LEVEL\n4 HELLO\n5 STATE"];
+  hub -> n2 [id="msg-bench-cistern", label="4 HELLO\n6 SIM"];
+}

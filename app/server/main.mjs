@@ -9,6 +9,7 @@ import { defaultRegistry } from './agents/registry.mjs';
 import { allowedTools, findSlopBin, readConfig, systemPrompt } from './config.mjs';
 import { createHub, notYet } from './hub.mjs';
 import { startAppServer } from './http.mjs';
+import { createProjectApi } from './project.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const cfg = readConfig({ env: process.env, root });
@@ -46,7 +47,7 @@ for (const [type, issue] of [['apply', 41], ['bench_cmd', 43]]) hub.handle(type,
 
 let app;
 try {
-  app = await startAppServer({ hub, publicDir: cfg.publicDir, host: cfg.host, port: cfg.port });
+  app = await startAppServer({ hub, publicDir: cfg.publicDir, api: createProjectApi({ projects: cfg.projects }), host: cfg.host, port: cfg.port });
 } catch (err) {
   const why = err.code === 'EADDRINUSE' ? `port ${cfg.port} is in use: stop the other program, or set PORT` : err.message;
   console.error(`could not start the SLOP app: ${why}`);

@@ -3,12 +3,63 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SLOP app</title>
-</head>
-<body style="font: 16px/1.5 system-ui, sans-serif; max-width: 40em; margin: 8vh auto; padding: 0 20px">
-<h1>SLOP app</h1>
-<p id="link" role="status">Connecting to the backend.</p>
-<p>The stages are not built yet (#40).</p>
+<title>SLOP</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/app.css">
 <script type="module" src="/app.js"></script>
+</head>
+<body data-stage="chat">
+<header class="top">
+  <h1 class="brand"><span>SLOP</span><small>Spec, Logic, Observe, Prove</small></h1>
+  <label class="project" id="project-box" hidden>Project <select id="project"></select></label>
+  <p class="link" id="link" role="status">Connecting</p>
+</header>
+
+<details class="rail-box" id="rail-box" open>
+  <summary id="rail-summary">Stages</summary>
+  <nav class="rail" id="rail" aria-label="Stages"></nav>
+</details>
+
+<section class="nosession" id="nosession" hidden>
+  <h2>Open the link from the terminal</h2>
+  <p>This page has no session with the backend. The backend restarted, or the session ended.</p>
+  <p>Start the backend with <code>pnpm --filter app dev</code> and open the link it prints. The link works one time. Press Enter in that terminal for a new one.</p>
+</section>
+
+<main class="work" id="work">
+  <section class="chat" id="chat" aria-label="Chat with the agent">
+    <div class="chat-head">
+      <h2>Chat</h2>
+      <button type="button" id="chat-reset" class="quiet">New chat</button>
+    </div>
+    <ol class="chat-log" id="chat-log" aria-live="polite"></ol>
+    <form class="chat-form" id="chat-form">
+      <label class="sr" for="chat-input">Message to the agent</label>
+      <textarea id="chat-input" rows="3" placeholder="Describe the system, or answer the agent's question"></textarea>
+      <div class="chat-actions">
+        <button type="button" id="chat-cancel" class="quiet">Stop the turn</button>
+        <button type="submit" id="chat-send">Send</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel" id="panel" aria-label="Stage">
+    <header class="panel-head" id="panel-head"></header>
+    <div class="panel-body" id="panel-body"></div>
+  </section>
+</main>
+
+<footer class="limits" aria-label="Honest limits">
+  <h2>What this does not prove</h2>
+  <ul>
+    <li>The check is against the model. It is not a proof of the firmware.</li>
+    <li>Replay covers only the traces we choose.</li>
+    <li>The C and Rust generators are not verified. A host replay is a cross-check, not a proof.</li>
+    <li>Spec integers are unbounded. Generated code uses 32-bit integers.</li>
+    <li>The plant is a simulation. Analog behavior and fine timing are out of scope.</li>
+    <li>The Lean proof is about the model, and it is beta.</li>
+    <li>A signed report is evidence, not a certification.</li>
+  </ul>
+</footer>
 </body>
 </html>
