@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "relays.h"
+
 static const char *const s_kind_names[FAULT_KIND_COUNT] = {
     [FAULT_NODE_DOWN] = "node_down", [FAULT_STUCK_PUMP] = "stuck_pump",
     [FAULT_DROP] = "drop",           [FAULT_DELAY] = "delay",
@@ -73,7 +75,7 @@ bool faults_apply_cmd(faults_t *f, const char *kind, const char *node, bool on,
                       fault_kind_t *out_kind)
 {
     fault_kind_t k;
-    if (!fault_kind_parse(kind, &k) || k == FAULT_POWER) {
+    if (!fault_kind_parse(kind, &k)) {
         return false;
     }
     uint32_t mask = faults_all_nodes();
@@ -82,8 +84,11 @@ bool faults_apply_cmd(faults_t *f, const char *kind, const char *node, bool on,
         if (k == FAULT_STUCK_PUMP || !slop_id_is_node(id)) {
             return false;
         }
+        if (k == FAULT_POWER && faults_power_relay(id) == 0) {
+            return false;
+        }
         mask = FAULT_NODE_BIT(id);
-    } else if (k == FAULT_NODE_DOWN) {
+    } else if (k == FAULT_NODE_DOWN || k == FAULT_POWER) {
         return false;
     }
     faults_set(f, k, mask, on);
@@ -91,6 +96,34 @@ bool faults_apply_cmd(faults_t *f, const char *kind, const char *node, bool on,
         *out_kind = k;
     }
     return true;
+}
+
+int faults_power_relay(uint8_t id)
+{
+    switch (id) {
+    case SLOP_ID_TANK: return POWER_RELAY_TANK;
+    case SLOP_ID_CISTERN: return POWER_RELAY_CISTERN;
+    default: return 0;
+    }
+}
+
+uint8_t faults_power_relays(const faults_t *f)
+{
+    uint8_t relays = 0;
+    for (uint8_t id = 0; id < 32; id++) {
+        int ch = faults_power_relay(id);
+        if (ch != 0 && (f->mask[FAULT_POWER] & FAULT_NODE_BIT(id)) != 0) {
+            relays |= (uint8_t)(1u << (ch - 1));
+        }
+    }
+    return relays;
+}
+
+void faults_clear(faults_t *f, uint32_t power_kept)
+{
+    uint32_t kept = f->mask[FAULT_POWER] & power_kept;
+    faults_init(f);
+    f->mask[FAULT_POWER] = kept;
 }
 
 uint32_t faults_mask(const faults_t *f, fault_kind_t k)
