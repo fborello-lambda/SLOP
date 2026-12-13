@@ -1,0 +1,14 @@
+{
+  "name": "slop",
+  "owner": {
+    "name": "SLOP contributors"
+  },
+  "plugins": [
+    {
+      "name": "slop",
+      "source": "./",
+      "description": "SLOP pipeline MCP server and guided safety-spec / firmware-audit skills.",
+      "version": "0.1.0"
+    }
+  ]
+}

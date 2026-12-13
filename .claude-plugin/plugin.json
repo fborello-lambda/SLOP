@@ -1,0 +1,12 @@
+{
+  "name": "slop",
+  "version": "0.1.0",
+  "description": "Spec, Logic, Observe, Prove: turn a Quint safety spec into firmware logic and verify it on real hardware via MCP and guided skills.",
+  "author": {
+    "name": "SLOP contributors"
+  },
+  "repository": "https://github.com/fborello-lambda/SLOP",
+  "license": "MIT",
+  "skills": "./app-skills",
+  "mcpServers": "./.mcp.json"
+}
