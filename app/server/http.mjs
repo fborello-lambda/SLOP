@@ -161,6 +161,8 @@ export async function startAppServer({ hub, publicDir, api = {}, streams = {}, h
       return send(res, 200, head ? '' : JSON.stringify(value), JSON_TYPE);
     } catch (err) {
       if (err?.status === 404 || err?.code === 'ENOENT') return send(res, 404, 'not found\n');
+      // A refused request says why, in words the route chose. Nothing else of an error leaves the backend.
+      if (err?.status === 400) return send(res, 400, head ? '' : `${err.message}\n`);
       return send(res, 500, 'server error\n');
     }
   }

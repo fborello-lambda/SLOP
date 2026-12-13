@@ -90,7 +90,8 @@ export function systemPrompt(root) {
   const base = join(root, 'app-skills');
   const parts = [
     'You are the SLOP chat agent in the SLOP web app. Follow the skills below. You call only the slop MCP tools. ' +
-      'When you propose spec text or a slop.toml change, show the whole file in the chat. The user applies it in the app.',
+      'When you propose spec text or a slop.toml change, show the whole file in a fenced block whose first line names the path, ' +
+      'like ```quint file=quint/<system>/<file>.qnt. The user sees the difference and applies it in the app. You write no file.',
   ];
   const skills = readdirSync(base).filter((d) => statSync(join(base, d)).isDirectory()).sort(first('slop-pipeline'));
   for (const skill of skills) {

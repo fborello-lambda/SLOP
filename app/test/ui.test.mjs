@@ -86,6 +86,41 @@ test('a turn that ends, a lost connection or a new chat leaves no stage running'
   assert.deepEqual(reduceResults(s, { type: 'agent', event: { type: 'reset' } }), initialResults());
 });
 
+test('an Apply turns every result stale, and the slop check after it sets the spec stage', () => {
+  const s = run([call('a', 'check'), result('a', true, 'check: holds'), call('b', 'generate'), result('b', true, 'generate: written'), call('c', 'build'), result('c', false, 'build: failed'), call('d', 'larp')]);
+  const written = reduceResults(s, { type: 'files', project: '.', files: [{ path: 'slop.toml', bytes: 3, sha256: 'x' }] });
+  for (const id of ['spec', 'logic', 'build']) assert.equal(written.results[id].status, 'stale', id);
+  assert.equal(written.results.larp.status, 'running', 'a stage with no result yet keeps its status');
+  assert.deepEqual(written.calls, s.calls);
+  // With no result to turn stale the state stays the same object, so the page draws nothing again.
+  assert.equal(reduceResults(written, { type: 'files', files: [] }), written);
+  assert.equal(reduceResults(initialResults(), { type: 'files', files: [] }).results.spec, undefined);
+
+  const running = reduceResults(written, { type: 'check', project: '.', state: 'running' });
+  assert.equal(statusOf(stageViews(null, running), 'spec'), 'running');
+  assert.equal(running.results.logic.status, 'stale');
+
+  const holds = reduceResults(running, { type: 'check', state: 'done', ok: true, code: 0, text: 'ok' });
+  assert.deepEqual(holds.results.spec, { status: 'pass', verdict: 'holds', note: 'slop check after Apply' });
+  const failed = reduceResults(running, { type: 'check', state: 'done', ok: false, code: 1, text: 'violated' });
+  assert.deepEqual(failed.results.spec, { status: 'fail', verdict: 'failed', note: 'slop check after Apply' });
+  // A new result of the spec stage turns the later ones stale, as a tool result does.
+  const fresh = run([call('a', 'generate'), result('a', true, 'generate: written'), { type: 'check', state: 'running' }, { type: 'check', state: 'done', ok: true }]);
+  assert.equal(fresh.results.spec.status, 'pass');
+  assert.equal(fresh.results.logic.status, 'stale');
+
+  // No verdict: the stage stops running and shows what is on disk, with a note. The old "holds" is gone.
+  const none = reduceResults(running, { type: 'check', state: 'done', ok: null, code: null, text: 'timed out' });
+  const spec = stageViews({ spec: { status: 'ondisk', note: 'a.qnt' } }, none).find((v) => v.id === 'spec');
+  assert.equal(spec.status, 'ondisk');
+  assert.equal(spec.note, 'slop check after Apply: no verdict, a.qnt');
+  // The backend sends only "done" when it has no slop binary. The stale result stays stale.
+  const noBinary = reduceResults(written, { type: 'check', state: 'done', ok: null, text: 'slop check did not run' });
+  assert.equal(noBinary.results.spec.status, 'stale');
+  assert.match(noBinary.results.spec.note, /no verdict/);
+  assert.equal(statusOf(stageViews(null, reduceResults(initialResults(), { type: 'check', state: 'done', ok: null })), 'spec'), 'todo');
+});
+
 test('a closed link asks for a new launch link only when the session is gone', () => {
   assert.equal(afterClose(401), 'session');
   for (const status of [200, 500, null]) assert.equal(afterClose(status), 'retry');
