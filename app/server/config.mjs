@@ -44,6 +44,8 @@ export function readConfig({ env = process.env, root }) {
     agentModel: env.SLOP_AGENT_MODEL || null,
     slopBin: env.SLOP_BIN || null,
     publicDir: join(root, 'app/public'),
+    benchPort: env.SLOP_BENCH_PORT || null,
+    benchAckTimeoutMs: wholeNumber(env, 'SLOP_BENCH_ACK_MS', 2000, 100, 60 * 1000),
     turnTimeoutMs: wholeNumber(env, 'SLOP_TURN_TIMEOUT_MS', TURN_TIMEOUT_MS, 1000, 24 * 60 * 60 * 1000),
   };
 }
