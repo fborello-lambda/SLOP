@@ -2,8 +2,13 @@
 <html lang="es">
 <head>
 <script>
-  // /demo and /demo/ are the same page, but only the second one resolves the relative paths below.
-  if (location.protocol !== 'file:' && !/\/$|\.html$/.test(location.pathname)) location.replace(`${location.pathname}/${location.search}${location.hash}`);
+  // The page can be at /demo or at /demo/ (a host with clean URLs drops the slash), and the relative
+  // paths below only work from the folder. So on http(s) the base is the folder itself.
+  if (location.protocol !== 'file:') {
+    const base = document.createElement('base');
+    base.href = '/demo/';
+    document.head.prepend(base);
+  }
 </script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -399,7 +404,10 @@
     note.text.textContent = 'Este archivo se abrió desde el disco, y así el navegador no carga la escena 3D. Hay que servir esta carpeta y abrir index.html por http://localhost.';
   } else {
     // The 3D scene is demo.html, next to these slides. The frame's name tells it that it is embedded.
-    demo.src = './demo.html';
+    // A host with clean URLs serves it at /demo/demo and answers 404 for demo.html: ask which one exists.
+    fetch('./demo.html', { method: 'HEAD' })
+      .then((r) => { demo.src = r.ok ? './demo.html' : './demo'; })
+      .catch(() => { demo.src = './demo.html'; });
     slow = setTimeout(() => {
       note.title.textContent = 'El demo no arrancó';
       note.text.textContent = 'Recargá esta página. Si sigue así, pasá a la siguiente con la flecha.';
