@@ -64,6 +64,8 @@ const CRASH: &[&str] = &[
 const ROM_CRASH_RESETS: &[&str] = &["WDT", "BROWN", "LOCKUP", "GLITCH"];
 /// Words of a ROM reset reason that mean a software reset.
 const ROM_SW_RESETS: &[&str] = &["SW_SYS_RST", "SW_CPU_RST", "SW_RESET"];
+/// Requested restarts that a run may hold. An OTA needs one; more is a loop.
+const MAX_RESTARTS: usize = 2;
 /// `reset=` values of the `slop_boot` line (`tank boot=2 reset=sw slot=ota_1`)
 /// that mean a crash.
 const BOOT_CRASH_RESETS: &[&str] = &[
@@ -148,10 +150,11 @@ pub enum Verdict {
 /// Reads a console log line by line.
 ///
 /// A crash line fails the image, even after the ready line. A second boot
-/// passes only when its reset reason says software reset (the ROM `rst:` line
-/// or the `reset=` field of the `slop_boot` line) and no crash came before it.
-/// A panic prints its crash line before it reboots, so a reboot after a panic
-/// still fails.
+/// passes only when the `slop_boot` line says `reset=sw`, the ROM `rst:` line
+/// (if any) agrees, and no crash came before it. The ROM line alone is not
+/// enough: a panic on the ESP32-C3 also resets with `RTC_SW_SYS_RST`. A panic
+/// prints its crash line before it reboots, so a reboot after a panic still
+/// fails. More than [`MAX_RESTARTS`] requested restarts is a restart loop.
 #[derive(Debug)]
 pub struct Judge {
     ready: String,
@@ -161,6 +164,8 @@ pub struct Judge {
     crash: Option<String>,
     /// The boot line of a restart whose reset reason has not shown yet.
     unexplained: Option<String>,
+    /// The ROM reset reason of the current boot, if the ROM printed one.
+    rom_reason: Option<String>,
     /// An `ESP-ROM:` line came and its bootloader line has not.
     in_rom: bool,
 }
@@ -174,6 +179,7 @@ impl Judge {
             ready_seen: false,
             crash: None,
             unexplained: None,
+            rom_reason: None,
             in_rom: false,
         }
     }
@@ -188,6 +194,7 @@ impl Judge {
         }
         if self.starts_boot(line) {
             self.boots += 1;
+            self.rom_reason = None;
             if self.boots > 1 {
                 self.ready_seen = false;
                 self.unexplained = Some(line.to_string());
@@ -199,23 +206,21 @@ impl Judge {
             if ROM_CRASH_RESETS.iter().any(|r| reason.contains(r)) {
                 return self.crashed(line.to_string());
             }
-            if ROM_SW_RESETS.iter().any(|r| reason.contains(r)) {
-                self.explain();
-            }
+            self.rom_reason = Some(reason.to_string());
         }
         if let Some(reason) = boot_reset(line) {
             if BOOT_CRASH_RESETS.contains(&reason) {
                 return self.crashed(line.to_string());
             }
-            if reason == "sw" {
-                self.explain();
+            if self.unexplained.is_some() {
+                return self.explain(reason, line);
             }
         }
-        if !self.ready_seen && line.contains(&self.ready) {
+        if !self.ready_seen && is_ready_line(line, &self.ready) {
             if let Some(boot) = self.unexplained.take() {
                 return self.crashed(format!(
-                    "the image restarted and the log gives no software reset as the reason \
-                     (boot line `{boot}`)"
+                    "the image restarted and its boot line gives no `reset=` reason, so slop \
+                     cannot tell a requested restart from a crash (boot line `{boot}`)"
                 ));
             }
             self.ready_seen = true;
@@ -247,10 +252,30 @@ impl Judge {
         false
     }
 
-    fn explain(&mut self) {
-        if self.unexplained.take().is_some() {
-            self.restarts += 1;
+    /// Judges the `reset=` value of the boot line after a restart.
+    fn explain(&mut self, reason: &str, line: &str) -> Event {
+        self.unexplained = None;
+        if reason != "sw" {
+            return self.crashed(format!(
+                "the image restarted with `reset={reason}`, not a requested software reset \
+                 (`{line}`)"
+            ));
         }
+        if let Some(rom) = &self.rom_reason
+            && !ROM_SW_RESETS.iter().any(|r| rom.contains(r))
+        {
+            return self.crashed(format!(
+                "the boot line says `reset=sw` but the ROM says `{rom}` (`{line}`)"
+            ));
+        }
+        self.restarts += 1;
+        if self.restarts > MAX_RESTARTS {
+            return self.crashed(format!(
+                "restart loop: {} requested restarts, at most {MAX_RESTARTS} pass",
+                self.restarts
+            ));
+        }
+        Event::None
     }
 
     fn crashed(&mut self, line: String) -> Event {
@@ -267,6 +292,21 @@ fn rom_reset(line: &str) -> Option<&str> {
     Some(&rest[open + 1..close])
 }
 
+/// An ESP-IDF info line (`I (250) tank: ...`) that holds the ready text. Error
+/// and warning lines, ROM lines and bootloader lines (tag `boot`) never count.
+fn is_ready_line(line: &str, ready: &str) -> bool {
+    let Some(rest) = line.strip_prefix("I (") else {
+        return false;
+    };
+    let Some((_, rest)) = rest.split_once(") ") else {
+        return false;
+    };
+    let Some((tag, text)) = rest.split_once(':') else {
+        return false;
+    };
+    tag != "boot" && text.contains(ready)
+}
+
 /// The `reset=` value of the `slop_boot` line.
 fn boot_reset(line: &str) -> Option<&str> {
     let start = line.find(" reset=")? + " reset=".len();
@@ -281,6 +321,32 @@ enum Stop {
     Verdict,
     /// The timeout ended first.
     Timeout,
+}
+
+/// What `slop emu` reports.
+#[derive(Debug, PartialEq, Eq)]
+enum Outcome {
+    /// Ready after the last boot, then a full settle window with no new boot.
+    Pass {
+        restarts: usize,
+    },
+    Crash(String),
+    /// The timeout ended first. Exit 3 even after a ready line.
+    Timeout,
+    /// Ctrl-C or a signal. Exit 3 even after a ready line.
+    Cancelled,
+    /// esp-emu ended by itself before the settle window ended.
+    Ended,
+}
+
+fn outcome(verdict: Verdict, stop: Option<Stop>, cancelled: bool) -> Outcome {
+    match (verdict, stop) {
+        (Verdict::Crashed(line), _) => Outcome::Crash(line),
+        (Verdict::Ready { restarts }, Some(Stop::Verdict)) => Outcome::Pass { restarts },
+        (_, Some(Stop::Timeout)) => Outcome::Timeout,
+        _ if cancelled => Outcome::Cancelled,
+        _ => Outcome::Ended,
+    }
 }
 
 /// Runs `slop emu`.
@@ -356,8 +422,8 @@ pub fn command(project: &Project, name: &str, timeout_s: u32) -> Result<()> {
             format!("{name}: {reason}. Full log: {}", log_rel.display()),
         )
     };
-    match judge.verdict() {
-        Verdict::Ready { restarts } => {
+    match outcome(judge.verdict(), stop, status.is_none()) {
+        Outcome::Pass { restarts } => {
             let restarts = match restarts {
                 0 => String::new(),
                 n => format!(" after {n} requested restart(s)"),
@@ -368,28 +434,37 @@ pub fn command(project: &Project, name: &str, timeout_s: u32) -> Result<()> {
                 started.elapsed().as_secs_f64(),
                 log_rel.display()
             );
+            println!(
+                "slop: the log stops {} s after the ready line. A restart after that is not \
+                 observed",
+                SETTLE_READY.as_secs()
+            );
             Ok(())
         }
-        Verdict::Crashed(line) => Err(fail(Code::Fail, format!("the image crashed: {line}"))),
-        Verdict::NotReady => Err(match (stop, status) {
-            (Some(Stop::Timeout), _) => fail(
-                Code::NoVerdict,
-                format!(
-                    "no `{}` and no crash within {timeout_s} s. Pass a longer --timeout, \
-                     or check `ready` in {}",
-                    settings.ready,
-                    board.project.join(SETTINGS).display()
-                ),
+        Outcome::Crash(line) => Err(fail(Code::Fail, format!("the image crashed: {line}"))),
+        Outcome::Timeout => Err(fail(
+            Code::NoVerdict,
+            format!(
+                "no verdict within {timeout_s} s: no `{}` that held for {} s and no crash. \
+                 Pass a longer --timeout, or check `ready` in {}",
+                settings.ready,
+                SETTLE_READY.as_secs(),
+                board.project.join(SETTINGS).display()
             ),
-            (_, None) => fail(Code::NoVerdict, "esp-emu was cancelled".to_string()),
-            (_, Some(status)) => fail(
-                Code::Fail,
-                format!(
-                    "esp-emu ended ({status}) before the image printed `{}`",
-                    settings.ready
-                ),
+        )),
+        Outcome::Cancelled => Err(fail(
+            Code::NoVerdict,
+            "esp-emu was cancelled before the verdict".to_string(),
+        )),
+        Outcome::Ended => Err(fail(
+            Code::Fail,
+            format!(
+                "esp-emu ended ({}) before `{}` held for {} s",
+                status.map_or_else(|| "no status".to_string(), |s| s.to_string()),
+                settings.ready,
+                SETTLE_READY.as_secs()
             ),
-        }),
+        )),
     }
 }
 
@@ -678,6 +753,82 @@ mod tests {
         }
         assert!(events.contains(&Event::Restart));
         assert_eq!(judge.verdict(), Verdict::NotReady);
+    }
+
+    /// A boot after `esp_restart()`, as after an OTA.
+    const SW_BOOT: &str = "Rebooting...\n\
+        ESP-ROM:esp32c3-api1-20210207\n\
+        rst:0x3 (RTC_SW_SYS_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)\n\
+        I (30) boot: ESP-IDF v5.5.6 2nd stage bootloader\n\
+        I (210) boot: tank boot=2 reset=sw slot=ota_1\n\
+        I (250) tank: logic init, state 0\n";
+
+    #[test]
+    fn fails_a_restart_loop() {
+        let two = format!("{BOOT}{SW_BOOT}{SW_BOOT}");
+        assert_eq!(judge(&two), Verdict::Ready { restarts: 2 });
+        let three = format!("{two}{SW_BOOT}");
+        assert!(matches!(judge(&three), Verdict::Crashed(why) if why.starts_with("restart loop")));
+    }
+
+    #[test]
+    fn fails_a_rom_sw_reset_without_a_reset_field() {
+        // A C3 panic also resets with RTC_SW_SYS_RST, so the ROM line alone
+        // does not make a restart a requested one.
+        let second = "ESP-ROM:esp32c3-api1-20210207\n\
+            rst:0x3 (RTC_SW_SYS_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)\n\
+            I (210) boot: tank boot=2 slot=ota_0\n\
+            I (250) tank: logic init, state 0\n";
+        assert!(matches!(
+            judge(&format!("{BOOT}{second}")),
+            Verdict::Crashed(why) if why.contains("no `reset=` reason")
+        ));
+    }
+
+    #[test]
+    fn fails_a_rom_sw_reset_with_reset_poweron() {
+        let log = format!("{BOOT}{}", SW_BOOT.replace("reset=sw", "reset=poweron"));
+        assert!(matches!(judge(&log), Verdict::Crashed(why) if why.contains("`reset=poweron`")));
+    }
+
+    #[test]
+    fn fails_a_reset_sw_that_the_rom_contradicts() {
+        let log = format!("{BOOT}{}", SW_BOOT.replace("RTC_SW_SYS_RST", "POWERON"));
+        assert!(matches!(judge(&log), Verdict::Crashed(why) if why.contains("the ROM says")));
+    }
+
+    #[test]
+    fn only_an_info_line_is_the_ready_line() {
+        for line in [
+            "E (250) tank: logic init failed",
+            "W (250) tank: logic init slow",
+            "I (30) boot: logic init in the bootloader",
+            "logic init",
+        ] {
+            let log = BOOT.replace("I (250) tank: logic init, state 0", line);
+            assert_eq!(judge(&log), Verdict::NotReady, "{line}");
+        }
+    }
+
+    #[test]
+    fn only_a_settled_ready_passes() {
+        let ready = || Verdict::Ready { restarts: 0 };
+        assert_eq!(
+            outcome(ready(), Some(Stop::Verdict), true),
+            Outcome::Pass { restarts: 0 }
+        );
+        assert_eq!(
+            outcome(ready(), Some(Stop::Timeout), true),
+            Outcome::Timeout
+        );
+        // Ctrl-C after the ready line, inside the settle window.
+        assert_eq!(outcome(ready(), None, true), Outcome::Cancelled);
+        assert_eq!(outcome(ready(), None, false), Outcome::Ended);
+        assert_eq!(
+            outcome(Verdict::Crashed("x".into()), None, true),
+            Outcome::Crash("x".into())
+        );
+        assert_eq!(outcome(Verdict::NotReady, None, true), Outcome::Cancelled);
     }
 
     #[test]
