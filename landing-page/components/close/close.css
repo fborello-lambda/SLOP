@@ -18,6 +18,6 @@
   .close .wrap { grid-template-columns: minmax(0, 1fr); align-items: start; }
 }
 @media (max-width: 720px) {
-  .today pre { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 10px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 10px), transparent); }
+  .today pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   .close { padding-block: 56px; }
 }

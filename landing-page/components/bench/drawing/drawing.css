@@ -76,6 +76,7 @@
   .narrow .t-small { font-size: 13.5px; }
   .narrow .t-net { font-size: 13.5px; }
   .narrow .t-ref { font-size: 14.5px; }
+  .narrow .t-val { font-size: 15px; }
 }
 @media (max-width: 420px) {
   .narrow .t-small, .narrow .t-net { font-size: 15px; }

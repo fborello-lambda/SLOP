@@ -20,7 +20,7 @@ const Head = ({ x, w, children }: { x: number; w: number; children: string }) =>
 );
 
 interface Props {
-  /** The narrow drawing: controller and outputs only. */
+  /** The narrow drawing: no scope. */
   compact?: boolean;
   v: BenchView;
   onReset: () => void;
@@ -34,11 +34,11 @@ export function BenchDrawing({ compact = false, v, onReset, press }: Props) {
     <svg
       id={compact ? "bench-svg-compact" : "bench-svg"}
       className={compact ? "narrow" : "wide"}
-      viewBox={compact ? "8 32 464 384" : "4 4 840 412"}
+      viewBox={compact ? "4 32 524 384" : "4 4 840 412"}
       role="group"
       aria-label={
         compact
-          ? "Wiring drawing of the button counter: an ESP32 on the left, the display on the right."
+          ? "Wiring drawing of the button counter: a push button on the left, an ESP32 in the middle, the display on the right."
           : "Wiring drawing of the button counter: a push button and a scope probe on the left, an ESP32 in the middle, the display on the right."
       }
     >
@@ -51,12 +51,8 @@ export function BenchDrawing({ compact = false, v, onReset, press }: Props) {
       )}
       <Wires m={m} v={v} />
       <Esp32 m={m} onReset={onReset} booting={v.off} />
-      {!compact && (
-        <>
-          <Scope m={m} rev={v.rev} shot={v.presses} />
-          <Button m={m} down={v.key} press={press} />
-        </>
-      )}
+      {!compact && <Scope m={m} rev={v.rev} shot={v.presses} />}
+      <Button m={m} down={v.key} press={press} />
       <Oled m={m} count={v.count} booting={v.off} bad={v.bug} />
       <Marks m={m} v={v} />
     </svg>
