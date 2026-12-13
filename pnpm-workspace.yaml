@@ -1,0 +1,10 @@
+packages:
+  - app
+  - landing-page
+
+# protobufjs only prints a version warning on install.
+allowBuilds:
+  protobufjs: false
+  # serialport ships prebuilt binaries that node-gyp-build loads at run time,
+  # so its install script (a fallback compile) is not needed.
+  '@serialport/bindings-cpp': false

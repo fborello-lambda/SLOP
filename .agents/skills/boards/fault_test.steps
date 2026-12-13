@@ -1,0 +1,108 @@
+# Hardware test plan for the bench faults, the pump relay and SIM.
+#
+# Setup: bench, controller, tank and cistern flashed with the bench and node images and powered.
+# Run:   python .agents/skills/boards/bench_cmd.py <bench> --file .agents/skills/boards/fault_test.steps \
+#          --boot 12 --tail 12 | tee out/evidence/10/faults.log
+#
+# bench_cmd.py checks only that every command gets an ack with ok:true (exit 0).
+# Check the rest by hand against the `@L` lines in the log, with the EXPECT comments below.
+# "tank LEVEL" means a line with "src":"tank","type":"LEVEL" (dst controller).
+# The controller bring-up toggles PUMP_CMD every 5 s, and each sensor node sends LEVEL once per second.
+# Relay 3, the pump relay, is the plant output: it follows an ON PUMP_CMD for 1 s (CMD_TIMEOUT_MS), then drops out
+# until the next PUMP_CMD. So with the bring-up controller it pulses on for about 1.1 s every 10 s.
+# --boot 12 lets every node learn the bench and get its first SIM before step 1.
+#
+# BASELINE, before step 1:
+#   EXPECT `plant` lines every 100 ms with tank 500, cistern 500 (boot levels).
+#   EXPECT SIM lines (src bench, dst tank / cistern, act fwd) every 100 ms with val 500.
+#   EXPECT tank and cistern LEVEL lines with val 500, act fwd.
+#   EXPECT controller PUMP_CMD lines with act fwd. An ON one is followed within 100 ms by a
+#          `relay` ch 3 on line, and about 1.1 s later by a `relay` ch 3 off line (timeout).
+#          Each relay change is followed by a PUMP_STATE line (src bench, dst controller) with its value.
+#   EXPECT a PUMP_STATE line at least once per second.
+
+# 1. plant -> SIM -> LEVEL
+0 {"cmd":"plant","tank":200,"cistern":800}
+#   EXPECT within 100 ms: `plant` tank 200 cistern 800, SIM to tank val 200, SIM to cistern val 800.
+#   EXPECT within about 1 s: tank LEVEL val 200 and cistern LEVEL val 800, act fwd.
+
+# 2. drop, every node. SIM stays untouched.
+6 {"cmd":"fault","kind":"drop","on":true}
+#   EXPECT `fault` kind drop on true, no node.
+#   EXPECT LEVEL, PUMP_CMD and PUMP_STATE lines with act drop. No `relay` line from PUMP_CMD.
+#   EXPECT SIM lines still act fwd.
+3 {"cmd":"plant","tank":300,"cistern":700}
+#   EXPECT the dropped tank LEVEL lines change to val 300 and cistern to val 700: SIM went through.
+6 {"cmd":"fault","kind":"drop","on":false}
+#   EXPECT `fault` drop on false. LEVEL, PUMP_CMD, PUMP_STATE back to act fwd.
+
+# 3. drop for one node
+3 {"cmd":"fault","kind":"drop","node":"tank","on":true}
+#   EXPECT `fault` kind drop node tank on true. Tank LEVEL act drop, cistern LEVEL act fwd,
+#          PUMP_CMD act fwd.
+6 {"cmd":"fault","kind":"drop","node":"tank","on":false}
+
+# 4. delay, 500 ms
+3 {"cmd":"fault","kind":"delay","on":true}
+#   EXPECT LEVEL, PUMP_CMD and PUMP_STATE lines with act delay.
+#   EXPECT the `relay` ch 3 on line about 500 ms after its ON PUMP_CMD line (bench `t`).
+6 {"cmd":"fault","kind":"delay","on":false}
+
+# 5. reorder, hold one, send it after the next
+3 {"cmd":"fault","kind":"reorder","node":"tank","on":true}
+#   EXPECT tank LEVEL lines alternate act reorder (held) and act fwd (sent, then the held one).
+#   EXPECT cistern LEVEL lines stay act fwd.
+6 {"cmd":"fault","kind":"reorder","node":"tank","on":false}
+#   EXPECT a held frame goes out when the fault goes off (the controller log shows the late seq).
+
+# 6. dup
+3 {"cmd":"fault","kind":"dup","node":"cistern","on":true}
+#   EXPECT cistern LEVEL lines with act dup. The controller summary `cistern ... dup=` grows by
+#          about one per second.
+6 {"cmd":"fault","kind":"dup","node":"cistern","on":false}
+
+# 7. node_down
+3 {"cmd":"fault","kind":"node_down","node":"tank","on":true}
+#   EXPECT `fault` kind node_down node tank on true. Every line with src tank (LEVEL, HELLO,
+#          STATE) has act drop. SIM to tank still act fwd.
+6 {"cmd":"fault","kind":"node_down","node":"tank","on":false}
+#   EXPECT tank LEVEL back to act fwd.
+
+# 7b. power: the tank loses its 5 V feed (relay 1)
+3 {"cmd":"fault","kind":"power","node":"tank","on":true}
+#   EXPECT `relay` ch 1 on true, then `fault` kind power node tank on true. No line with
+#          src tank. The tank USB device disappears.
+6 {"cmd":"fault","kind":"power","node":"tank","on":false}
+#   EXPECT `relay` ch 1 on false, then `fault` kind power node tank on false. The tank
+#          boots: its USB device comes back, it sends HELLO, then LEVEL with act fwd.
+3 {"cmd":"fault","kind":"power","node":"tank","on":true}
+3 {"cmd":"fault","kind":"power","node":"cistern","on":true}
+#   EXPECT `relay` ch 1 and ch 2 on true. Neither tank nor cistern sends.
+6 {"cmd":"clear"}
+#   EXPECT `relay` ch 1 and ch 2 on false, then one `fault` kind power on false per node
+#          (node tank, node cistern). Both boot and send LEVEL again.
+
+# 8. stuck_pump: the pump relay (3) freezes
+3 {"cmd":"fault","kind":"stuck_pump","on":true}
+#   EXPECT `fault` kind stuck_pump on true. For 12 s: PUMP_CMD lines keep act fwd and keep
+#          toggling, but no `relay` line, and every PUMP_STATE line keeps the same val.
+#   EXPECT `plant` pump stays the same.
+12 {"cmd":"fault","kind":"stuck_pump","on":false}
+#   EXPECT at release: within 100 ms the relay follows the plant again. A PUMP_CMD older
+#          than 1 s counts as off, so a held-on relay gets a `relay` ch 3 off line, then a
+#          PUMP_STATE line with that value.
+
+# 9. bad arguments get ok:false: not run here, because bench_cmd.py exits on ok:false.
+#    Check by hand: {"cmd":"fault","kind":"node_down","on":true} (no node),
+#    {"cmd":"fault","kind":"power","node":"controller","on":true} (no feed relay),
+#    {"cmd":"relay","ch":1,"on":true} (only the power fault drives relays 1 and 2),
+#    {"cmd":"fault","kind":"stuck_pump","node":"tank","on":true}, {"cmd":"plant","tank":1001,"cistern":0}.
+
+# 10. clear
+3 {"cmd":"fault","kind":"drop","node":"cistern","on":true}
+0 {"cmd":"fault","kind":"delay","node":"tank","on":true}
+0 {"cmd":"fault","kind":"stuck_pump","on":true}
+4 {"cmd":"clear"}
+#   EXPECT before the clear ack: one `fault` line on false each for drop, delay and stuck_pump.
+#   EXPECT after it: every LEVEL, PUMP_CMD and PUMP_STATE line act fwd, relay 3 turns on within 100 ms of an ON PUMP_CMD and drops out about 1.1 s later.
+6 -
