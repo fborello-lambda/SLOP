@@ -52,6 +52,8 @@ export function createAgentPool({ projects, adapter, slopBin, work, systemPrompt
   return {
     name: adapter.name,
     busy: (id) => sessions.get(project(id).id)?.busy ?? false,
+    /** The questions of the agent that wait for the user's next message. */
+    questions: (id) => sessions.get(project(id).id)?.questions ?? [],
     /** Starts a turn and returns at once. The turn reports through events, up to turn_end. */
     chat(id, text) {
       const p = project(id);
@@ -103,5 +105,6 @@ export function handleAgentMessages(hub, { pool, projects, off }) {
     return {};
   });
   hub.status('agent', () => pool?.name ?? null);
-  hub.status('projects', () => projects.map((p) => ({ id: p.id, busy: pool?.busy(p.id) ?? false })));
+  // `questions` lets a page that opens or reconnects show a question it did not see arrive.
+  hub.status('projects', () => projects.map((p) => ({ id: p.id, busy: pool?.busy(p.id) ?? false, questions: pool?.questions(p.id) ?? [] })));
 }

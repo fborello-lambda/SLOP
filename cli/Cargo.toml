@@ -20,7 +20,14 @@ serialport = { version = "4.10.1", default-features = false }
 sha2 = "0.11.3"
 tempfile = "3.27.0"
 toml = "1.2.3"
+# MCP server for `slop mcp`. No default features: the default `chrono`
+# feature pulls a crate with RUSTSEC-2026-0543.
+rmcp = { version = "3.13.0", default-features = false, features = ["server", "macros", "transport-async-rw", "elicitation"] }
+schemars = "1.2.3"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "time", "fs", "sync", "signal"] }
+tokio-util = "0.7"
 
 [target.'cfg(unix)'.dependencies]
 # Process group management in `proc` so `slop mcp` can kill child trees on cancel/timeout.
-rustix = { version = "1.1.6", features = ["process"] }
+# `stdio`, `fs` and `pipe`: `slop mcp` moves fds 0 and 1 away from quint and idf.py.
+rustix = { version = "1.1.6", features = ["process", "stdio", "fs", "pipe"] }

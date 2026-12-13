@@ -199,6 +199,74 @@ test('a failed first turn starts a new conversation, and only a good turn turns 
   assert.equal(argAfter(readJson(argsOut).args, '--resume'), argAfter(a2, '--session-id'));
 });
 
+test('a question that slop mcp sends to the chat is shown, and the next message reaches the agent as its answer', async (t) => {
+  const dir = tmp(t);
+  const argsOut = join(dir, 'args.json');
+  const modeFile = join(dir, 'mode');
+  const { session, events } = sessionWith(t, fakeClaude(), { env: { FAKE_ARGS_OUT: argsOut, FAKE_MODE_FILE: modeFile } });
+
+  writeFileSync(modeFile, 'ask');
+  assert.equal((await session.send('a tank with a pump')).ok, true);
+  assert.equal(readJson(argsOut).stdin, 'a tank with a pump');
+  const types = events.map((e) => e.type);
+  const at = types.indexOf('question');
+  assert.deepEqual(events[at], { type: 'question', question: 'What must never happen?', choices: ['overflow', 'dry run'] });
+  assert.equal(types[at - 1], 'tool_result', 'the question follows the result of its ask_user call');
+  assert.ok(at < types.indexOf('turn_end'));
+  assert.deepEqual(session.questions, [{ question: 'What must never happen?', choices: ['overflow', 'dry run'] }]);
+
+  // The answer is the next message. The agent gets it with the question.
+  writeFileSync(modeFile, 'ok');
+  await session.send('the tank must never overflow');
+  assert.equal(readJson(argsOut).stdin, [
+    'The user answers the question you asked with ask_user.',
+    'Question: What must never happen?',
+    'Answer of the user: the tank must never overflow',
+  ].join('\n'));
+  assert.ok(readJson(argsOut).args.includes('--resume'), 'the same conversation');
+  assert.deepEqual(session.questions, []);
+
+  // One message answers it. The next one is a plain message again.
+  await session.send('and now check it');
+  assert.equal(readJson(argsOut).stdin, 'and now check it');
+  assert.equal(events.filter((e) => e.type === 'question').length, 1, 'the turns that asked nothing open no question');
+
+  // A new chat forgets an open question.
+  writeFileSync(modeFile, 'ask');
+  await session.send('again');
+  await session.reset();
+  writeFileSync(modeFile, 'ok');
+  await session.send('hello');
+  assert.equal(readJson(argsOut).stdin, 'hello');
+});
+
+test('an answer whose agent does not start leaves the question open', async (t) => {
+  const dir = tmp(t);
+  const argsOut = join(dir, 'args.json');
+  const modeFile = join(dir, 'mode');
+  const fake = fakeClaude();
+  let command = null;
+  const adapter = { ...fake, command: (turn) => ({ ...fake.command(turn), ...(command ? { command } : {}) }) };
+  const { session, events } = sessionWith(t, adapter, { env: { FAKE_ARGS_OUT: argsOut, FAKE_MODE_FILE: modeFile } });
+  writeFileSync(modeFile, 'ask');
+  await session.send('a tank with a pump');
+
+  // The agent CLI is gone: the answer reached nobody.
+  command = join(dir, 'no-such-agent');
+  events.length = 0;
+  assert.equal((await session.send('the tank must never overflow')).ok, false);
+  const types = events.map((e) => e.type);
+  assert.deepEqual(types, ['turn_start', 'question', 'error', 'turn_end']);
+  assert.equal(session.questions.length, 1);
+
+  // The next message is the answer again.
+  command = null;
+  writeFileSync(modeFile, 'ok');
+  assert.equal((await session.send('it must never overflow')).ok, true);
+  assert.ok(readJson(argsOut).stdin.endsWith('Question: What must never happen?\nAnswer of the user: it must never overflow'));
+  assert.deepEqual(session.questions, []);
+});
+
 test('a spawn that throws still ends the turn', async (t) => {
   const bad = { name: 'bad', command: (turn) => ({ command: process.execPath, args: ['a\0b'], stdin: turn.text }), parseLine: () => [] };
   const { session, events } = sessionWith(t, bad);
@@ -395,7 +463,7 @@ test('the hub routes chat, cancel and reset to the session of the project', asyn
   };
 
   assert.deepEqual(await ask({ type: 'chat', text: 'hi', project: 'heater', req: 1 }), { type: 'ok', req: 1 }, 'the reply does not wait for the turn');
-  assert.deepEqual(hub.readStatus(), { agent: 'claude', projects: [{ id: 'tank', busy: false }, { id: 'heater', busy: true }] });
+  assert.deepEqual(hub.readStatus(), { agent: 'claude', projects: [{ id: 'tank', busy: false, questions: [] }, { id: 'heater', busy: true, questions: [] }] });
   assert.match((await ask({ type: 'chat', text: 'again', project: 'heater', req: 2 })).message, /busy/);
   assert.match((await ask({ type: 'chat', text: '  ', req: 3 })).message, /empty message/);
   assert.match((await ask({ type: 'chat', text: 'hi', project: 'nope', req: 4 })).message, /unknown project "nope"/);
@@ -410,5 +478,5 @@ test('the hub routes chat, cancel and reset to the session of the project', asyn
   const said = [];
   await off.connect({ send: (data) => said.push(JSON.parse(data)) }).message(JSON.stringify({ type: 'chat', text: 'hi' }));
   assert.deepEqual(said, [{ type: 'error', message: 'the agent is off: slop binary not found' }]);
-  assert.deepEqual(off.readStatus(), { agent: null, projects: [{ id: 'tank', busy: false }, { id: 'heater', busy: false }] });
+  assert.deepEqual(off.readStatus(), { agent: null, projects: [{ id: 'tank', busy: false, questions: [] }, { id: 'heater', busy: false, questions: [] }] });
 });

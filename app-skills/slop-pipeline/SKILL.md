@@ -46,11 +46,16 @@ Then act on the result:
 
 | Result | What you do |
 | --- | --- |
-| `action: accept` | Use `answer`. If it does not answer the question, re-ask. |
+| `verdict: answered` (`action: accept`) | Use `answer`. If it does not answer the question, re-ask. |
 | `action: no_content` | The user sent nothing. Re-ask. |
 | `action: decline` or `cancel` | Record the question as unanswered and stop the stage. Tell the user where you stopped and that they can go on later. |
-| error "the client does not support elicitation" | Ask the same question as a chat message, one question per message, and keep doing so for the rest of the chat. |
+| `verdict: asked_in_chat` | The client has no answer form, so the question went to the chat. End your turn at once: write no spec, call no other tool and give no answer yourself. The user's next message is the answer to that question. Use it, then ask the next question. |
+| `verdict: waiting` from another tool | A question is still open. The tool did not run. End your turn. |
 | any other error | Quote the error to the user and stop. |
+
+In the SLOP app the result is always `asked_in_chat`: the app shows the
+question, and the user types the answer as the next message. So one turn of
+yours asks one question.
 
 Re-ask a question at most 2 times. Then record it as unanswered: stop the
 stage if the question has `required: true`, else go on and say what you
@@ -100,8 +105,10 @@ Run them in this order.
    and expect a violation, then call `trace` to write the violating trace.
 5. **Generate.** Call `generate`, then `generate_check`. Each node gets its
    logic in the language that `slop.toml` names for it.
-6. **Build and replay.** Call `build` for each changed node, then
-   `replay_host` with the trace on each changed node.
+6. **Build and replay.** Call `build` for each changed node. Then, if
+   `replay_host` is under `tools` in tools.json, call it with the trace on
+   each changed node. If it is under `not_available`, tell the user that the
+   replay on the laptop is not available yet.
 7. **Hand over.** You have no tool for the next steps: the proof, the
    hardware check, the boot in the emulator, the flash, the replay on the
    boards, the update over serial and the signed report. The user runs them

@@ -21,6 +21,7 @@ export const STAGES = [
 // "on disk" says only that the files exist. The page does not compare them with the spec.
 export const STATUS_TEXT = {
   ready: 'ready',
+  asking: 'asks you',
   ondisk: 'on disk',
   sample: 'reference',
   todo: 'not run',
@@ -33,8 +34,8 @@ export const STATUS_TEXT = {
 };
 
 // slop mcp tool -> the stage its result belongs to.
+// `ask_user` belongs to no stage: a question changes no result. The chat stage shows it as "asks you".
 export const TOOL_STAGE = {
-  ask_user: 'chat',
   check: 'spec',
   trace: 'spec',
   generate: 'logic',
@@ -71,9 +72,12 @@ export function parseResultHead(text) {
   return m ? { tool: m[1], verdict: m[2].trim() } : null;
 }
 
-/** The results of this chat: { results: { [stage]: { status, verdict, note } }, calls }. */
+/**
+ * The results of this chat: { results: { [stage]: { status, verdict, note } }, calls, asking }.
+ * `asking` is true while a question of the agent waits for the user's next message.
+ */
 export function initialResults() {
-  return { results: {}, calls: {} };
+  return { results: {}, calls: {}, asking: false };
 }
 
 function setResult(state, id, patch) {
@@ -88,7 +92,7 @@ function setResult(state, id, patch) {
 function withoutRunning(state) {
   const results = {};
   for (const [id, r] of Object.entries(state.results)) if (r.status !== 'running') results[id] = r;
-  return { results, calls: {} };
+  return { ...state, results, calls: {} };
 }
 
 // An Apply wrote slop.toml or a spec file: no earlier result of this chat stands.
@@ -122,6 +126,9 @@ export function reduceResults(state, msg, { projectSpec = null } = {}) {
   if (msg?.type !== 'agent') return state;
   const e = msg.event ?? {};
   if (e.type === 'reset') return initialResults();
+  if (e.type === 'question') return { ...state, asking: true };
+  // The next message of the user starts a turn, and is the answer.
+  if (e.type === 'turn_start') return state.asking ? { ...state, asking: false } : state;
   if (e.type === 'turn_end') return Object.keys(state.calls).length > 0 || Object.values(state.results).some((r) => r.status === 'running') ? withoutRunning(state) : state;
   if (e.type === 'tool_call' && e.server === 'slop' && Object.hasOwn(TOOL_STAGE, e.tool)) {
     const stage = TOOL_STAGE[e.tool];
@@ -129,7 +136,7 @@ export function reduceResults(state, msg, { projectSpec = null } = {}) {
     const side = spec !== null && (projectSpec === null || spec !== normSpec(projectSpec));
     const calls = { ...state.calls, [e.id]: { tool: e.tool, stage, spec, side } };
     if (side || NOTE_ONLY.has(e.tool)) return { ...state, calls };
-    return { calls, results: { ...state.results, [stage]: { verdict: null, note: null, ...state.results[stage], status: 'running' } } };
+    return { ...state, calls, results: { ...state.results, [stage]: { verdict: null, note: null, ...state.results[stage], status: 'running' } } };
   }
   if (e.type === 'tool_result' && Object.hasOwn(state.calls, e.id)) {
     const call = state.calls[e.id];
@@ -139,13 +146,13 @@ export function reduceResults(state, msg, { projectSpec = null } = {}) {
     if (call.side || NOTE_ONLY.has(call.tool)) {
       const verdict = head?.verdict ?? (e.ok ? 'ok' : 'error');
       const note = call.side ? `${call.tool} on ${call.spec}: ${verdict}` : `${call.tool}: ${verdict}`;
-      return { calls, results: { ...state.results, [call.stage]: { status: null, verdict: null, ...state.results[call.stage], note } } };
+      return { ...state, calls, results: { ...state.results, [call.stage]: { status: null, verdict: null, ...state.results[call.stage], note } } };
     }
     // A stub tool of slop mcp answers "not implemented yet". That is no failure of the stage.
     if (/not implemented yet|is not available yet/.test(String(e.text ?? ''))) {
       const results = { ...state.results };
       delete results[call.stage];
-      return { calls, results };
+      return { ...state, calls, results };
     }
     return setResult({ ...state, calls }, call.stage, { status: e.ok ? 'pass' : 'fail', verdict: head?.verdict ?? null, note: call.tool });
   }
@@ -159,7 +166,9 @@ export function reduceResults(state, msg, { projectSpec = null } = {}) {
  */
 export function stageViews(disk, live, { agent = null } = {}) {
   return STAGES.map((s, i) => {
-    const d = s.id === 'chat' ? { status: agent ? 'ready' : 'off', note: agent ? `agent ${agent}` : 'the agent is off' } : disk?.[s.id] ?? null;
+    const chat = !agent ? { status: 'off', note: 'the agent is off' }
+      : live.asking ? { status: 'asking', note: 'the agent waits for your answer' } : { status: 'ready', note: `agent ${agent}` };
+    const d = s.id === 'chat' ? chat : disk?.[s.id] ?? null;
     const r = live.results[s.id];
     // A stage that is not built yet stays "not yet", also when a tool of it ran in the chat.
     const status = s.notYet ? 'notyet' : r?.status ?? d?.status ?? 'todo';
