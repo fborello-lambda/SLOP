@@ -25,19 +25,36 @@ typedef struct {
     uint32_t steps;
     uint32_t state_sent;
     uint32_t pump_sent;
-    slop_seq_t src[SLOP_ID_COUNT];  // LEVEL seq per sensor
+    slop_seq_t src[SLOP_ID_COUNT];  // LEVEL seq per sensor, PUMP_STATE seq for the bench
     uint32_t learned_seen;          // bench_learned at the last seq reset
     view_t view;
 } glue_t;
 
+// Copy what reached this board into the view. Display only: nothing here feeds the logic.
 static void show(glue_t *g)
 {
-    g->view.state_id = g->state_id;
-    g->view.pump_cmd = g->out.pump;
-    g->view.tank_fresh = g->out.tank_fresh;
-    g->view.cistern_fresh = g->out.cistern_fresh;
-    g->view.bench = slop_node_bench_known();
-    ui_update(&g->view);
+    view_t *v = &g->view;
+    v->state_id = g->state_id;
+    ui_view_outputs(v, &g->out);
+    v->steps = g->steps;
+    v->pump_cmd = g->pump_sent_value;
+    v->pump_cmd_n = g->pump_sent;
+    for (int i = 0; i < SLOP_ID_COUNT; i++) {
+        v->seq[i] = g->src[i];
+    }
+    slop_node_stats_t st = slop_node_stats();
+    ui_radio_t *r = &v->radio;
+    r->radio = slop_node_radio_ready();
+    r->bench = slop_node_bench_known();
+    r->bench_mac_known = slop_node_bench_mac(r->bench_mac);
+    r->rssi = slop_node_bench_rssi();
+    r->tx_ok = st.tx_ok;
+    r->tx_fail = st.tx_fail;
+    r->rx_foreign = st.rx_foreign;
+    r->bench_learned = st.bench_learned;
+    r->hello_rx = st.hello_rx;
+    r->hello_missed = st.hello_missed;
+    ui_update(v);
 }
 
 // Glue only: call the logic, apply the Output. A STATE that did not go out is tried again at
@@ -57,7 +74,6 @@ static void step(glue_t *g, const logic_input_t *in)
         g->sent_state_id = g->state_id;
         ESP_LOGI(TAG, "tx STATE seq=%u val=%u", seq, g->state_id);
     }
-    show(g);
 }
 
 static void on_level(glue_t *g, const slop_msg_t *m)
@@ -66,18 +82,16 @@ static void on_level(glue_t *g, const slop_msg_t *m)
     if (m->src == SLOP_ID_TANK) {
         in.tank_msg = true;
         in.tank = m->value;
-        g->view.have_tank = true;
-        g->view.tank = m->value;
     } else if (m->src == SLOP_ID_CISTERN) {
         in.cistern_msg = true;
         in.cistern = m->value;
-        g->view.have_cistern = true;
-        g->view.cistern = m->value;
     } else {
         ESP_LOGW(TAG, "LEVEL from src %u ignored", m->src);
         return;
     }
     uint8_t gap = slop_seq_track(&g->src[m->src], m->seq);
+    g->view.level[m->src] = m->value;
+    g->view.level_n[m->src]++;
     ESP_LOGI(TAG, "rx LEVEL src=%s seq=%u val=%u gap=%u", slop_id_name(m->src), m->seq,
              m->value, gap);
     step(g, &in);
@@ -98,7 +112,9 @@ static void on_msg(glue_t *g, const slop_msg_t *m)
         return;
     }
     if (m->type == SLOP_MSG_PUMP_STATE && m->src == SLOP_ID_BENCH) {
+        slop_seq_track(&g->src[SLOP_ID_BENCH], m->seq);
         g->view.pump_state = m->value != 0;
+        g->view.pump_state_n++;
         show(g);
     }
     ESP_LOGI(TAG, "rx %s src=%s seq=%u val=%u", slop_type_name(m->type), slop_id_name(m->src),
@@ -119,6 +135,7 @@ static void tick(glue_t *g)
         g->pump_sent_valid = true;
         g->pump_sent_value = pump;
     }
+    show(g);  // after the send, so the screen shows this tick's PUMP_CMD
 }
 
 static void summary(const glue_t *g)
@@ -151,6 +168,7 @@ void app_main(void)
     slop_node_init(SLOP_ID_CONTROLLER);
 
     static glue_t g;  // seq trackers and view: keep them off the main task stack
+    ui_view_init(&g.view, SLOP_ID_CONTROLLER);
     logic_init(&g.state);
     g.state_id = logic_state_id(&g.state);
     g.sent_state_id = g.state_id;  // the initial state is not a change

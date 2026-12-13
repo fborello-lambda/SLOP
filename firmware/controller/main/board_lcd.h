@@ -4,9 +4,7 @@
 #include <stdbool.h>
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_touch.h"
-
-#define BOARD_LCD_H_RES 800
-#define BOARD_LCD_V_RES 480
+#include "board_panel.h"
 
 typedef struct {
     esp_lcd_panel_handle_t panel;  // NULL when headless
