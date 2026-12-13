@@ -280,6 +280,9 @@ fn begin(link: &mut dyn Link, image: &[u8], t: &Timing) -> Result<()> {
         link.send(&frame)?;
         match wait_for(link, 0, t.begin_wait)? {
             Some(r) if r.ok => return Ok(()),
+            // BEGIN has a fixed size, so "len" means the board expects
+            // another BEGIN: resending cannot help.
+            Some(r) if r.err_is("len") => bail!("BEGIN refused: len"),
             // The frame was damaged on the way: send it again at once.
             Some(r) if r.damaged() => {
                 last = format!("board answered {}", r.err.unwrap_or_default())
@@ -738,6 +741,9 @@ mod tests {
         /// selected one.
         valid_slot: Option<String>,
         no_valid: bool,
+        /// Answer every BEGIN with "len", as a receiver with another BEGIN
+        /// size would.
+        begin_len: bool,
         /// The port fails once END is sent, as when the board loses power.
         port_dies_after_end: bool,
         switched: Option<String>,
@@ -786,6 +792,7 @@ mod tests {
                 None => return Ok(()),
             };
             match f.kind {
+                BEGIN if self.begin_len => self.ack(0, Some("len"), None),
                 BEGIN if self.pending_verify > 0 => {
                     self.pending_verify -= 1;
                     self.ack(0, Some("pending_verify"), None);
@@ -901,6 +908,19 @@ mod tests {
         run(&mut board, &img).unwrap();
         assert_eq!(board.count(BEGIN), 2);
         assert_eq!(board.image, img);
+    }
+
+    #[test]
+    fn a_len_answer_to_begin_fails_at_once() {
+        let mut board = FakeBoard {
+            begin_len: true,
+            ..Default::default()
+        };
+        let err = run(&mut board, &image(100)).unwrap_err();
+        assert!(!unknown(&err), "{err:#}");
+        assert!(format!("{err:#}").contains("BEGIN refused: len"), "{err:#}");
+        assert_eq!(board.count(BEGIN), 1);
+        assert_eq!(board.count(DATA), 0);
     }
 
     #[test]
