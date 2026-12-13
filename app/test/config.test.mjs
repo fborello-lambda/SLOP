@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_HOST, DEFAULT_PORT, TURN_TIMEOUT_MS, findSlopBin, mcpConfig, readConfig } from '../server/config.mjs';
+import { DEFAULT_HOST, DEFAULT_PORT, TURN_TIMEOUT_MS, allowedTools, findSlopBin, mcpConfig, readConfig, systemPrompt } from '../server/config.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const EXE = process.platform === 'win32' ? 'slop.exe' : 'slop';
@@ -63,6 +63,37 @@ test('a missing slop binary is a clear error, never a cargo run', (t) => {
   assert.throws(() => findSlopBin({ root, env: { PATH: '' } }), /slop binary not found: run `cargo build -p slop`, or set SLOP_BIN/);
   assert.throws(() => findSlopBin({ root, env: { SLOP_BIN: '/nowhere/slop' } }), /SLOP_BIN is "\/nowhere\/slop", but no program is there/);
   assert.throws(() => mcpConfig({ root, slopBin: null }), /needs the path of a built slop binary/);
+});
+
+test('the projects come from SLOP_PROJECTS, each a folder of the repo with a slop.toml', (t) => {
+  const root = tempRoot(t);
+  assert.deepEqual(readConfig({ env: {}, root }).projects, [{ id: '.', dir: root }]);
+  for (const dir of ['.', 'systems/heater']) {
+    mkdirSync(join(root, dir), { recursive: true });
+    writeFileSync(join(root, dir, 'slop.toml'), '');
+  }
+  assert.deepEqual(readConfig({ env: { SLOP_PROJECTS: 'systems/heater, .' }, root }).projects, [
+    { id: 'systems/heater', dir: join(root, 'systems/heater') },
+    { id: '.', dir: root },
+  ]);
+  assert.throws(() => readConfig({ env: { SLOP_PROJECTS: '../other' }, root }), /"\.\.\/other" is outside the repo/);
+  assert.throws(() => readConfig({ env: { SLOP_PROJECTS: 'systems' }, root }), /"systems" has no slop\.toml/);
+  assert.throws(() => readConfig({ env: { SLOP_PROJECTS: '., ./' }, root }), /listed twice/);
+  assert.throws(() => readConfig({ env: { SLOP_PROJECTS: ' , ' }, root }), /names no folder/);
+  assert.deepEqual(readConfig({ env: { SLOP_PROJECTS: '' }, root }).projects, [{ id: '.', dir: root }], 'empty means not set');
+});
+
+test('the agent gets the tools of tools.json and every skill as its prompt', () => {
+  const tools = JSON.parse(readFileSync(join(ROOT, 'app-skills/slop-pipeline/tools.json'), 'utf8'));
+  assert.deepEqual(allowedTools(ROOT), tools.tools.map((x) => x.name));
+  for (const stub of tools.not_available) assert.ok(!allowedTools(ROOT).includes(stub.name), `${stub.name} is not available yet`);
+  const prompt = systemPrompt(ROOT);
+  const at = (file) => prompt.indexOf(`===== app-skills/${file} =====`);
+  for (const file of ['slop-pipeline/SKILL.md', 'slop-pipeline/tools.json', 'hardware-intake/questions.json', 'quint-spec/node_template.qnt', 'safety-questions/SKILL.md', 'safety-questions/questions.json']) {
+    assert.ok(at(file) > 0, file);
+  }
+  assert.ok(at('slop-pipeline/SKILL.md') < at('hardware-intake/SKILL.md'), 'the pipeline skill comes first');
+  assert.ok(!prompt.includes('validate.mjs ====='), 'only skill folders are in the prompt');
 });
 
 test('mcpConfig runs the built slop on the project manifest, as an arg array', () => {
