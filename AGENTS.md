@@ -117,6 +117,7 @@ project = "firmware/bench"
 [quint]                      # optional
 max_samples = 10000          # quint run --max-samples, default 10000
 max_steps = 100              # quint run --max-steps, default 100
+seed = 1                     # quint run --seed, default 1
 
 [prove]                      # optional: defaults for `slop prove` (Lean/Veil, beta)
 spec = "quint/tank_pump/controller_proof_v2.qnt"
@@ -289,7 +290,7 @@ Use `cargo run -p slop -- <command>`, or install the binary with `cargo install 
 `slop` reads the nearest `slop.toml` in the current folder or a parent.
 `--config <file>` reads another manifest.
 `--spec <file>` replaces the spec from `slop.toml` for one command.
-`--max-samples <n>` and `--max-steps <n>` replace the `[quint]` values for one `check` or `trace`.
+`--max-samples <n>`, `--max-steps <n>` and `--seed <n>` replace the `[quint]` values for one `check` or `trace`.
 `slop` finds Quint in the `QUINT` variable, then in `node_modules/.bin`, then on `PATH`.
 
 ```sh
@@ -327,7 +328,7 @@ Defined once in `cli/src/exit.rs` (`exit::Code`):
 | `3` | `Code::NoVerdict` | Outcome could not be decided: `slop larp` incomplete/setup error, `slop replay host` node restart, or `slop ota` state unknown after `END`. |
 | `<n>` | `Code::Child(n)` | Non-zero exit code forwarded from a child tool such as `quint` or `idf.py` (`0` maps to `1`). |
 
-`quint run` is not seeded, so `slop trace` writes a new trace each time. `slop trace --itf <trace>` writes only the script of a committed trace.
+`slop trace` passes `--seed` from `[quint]` in `slop.toml` (default `1`) and strips wall-clock metadata so repeated runs write the same ITF trace byte for byte. `--out <file>` overrides the output path. `slop trace --itf <trace>` writes only the script of a committed trace.
 
 `slop larp <script or trace> --bench <port>`:
 
