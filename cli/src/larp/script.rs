@@ -2,7 +2,7 @@
 //! each node must show after each step. AGENTS.md, section Trace, fixes the
 //! format. `slop trace` writes it next to the ITF trace.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::env;
 use std::ffi::OsString;
 use std::fmt::Write as _;
@@ -71,14 +71,26 @@ pub fn run_trace(
     }
 
     let spec = project.spec(spec_override)?;
+    let root = project
+        .root
+        .canonicalize()
+        .with_context(|| format!("cannot resolve {}", project.root.display()))?;
+    let spec_name = relative(&root, &project.root.join(&spec))?;
     let quint = Quint::find(&project.root)?;
     let settings = args.settings(project.manifest.quint);
     let out = match out {
-        Some(path) => Some(resolve_cli_out(&project.root, path)?),
+        Some(path) => {
+            let resolved = resolve_cli_out(&project.root, path)?;
+            let _ = path_for(&resolved)?;
+            Some(resolved)
+        }
         None => None,
     };
+    let (ir, map_json) = parse_spec(&project.root, &spec)?;
+    validate_spec_actions(&ir, &spec_name)?;
+
     let itf = quint::trace(&project, &quint, &spec, settings, out.as_deref())?;
-    let script = write(&project, &spec, &itf)?;
+    let script = write_parsed(&project, &spec, &itf, Some((ir, map_json)))?;
     eprintln!("slop: LARP script written to {}", script.display());
     Ok(())
 }
@@ -97,12 +109,15 @@ pub fn run_itf(config: Option<&Path>, spec_override: Option<&Path>, itf: &Path) 
     } else {
         env::current_dir()?.join(itf)
     };
-    let itf_arg = match abs_itf.canonicalize() {
-        Ok(canon) => canon
+    let itf_arg = match (
+        abs_itf.parent().and_then(|p| p.canonicalize().ok()),
+        abs_itf.file_name(),
+    ) {
+        (Some(parent), Some(name)) => parent
             .strip_prefix(&root)
-            .map(Path::to_path_buf)
+            .map(|rel| rel.join(name))
             .unwrap_or(abs_itf),
-        Err(_) => itf.to_path_buf(),
+        _ => abs_itf,
     };
     let script = write(&project, &spec, &itf_arg)?;
     eprintln!("slop: LARP script written to {}", script.display());
@@ -113,13 +128,21 @@ pub fn run_itf(config: Option<&Path>, spec_override: Option<&Path>, itf: &Path) 
 /// path. `spec` is the spec that made the trace: the script stores its path
 /// and hash, so `slop larp` can refuse a script whose spec changed.
 pub fn write(project: &Project, spec: &Path, itf: &Path) -> Result<PathBuf> {
-    let trace = Trace::load(&project.root.join(itf))?;
+    write_parsed(project, spec, itf, None)
+}
+
+fn write_parsed(
+    project: &Project,
+    spec: &Path,
+    itf: &Path,
+    parsed: Option<(Value, Value)>,
+) -> Result<PathBuf> {
+    let path = path_for(itf)?;
     let root = project
         .root
         .canonicalize()
         .with_context(|| format!("cannot resolve {}", project.root.display()))?;
     let spec_name = relative(&root, &project.root.join(spec))?;
-    check_source(&trace, &itf.display().to_string(), &spec_name)?;
 
     let nodes: Vec<&str> = project
         .manifest
@@ -131,7 +154,13 @@ pub fn write(project: &Project, spec: &Path, itf: &Path) -> Result<PathBuf> {
         let _ = node_layout(node)?;
     }
 
-    let (ir, map_json) = parse_spec(&project.root, spec)?;
+    let trace = Trace::load(&project.root.join(itf))?;
+    check_source(&trace, &itf.display().to_string(), &spec_name)?;
+
+    let (ir, map_json) = match parsed {
+        Some(pair) => pair,
+        None => parse_spec(&project.root, spec)?,
+    };
     validate_spec_actions(&ir, &spec_name)?;
     let spec_sha256 = spec_sha256_from_source_map(&root, &map_json)?;
 
@@ -142,7 +171,6 @@ pub fn write(project: &Project, spec: &Path, itf: &Path) -> Result<PathBuf> {
         &spec_sha256,
         &project.manifest.invariant,
     )?;
-    let path = path_for(itf)?;
     let out_path = project.root.join(&path);
     fs::write(&out_path, script.to_text()?)
         .with_context(|| format!("cannot write {}", path.display()))?;
@@ -157,9 +185,13 @@ pub fn check_source(trace: &Trace, itf: &str, spec_name: &str) -> Result<()> {
         "trace {itf} shows no violation: `#meta.status` is not `violation`. \
          A LARP script comes only from a counterexample"
     );
-    let source = trace.source.as_deref().ok_or_else(|| {
-        anyhow!("trace {itf} has no `#meta.source`: the spec that made it is unknown")
-    })?;
+    let source = trace
+        .source
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            anyhow!("trace {itf} has no `#meta.source`: the spec that made it is unknown")
+        })?;
     ensure!(
         Path::new(source).ends_with(spec_name) || Path::new(spec_name).ends_with(source),
         "trace {itf} comes from {source}, not {spec_name}. Pass --spec {source}"
@@ -167,19 +199,54 @@ pub fn check_source(trace: &Trace, itf: &str, spec_name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Checks up front that the parsed Quint IR defines every action name LARP
-/// relies on (`set_plant`, `tick`, `fault_on`, `fault_off`).
+/// Checks up front that the system module (and its unqualified imports) defines
+/// every action name LARP relies on (`set_plant`, `tick`, `fault_on`, `fault_off`).
 pub fn validate_spec_actions(ir: &Value, spec_name: &str) -> Result<()> {
-    let mut actions = BTreeSet::new();
-    if let Some(modules) = ir.get("modules").and_then(Value::as_array) {
+    let mut actions: BTreeSet<&str> = BTreeSet::new();
+    if let Some(modules) = ir.get("modules").and_then(Value::as_array)
+        && let Some(main_module) = modules.last()
+    {
+        let mut by_name: HashMap<&str, &Value> = HashMap::new();
         for module in modules {
-            if let Some(decls) = module.get("declarations").and_then(Value::as_array) {
-                for decl in decls {
-                    if decl.get("kind").and_then(Value::as_str) == Some("def")
-                        && decl.get("qualifier").and_then(Value::as_str) == Some("action")
-                        && let Some(name) = decl.get("name").and_then(Value::as_str)
-                    {
-                        actions.insert(name);
+            if let Some(name) = module.get("name").and_then(Value::as_str) {
+                by_name.insert(name, module);
+            }
+        }
+        let mut visited: BTreeSet<&str> = BTreeSet::new();
+        let mut queue: VecDeque<&Value> = VecDeque::new();
+        if let Some(name) = main_module.get("name").and_then(Value::as_str) {
+            visited.insert(name);
+        }
+        queue.push_back(main_module);
+
+        while let Some(module) = queue.pop_front() {
+            let Some(decls) = module.get("declarations").and_then(Value::as_array) else {
+                continue;
+            };
+            for decl in decls {
+                let kind = decl.get("kind").and_then(Value::as_str);
+                if kind == Some("def")
+                    && decl.get("qualifier").and_then(Value::as_str) == Some("action")
+                    && let Some(name) = decl.get("name").and_then(Value::as_str)
+                {
+                    actions.insert(name);
+                } else if matches!(kind, Some("import" | "export"))
+                    && decl.get("qualifiedName").and_then(Value::as_str).is_none()
+                    && let Some(proto) = decl.get("protoName").and_then(Value::as_str)
+                    && let Some(&target) = by_name.get(proto)
+                {
+                    match decl.get("defName").and_then(Value::as_str) {
+                        Some("*") => {
+                            if visited.insert(proto) {
+                                queue.push_back(target);
+                            }
+                        }
+                        Some(def_name) => {
+                            if module_defines_action(target, def_name) {
+                                actions.insert(def_name);
+                            }
+                        }
+                        None => {}
                     }
                 }
             }
@@ -197,6 +264,19 @@ pub fn validate_spec_actions(ir: &Value, spec_name: &str) -> Result<()> {
         KNOWN_ACTIONS.join(", ")
     );
     Ok(())
+}
+
+fn module_defines_action(module: &Value, action_name: &str) -> bool {
+    module
+        .get("declarations")
+        .and_then(Value::as_array)
+        .is_some_and(|decls| {
+            decls.iter().any(|decl| {
+                decl.get("kind").and_then(Value::as_str) == Some("def")
+                    && decl.get("qualifier").and_then(Value::as_str) == Some("action")
+                    && decl.get("name").and_then(Value::as_str) == Some(action_name)
+            })
+        })
 }
 
 /// Checks every step's `mbt::actionTaken` up front once, failing clearly before
@@ -609,26 +689,63 @@ mod tests {
 
     #[test]
     fn checks_action_names_once_up_front_for_trace_and_spec_ir() {
-        // Spec IR check catches missing action definitions up front.
+        // Spec IR check catches missing action definitions up front across main + wildcard imports.
         let good_ir = json!({
             "modules": [
-                { "declarations": [
-                    { "kind": "def", "qualifier": "action", "name": "set_plant" },
-                    { "kind": "def", "qualifier": "action", "name": "fault_on" },
-                    { "kind": "def", "qualifier": "action", "name": "fault_off" },
-                ]},
-                { "declarations": [
-                    { "kind": "def", "qualifier": "action", "name": "tick" },
-                ]},
+                {
+                    "name": "system_common",
+                    "declarations": [
+                        { "kind": "def", "qualifier": "action", "name": "set_plant" },
+                        { "kind": "def", "qualifier": "action", "name": "fault_on" },
+                        { "kind": "def", "qualifier": "action", "name": "fault_off" },
+                    ]
+                },
+                {
+                    "name": "system",
+                    "declarations": [
+                        { "kind": "import", "protoName": "system_common", "defName": "*" },
+                        { "kind": "def", "qualifier": "action", "name": "tick" },
+                    ]
+                },
             ]
         });
         validate_spec_actions(&good_ir, "system.qnt").unwrap();
 
+        // Unimported module defining `fault_off` must not satisfy the main module check.
+        let unimported_ir = json!({
+            "modules": [
+                {
+                    "name": "unused_helper",
+                    "declarations": [
+                        { "kind": "def", "qualifier": "action", "name": "fault_off" },
+                    ]
+                },
+                {
+                    "name": "system",
+                    "declarations": [
+                        { "kind": "def", "qualifier": "action", "name": "set_plant" },
+                        { "kind": "def", "qualifier": "action", "name": "tick" },
+                        { "kind": "def", "qualifier": "action", "name": "fault_on" },
+                    ]
+                },
+            ]
+        });
+        let err = validate_spec_actions(&unimported_ir, "system.qnt")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("fault_off") && err.contains("LARP requires"),
+            "{err}"
+        );
+
         let bad_ir = json!({
-            "modules": [{ "declarations": [
-                { "kind": "def", "qualifier": "action", "name": "set_plant" },
-                { "kind": "def", "qualifier": "action", "name": "tick" },
-            ]}]
+            "modules": [{
+                "name": "system",
+                "declarations": [
+                    { "kind": "def", "qualifier": "action", "name": "set_plant" },
+                    { "kind": "def", "qualifier": "action", "name": "tick" },
+                ]
+            }]
         });
         let err = validate_spec_actions(&bad_ir, "system.qnt")
             .unwrap_err()
@@ -703,6 +820,11 @@ mod tests {
             .to_string();
         assert!(err.contains("shows no violation"), "{err}");
         trace.violation = true;
+        trace.source = Some(String::new());
+        let err = check_source(&trace, "v1.itf.json", spec)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("no `#meta.source`"), "{err}");
         trace.source = None;
         let err = check_source(&trace, "v1.itf.json", spec)
             .unwrap_err()
@@ -724,6 +846,16 @@ mod tests {
         fs::write(&path, s.to_text().unwrap()).unwrap();
         let err = format!("{:#}", Script::load(&path).unwrap_err());
         assert!(err.contains("must be positive"), "{err}");
+        let mut s = script();
+        s.steps[0].i = 9;
+        fs::write(&path, s.to_text().unwrap()).unwrap();
+        let err = format!("{:#}", Script::load(&path).unwrap_err());
+        assert!(err.contains("has i = 9"), "{err}");
+        let mut s = script();
+        s.steps[0].action = "sensor_break".into();
+        fs::write(&path, s.to_text().unwrap()).unwrap();
+        let err = format!("{:#}", Script::load(&path).unwrap_err());
+        assert!(err.contains("unknown action `sensor_break`"), "{err}");
         fs::write(&path, script().to_text().unwrap()).unwrap();
         assert_eq!(Script::load(&path).unwrap(), script());
     }
@@ -852,15 +984,20 @@ mod tests {
             assert_eq!(fault.args["kind"], expected_kind, "{name}");
             assert_eq!(fault.args["node"], expected_node, "{name}");
 
-            if name == "v2" {
+            if name == "v2" || name == "reorder" {
                 let modes: Vec<&str> = committed
                     .steps
                     .iter()
                     .filter_map(|s| s.expect["controller"]["state"].as_str())
                     .collect();
-                let first_on = modes.iter().position(|&m| m == "On").unwrap();
-                let then_off = modes[first_on..].iter().position(|&m| m == "Off").unwrap();
-                assert!(then_off > 0, "v2 must turn Off after Drop(Tank) staleness");
+                let first_on = modes
+                    .iter()
+                    .position(|&m| m == "On")
+                    .unwrap_or_else(|| panic!("{name} must transition controller On"));
+                if name == "v2" {
+                    let then_off = modes[first_on..].iter().position(|&m| m == "Off").unwrap();
+                    assert!(then_off > 0, "v2 must turn Off after Drop(Tank) staleness");
+                }
             }
         }
     }

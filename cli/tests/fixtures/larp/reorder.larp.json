@@ -9,8 +9,8 @@
       "t_ms": 0,
       "action": "set_plant",
       "args": {
-        "cistern": 0,
-        "tank": 600
+        "cistern": 600,
+        "tank": 0
       },
       "expect": {
         "cistern": {
@@ -27,27 +27,6 @@
     },
     {
       "i": 2,
-      "t_ms": 0,
-      "action": "fault_on",
-      "args": {
-        "kind": "reorder",
-        "node": "controller"
-      },
-      "expect": {
-        "cistern": {
-          "state": "Boot"
-        },
-        "controller": {
-          "pump": false,
-          "state": "Off"
-        },
-        "tank": {
-          "state": "Boot"
-        }
-      }
-    },
-    {
-      "i": 3,
       "t_ms": 100,
       "action": "tick",
       "args": {},
@@ -56,8 +35,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -65,7 +44,7 @@
       }
     },
     {
-      "i": 4,
+      "i": 3,
       "t_ms": 200,
       "action": "tick",
       "args": {},
@@ -74,8 +53,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -83,7 +62,7 @@
       }
     },
     {
-      "i": 5,
+      "i": 4,
       "t_ms": 300,
       "action": "tick",
       "args": {},
@@ -92,8 +71,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -101,7 +80,7 @@
       }
     },
     {
-      "i": 6,
+      "i": 5,
       "t_ms": 400,
       "action": "tick",
       "args": {},
@@ -110,8 +89,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -119,7 +98,7 @@
       }
     },
     {
-      "i": 7,
+      "i": 6,
       "t_ms": 500,
       "action": "tick",
       "args": {},
@@ -128,8 +107,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -137,7 +116,7 @@
       }
     },
     {
-      "i": 8,
+      "i": 7,
       "t_ms": 600,
       "action": "tick",
       "args": {},
@@ -146,8 +125,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -155,7 +134,7 @@
       }
     },
     {
-      "i": 9,
+      "i": 8,
       "t_ms": 700,
       "action": "tick",
       "args": {},
@@ -164,8 +143,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -173,7 +152,7 @@
       }
     },
     {
-      "i": 10,
+      "i": 9,
       "t_ms": 800,
       "action": "tick",
       "args": {},
@@ -182,8 +161,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -191,7 +170,7 @@
       }
     },
     {
-      "i": 11,
+      "i": 10,
       "t_ms": 900,
       "action": "tick",
       "args": {},
@@ -200,8 +179,26 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 11,
+      "t_ms": 1000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -211,15 +208,18 @@
     {
       "i": 12,
       "t_ms": 1000,
-      "action": "tick",
-      "args": {},
+      "action": "fault_on",
+      "args": {
+        "kind": "reorder",
+        "node": "controller"
+      },
       "expect": {
         "cistern": {
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -236,8 +236,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -254,8 +254,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -272,8 +272,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -290,8 +290,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -308,8 +308,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -326,8 +326,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -344,8 +344,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -362,8 +362,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -380,8 +380,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -398,8 +398,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -416,8 +416,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -434,8 +434,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -452,8 +452,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -470,8 +470,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -488,8 +488,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -506,8 +506,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -524,8 +524,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -542,8 +542,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -560,8 +560,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -578,8 +578,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -596,8 +596,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -614,8 +614,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -632,8 +632,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -650,8 +650,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -668,8 +668,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -686,8 +686,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -704,8 +704,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
@@ -722,8 +722,8 @@
           "state": "Run"
         },
         "controller": {
-          "pump": false,
-          "state": "Off"
+          "pump": true,
+          "state": "On"
         },
         "tank": {
           "state": "Run"
