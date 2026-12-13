@@ -21,7 +21,7 @@ export const COMMANDS: Command[] = [
   { stage: "Spec", cmd: "slop check", runs: true, module: "cli/src/quint.rs" },
   { stage: "Spec", cmd: "slop trace", runs: true, module: "cli/src/larp" },
   { stage: "Spec", cmd: "slop prove", note: "beta", runs: false, module: "cli/src/prove.rs" },
-  { stage: "Spec", cmd: "slop mcp", runs: false, module: "cli/src/mcp/mod.rs" },
+  { stage: "Spec", cmd: "slop mcp", runs: true, module: "cli/src/mcp/mod.rs" },
   { stage: "Logic", cmd: "slop gen", runs: true, module: "cli/src/generate" },
   { stage: "Logic", cmd: "slop hw check <node>", runs: false, module: "cli/src/hw.rs" },
   { stage: "Logic", cmd: "slop build <node>", runs: true, module: "cli/src/build.rs" },

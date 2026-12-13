@@ -71,6 +71,26 @@ test('a check of another spec, a trace and a stub tool do not set the result of 
   assert.match(larp.note, /matches/);
 });
 
+test('a question of the agent shows on the chat stage until the user answers', () => {
+  const event = (e) => ({ type: 'agent', event: e });
+  // The ask_user call itself is no result of a stage, and turns nothing stale.
+  let s = run([call('a', 'check'), result('a', true, 'check: holds'), call('q', 'ask_user', { question: 'How high?' }), result('q', true, 'ask_user: asked_in_chat')]);
+  assert.deepEqual(Object.keys(s.results), ['spec']);
+  assert.equal(s.results.spec.status, 'pass');
+  assert.equal(statusOf(stageViews(null, s, { agent: 'claude' }), 'chat'), 'ready');
+
+  s = reduceResults(s, event({ type: 'question', question: 'How high?', choices: [] }));
+  const chat = stageViews(null, s, { agent: 'claude' }).find((v) => v.id === 'chat');
+  assert.deepEqual([chat.status, chat.text], ['asking', 'asks you']);
+  // The end of the turn and a lost connection keep the question open.
+  s = reduceResults(reduceResults(s, event({ type: 'turn_end' })), { type: 'reconnected' });
+  assert.equal(s.asking, true);
+  // The answer is the next message, which starts a turn.
+  s = reduceResults(s, event({ type: 'turn_start' }));
+  assert.equal(statusOf(stageViews(null, s, { agent: 'claude' }), 'chat'), 'ready');
+  assert.equal(s.results.spec.status, 'pass');
+});
+
 test('a turn that ends, a lost connection or a new chat leaves no stage running', () => {
   const s = run([call('a', 'check'), result('a', true, 'check: holds'), call('b', 'build')]);
   assert.equal(s.results.build.status, 'running');
@@ -79,6 +99,7 @@ test('a turn that ends, a lost connection or a new chat leaves no stage running'
     assert.equal(again.results.build, undefined, msg.type);
     assert.equal(again.results.spec.status, 'pass');
     assert.deepEqual(again.calls, {});
+    assert.equal(again.asking, false);
   }
   // A late result of the cut call does not bring the stage back.
   const late = reduceResults(reduceResults(s, { type: 'agent', event: { type: 'turn_end' } }), result('b', true, 'build: ok'));

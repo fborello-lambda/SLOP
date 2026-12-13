@@ -6,13 +6,16 @@ mod emu;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod exit;
 mod generate;
+mod hw;
 mod json_out;
 mod larp;
+mod mcp;
 mod ota;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod proc;
 mod quint;
 mod replay;
+mod report;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -181,9 +184,30 @@ pub enum ReportCmd {
     Sign {
         #[arg(long, value_name = "NODE")]
         node: String,
+        /// Ed25519 private key file outside the repo [default: ~/.config/slop/signing.key]
+        #[arg(long, value_name = "FILE")]
+        key: Option<PathBuf>,
+        /// Write the signed report to this path [default: out/<node>/report.json]
+        #[arg(long, value_name = "FILE")]
+        out: Option<PathBuf>,
+        /// Board base MAC address [default: from out/boards.json]
+        #[arg(long, value_name = "MAC")]
+        chip_id: Option<String>,
+        /// Trace outcome `<id>:<pass|fail>:<steps>[:<divergence>]` (repeatable)
+        #[arg(long = "trace", value_name = "SPEC")]
+        traces: Vec<String>,
     },
     /// Check a signed report
-    Verify,
+    Verify {
+        /// Path to the signed report JSON [default: out/<node>/report.json]
+        file: Option<PathBuf>,
+        /// Node name from slop.toml (used when FILE is omitted)
+        #[arg(long, value_name = "NODE")]
+        node: Option<String>,
+        /// Ed25519 public key file [default: ~/.config/slop/signing.pub]
+        #[arg(long, value_name = "FILE")]
+        pubkey: Option<PathBuf>,
+    },
 }
 
 #[derive(Args)]
@@ -248,7 +272,9 @@ fn run(cli: &Cli) -> Result<()> {
             ..
         } => run_trace_itf_cmd(cli.config.as_deref(), cli.spec.as_deref(), itf, *json),
         Cmd::Prove { .. } => Err(exit::not_implemented()),
-        Cmd::Hw { .. } => Err(exit::not_implemented()),
+        Cmd::Hw { command } => match command {
+            HwCmd::Check { node } => hw::run_check(cli.config.as_deref(), node),
+        },
         Cmd::Gen { node, check, json } => generate::run_cli(
             cli.config.as_deref(),
             cli.spec.as_deref(),
@@ -299,8 +325,33 @@ fn run(cli: &Cli) -> Result<()> {
             image,
             *log,
         ),
-        Cmd::Report { .. } => Err(exit::not_implemented()),
-        Cmd::Mcp => Err(exit::not_implemented()),
+        Cmd::Report { command } => match command {
+            ReportCmd::Sign {
+                node,
+                key,
+                out,
+                chip_id,
+                traces,
+            } => report::run_sign(
+                cli.config.as_deref(),
+                &report::SignArgs {
+                    node,
+                    key: key.as_deref(),
+                    out: out.as_deref(),
+                    chip_id: chip_id.as_deref(),
+                    traces,
+                },
+            ),
+            ReportCmd::Verify { file, node, pubkey } => report::run_verify(
+                cli.config.as_deref(),
+                &report::VerifyArgs {
+                    file: file.as_deref(),
+                    node: node.as_deref(),
+                    pubkey: pubkey.as_deref(),
+                },
+            ),
+        },
+        Cmd::Mcp => mcp::run(cli.config.as_deref(), cli.spec.as_deref()),
     }
 }
 

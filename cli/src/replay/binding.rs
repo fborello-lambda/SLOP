@@ -608,6 +608,7 @@ fn var<'a>(state: &'a State, name: &str) -> Result<&'a Value> {
 
 struct Def {
     module: String,
+    qualifier: String,
     body: Value,
 }
 
@@ -615,11 +616,15 @@ struct Def {
 /// resolves in its own module, then in the modules it imports with `*`. A
 /// `<alias>::<name>` resolves in the module that `alias` names. A same-named
 /// definition in another module never captures a call.
+#[derive(Default)]
 struct SystemIr {
     defs: Vec<Def>,
     own: BTreeMap<(String, String), usize>,
     wildcard: BTreeMap<String, Vec<String>>,
     aliases: BTreeMap<(String, String), String>,
+    /// (module, name) of every `var` declaration, so a module `var` is never
+    /// shadowed by a wildcard-imported `pure val`.
+    vars: BTreeSet<(String, String)>,
     /// (module, name, expression) of every action.
     actions: Vec<(String, String, Value)>,
 }
@@ -684,6 +689,7 @@ impl SystemIr {
             own: BTreeMap::new(),
             wildcard: BTreeMap::new(),
             aliases: BTreeMap::new(),
+            vars: BTreeSet::new(),
             actions: Vec::new(),
         };
         for module in modules {
@@ -706,6 +712,11 @@ impl SystemIr {
                                 .push(target.to_string());
                         }
                     }
+                    Some("var") => {
+                        if let Some(name) = decl["name"].as_str() {
+                            this.vars.insert((module_name.clone(), name.to_string()));
+                        }
+                    }
                     Some("def") => {
                         let name = decl["name"].as_str().unwrap_or_default().to_string();
                         // Keep the lambda of a parameterized definition: its
@@ -718,6 +729,7 @@ impl SystemIr {
                         let index = this.defs.len();
                         this.defs.push(Def {
                             module: module_name.clone(),
+                            qualifier: decl["qualifier"].as_str().unwrap_or_default().to_string(),
                             body,
                         });
                         this.own.insert((module_name.clone(), name), index);
@@ -781,6 +793,34 @@ impl SystemIr {
         scan
     }
 
+    /// Resolves a module-level `pure val` with a literal value (`bool`, `int`,
+    /// or nullary sum-type variant) — or a nullary variant constructor directly.
+    /// Rejects `pure def`, `val` with computed expressions, etc.
+    fn pure_val_literal(&self, module: &str, name: &str) -> Option<Val> {
+        if self.vars.contains(&(module.to_string(), name.to_string())) {
+            return None;
+        }
+        let index = self.resolve(module, name)?;
+        let def = &self.defs[index];
+        if let Some(variant) = nullary_variant_expr(&def.body) {
+            return Some(variant);
+        }
+        if def.qualifier != "pureval" {
+            return None;
+        }
+        if let Some(lit) = direct_literal(&def.body) {
+            return Some(lit);
+        }
+        // `pure val MODE = Off` or `pure val MODE = H::Off`: one hop to a variant constructor.
+        if def.body["kind"] == "name"
+            && let Some(target_name) = def.body["name"].as_str()
+            && let Some(v_index) = self.resolve(&def.module, target_name)
+        {
+            return nullary_variant_expr(&self.defs[v_index].body);
+        }
+        None
+    }
+
     fn walk(&self, module: &str, expr: &Value, walk: &mut Walk) {
         match expr {
             Value::Array(items) => {
@@ -821,7 +861,13 @@ impl SystemIr {
                         if self.is_node_step(module, opcode, walk.node) {
                             *walk.found = true;
                             let args = object.get("args").and_then(Value::as_array);
-                            record_call(args.and_then(|a| a.get(1)), &walk.scope, walk.calls);
+                            record_call(
+                                self,
+                                module,
+                                args.and_then(|a| a.get(1)),
+                                &walk.scope,
+                                walk.calls,
+                            );
                         } else if let Some(index) = self.resolve(module, opcode)
                             && !walk.stack.contains(&index)
                         {
@@ -874,8 +920,58 @@ struct Walk<'a> {
     calls: &'a mut Calls,
 }
 
+/// Extracts a literal `bool`, `int` (including unary `-` on an int), or nullary
+/// `variant("Label", Tup())` directly from a Quint IR expression.
+fn direct_literal(expr: &Value) -> Option<Val> {
+    match expr["kind"].as_str() {
+        Some("bool") => expr["value"].as_bool().map(Val::Bool),
+        Some("int") => expr["value"]
+            .as_i64()
+            .and_then(|n| i32::try_from(n).ok())
+            .map(Val::Int),
+        Some("app") if expr["opcode"] == "iuminus" => {
+            let args = expr["args"].as_array()?;
+            if args.len() == 1 && args[0]["kind"] == "int" {
+                let n = args[0]["value"].as_i64()?;
+                let neg = n.checked_neg()?;
+                return i32::try_from(neg).ok().map(Val::Int);
+            }
+            None
+        }
+        Some("app") if expr["opcode"] == "variant" => nullary_variant_expr(expr),
+        _ => None,
+    }
+}
+
+/// Extracts `Val::Enum(label)` from a nullary `variant("Label", Tup())` constructor.
+fn nullary_variant_expr(expr: &Value) -> Option<Val> {
+    if expr["kind"] != "app" || expr["opcode"] != "variant" {
+        return None;
+    }
+    let args = expr["args"].as_array()?;
+    if args.len() != 2 || args[0]["kind"] != "str" {
+        return None;
+    }
+    let payload = &args[1];
+    let empty_tup = payload["kind"] == "app"
+        && payload["opcode"] == "Tup"
+        && payload["args"].as_array().is_some_and(Vec::is_empty);
+    if !empty_tup {
+        return None;
+    }
+    args[0]["value"]
+        .as_str()
+        .map(|label| Val::Enum(label.to_string()))
+}
+
 /// Notes what one call `<node>::step(state, input)` passes.
-fn record_call(input: Option<&Value>, scope: &[(String, Bound)], calls: &mut Calls) {
+fn record_call(
+    ir: &SystemIr,
+    module: &str,
+    input: Option<&Value>,
+    scope: &[(String, Bound)],
+    calls: &mut Calls,
+) {
     let Some(input) = input else {
         calls.opaque = true;
         return;
@@ -889,22 +985,25 @@ fn record_call(input: Option<&Value>, scope: &[(String, Bound)], calls: &mut Cal
         let Some(field) = pair[0]["value"].as_str() else {
             continue;
         };
-        let value = &pair[1]["value"];
-        let arg = match pair[1]["kind"].as_str() {
-            Some("bool") => value.as_bool().map(|b| Arg::Lit(Val::Bool(b))),
-            Some("int") => value
-                .as_i64()
-                .and_then(|n| i32::try_from(n).ok())
-                .map(|n| Arg::Lit(Val::Int(n))),
-            Some("name") => pair[1]["name"].as_str().map(|n| {
+        let arg = if let Some(lit) = direct_literal(&pair[1]) {
+            Some(Arg::Lit(lit))
+        } else if pair[1]["kind"] == "name" {
+            pair[1]["name"].as_str().map(|n| {
                 let bound = scope
                     .iter()
                     .rev()
                     .find(|(name, _)| name == n)
                     .map_or(Bound::Free, |(_, bound)| *bound);
-                Arg::Name(n.to_string(), bound)
-            }),
-            _ => None,
+                if bound == Bound::Free
+                    && let Some(lit) = ir.pure_val_literal(module, n)
+                {
+                    Arg::Lit(lit)
+                } else {
+                    Arg::Name(n.to_string(), bound)
+                }
+            })
+        } else {
+            None
         }
         .unwrap_or(Arg::Expr);
         calls
@@ -1044,22 +1143,24 @@ mod tests {
                 "args": [{"kind": "str", "value": "has_temp"}, {"kind": "bool", "value": value}]
             })
         };
-        record_call(Some(&call(true)), &[], &mut calls);
-        record_call(Some(&call(true)), &[], &mut calls);
+        let ir = SystemIr::default();
+        record_call(&ir, "system", Some(&call(true)), &[], &mut calls);
+        record_call(&ir, "system", Some(&call(true)), &[], &mut calls);
         assert_eq!(calls.args["has_temp"], Arg::Lit(Val::Bool(true)));
-        record_call(Some(&call(false)), &[], &mut calls);
+        record_call(&ir, "system", Some(&call(false)), &[], &mut calls);
         assert_eq!(calls.args["has_temp"], Arg::Mixed);
     }
 
     #[test]
     fn a_name_is_bound_by_the_innermost_binding_in_scope() {
+        let ir = SystemIr::default();
         let call = serde_json::json!({
             "opcode": "Rec",
             "args": [{"kind": "str", "value": "temp"}, {"kind": "name", "name": "t"}]
         });
         let bound = |scope: &[(String, Bound)]| {
             let mut calls = Calls::default();
-            record_call(Some(&call), scope, &mut calls);
+            record_call(&ir, "system", Some(&call), scope, &mut calls);
             calls.args["temp"].clone()
         };
         assert_eq!(bound(&[]), Arg::Name("t".into(), Bound::Free));
@@ -1199,10 +1300,12 @@ mod tests {
             defs: vec![
                 Def {
                     module: "other".into(),
+                    qualifier: "def".into(),
                     body: Value::Null,
                 },
                 Def {
                     module: "system".into(),
+                    qualifier: "def".into(),
                     body: Value::Null,
                 },
             ],
@@ -1212,6 +1315,7 @@ mod tests {
             ]),
             wildcard: BTreeMap::new(),
             aliases: BTreeMap::new(),
+            vars: BTreeSet::new(),
             actions: Vec::new(),
         };
         assert_eq!(ir.resolve("system", "helper"), Some(1));
@@ -1231,10 +1335,12 @@ mod tests {
             defs: vec![
                 Def {
                     module: "system".into(),
+                    qualifier: "action".into(),
                     body: call.clone(),
                 },
                 Def {
                     module: "system".into(),
+                    qualifier: "action".into(),
                     body: Value::Null,
                 },
             ],
@@ -1248,6 +1354,7 @@ mod tests {
                 ("system".to_string(), "N".to_string()),
                 "node".to_string(),
             )]),
+            vars: BTreeSet::new(),
             actions: vec![("system".into(), "step".into(), action)],
         };
         let calls = |action: Value| ir(action).scan("node").actions["step"];
@@ -1260,6 +1367,112 @@ mod tests {
             },
             "expr": { "kind": "name", "name": "other" },
         })));
+    }
+
+    #[test]
+    fn binds_literal_pure_val_constants_and_leaves_expressions_or_shadowed_unbound() {
+        let ir = SystemIr {
+            defs: vec![
+                Def {
+                    module: "system".into(),
+                    qualifier: "pureval".into(),
+                    body: serde_json::json!({ "kind": "bool", "value": true }),
+                },
+                Def {
+                    module: "system".into(),
+                    qualifier: "pureval".into(),
+                    body: serde_json::json!({
+                        "kind": "app",
+                        "opcode": "iuminus",
+                        "args": [{ "kind": "int", "value": 100 }]
+                    }),
+                },
+                Def {
+                    module: "system".into(),
+                    qualifier: "pureval".into(),
+                    body: serde_json::json!({
+                        "kind": "app",
+                        "opcode": "iadd",
+                        "args": [
+                            { "kind": "int", "value": 1 },
+                            { "kind": "int", "value": 2 }
+                        ]
+                    }),
+                },
+                Def {
+                    module: "system".into(),
+                    qualifier: "puredef".into(),
+                    body: serde_json::json!({ "kind": "int", "value": 5 }),
+                },
+                Def {
+                    module: "node".into(),
+                    qualifier: "val".into(),
+                    body: serde_json::json!({
+                        "kind": "app",
+                        "opcode": "variant",
+                        "args": [
+                            { "kind": "str", "value": "Off" },
+                            { "kind": "app", "opcode": "Tup", "args": [] }
+                        ]
+                    }),
+                },
+                Def {
+                    module: "system".into(),
+                    qualifier: "pureval".into(),
+                    body: serde_json::json!({ "kind": "name", "name": "N::Off" }),
+                },
+            ],
+            own: BTreeMap::from([
+                (("system".into(), "FLAG".into()), 0),
+                (("system".into(), "DETACHED".into()), 1),
+                (("system".into(), "COMPUTED".into()), 2),
+                (("system".into(), "HELPER".into()), 3),
+                (("node".into(), "Off".into()), 4),
+                (("system".into(), "DEFAULT_MODE".into()), 5),
+            ]),
+            wildcard: BTreeMap::new(),
+            aliases: BTreeMap::from([(("system".into(), "N".into()), "node".into())]),
+            vars: BTreeSet::new(),
+            actions: Vec::new(),
+        };
+
+        assert_eq!(ir.pure_val_literal("system", "FLAG"), Some(Val::Bool(true)));
+        assert_eq!(
+            ir.pure_val_literal("system", "DETACHED"),
+            Some(Val::Int(-100))
+        );
+        assert_eq!(
+            ir.pure_val_literal("system", "DEFAULT_MODE"),
+            Some(Val::Enum("Off".into()))
+        );
+        // Computed expressions and `pure def` stay unbound (exit 3).
+        assert_eq!(ir.pure_val_literal("system", "COMPUTED"), None);
+        assert_eq!(ir.pure_val_literal("system", "HELPER"), None);
+
+        // Local shadowing (`val` or parameter) must NOT resolve to the module constant.
+        let mut calls = Calls::default();
+        let rec = serde_json::json!({
+            "kind": "app",
+            "opcode": "Rec",
+            "args": [
+                { "kind": "str", "value": "a" },
+                { "kind": "name", "name": "FLAG" },
+                { "kind": "str", "value": "b" },
+                { "kind": "name", "name": "DETACHED" }
+            ]
+        });
+        record_call(
+            &ir,
+            "system",
+            Some(&rec),
+            &[("FLAG".to_string(), Bound::Local)],
+            &mut calls,
+        );
+        assert_eq!(
+            calls.args.get("a"),
+            Some(&Arg::Name("FLAG".into(), Bound::Local))
+        );
+        assert_eq!(calls.args.get("b"), Some(&Arg::Lit(Val::Int(-100))));
     }
 
     fn power_states(node: &str) -> Vec<State> {

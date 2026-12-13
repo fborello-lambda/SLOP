@@ -30,8 +30,8 @@ fn help_lists_every_planned_command() {
 
 #[test]
 fn unported_commands_print_plain_not_implemented_yet() {
-    // `report verify` is ported late (C9); update or remove this test when C9 lands.
-    let out = slop_cmd(Path::new("."), &["report", "verify"]);
+    // `prove` is still a stub; update or remove this test once all commands land.
+    let out = slop_cmd(Path::new("."), &["prove"]);
     assert_eq!(out.status.code(), Some(1));
     let msg = text(&out);
     assert!(msg.contains("not implemented yet"), "{msg}");
