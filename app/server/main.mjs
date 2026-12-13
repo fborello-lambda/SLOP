@@ -13,6 +13,7 @@ import { startAppServer } from './http.mjs';
 import { createBenchService } from './bench/service.mjs';
 import { openBenchSerial } from './bench/serial.mjs';
 import { createProjectApi } from './project.mjs';
+import { createFlashApi } from './flash.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const cfg = readConfig({ env: process.env, root });
@@ -58,7 +59,7 @@ await bench.start();
 
 let app;
 try {
-  app = await startAppServer({ hub, publicDir: cfg.publicDir, api: { ...createProjectApi({ projects: cfg.projects }), ...apply.api }, streams: { '/api/bench/stream': bench.stream }, host: cfg.host, port: cfg.port });
+  app = await startAppServer({ hub, publicDir: cfg.publicDir, api: { ...createProjectApi({ projects: cfg.projects }), ...createFlashApi({ projects: cfg.projects }), ...apply.api }, streams: { '/api/bench/stream': bench.stream }, host: cfg.host, port: cfg.port });
 } catch (err) {
   const why = err.code === 'EADDRINUSE' ? `port ${cfg.port} is in use: stop the other program, or set PORT` : err.message;
   console.error(`could not start the SLOP app: ${why}`);

@@ -124,3 +124,78 @@ fn check_surfaces_runtime_error_instead_of_reporting_violation() {
         "expected Quint runtime error diagnostics:\n{out_text}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn check_exhaustive_runs_quint_verify_and_warns_on_constants_above_budget() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let project = tempfile::tempdir().unwrap();
+    copy_dir(Path::new(FIXTURE), project.path());
+
+    // Add a BLDC-style constant above the step budget.
+    let spec_path = project.path().join("quint/thermostat/system_v2.qnt");
+    let orig = fs::read_to_string(&spec_path).unwrap();
+    fs::write(
+        &spec_path,
+        orig.replace(
+            "module system {",
+            "module system {\n  pure val MIN_PULSES = 50",
+        ),
+    )
+    .unwrap();
+
+    // Fake `quint` script that succeeds on `typecheck`, `test`, and `verify` (unless FAKE_VIOLATE=1).
+    let fake_quint = project.path().join("fake-quint");
+    let log_file = project.path().join("quint.log");
+    fs::write(
+        &fake_quint,
+        format!(
+            "#!/bin/sh\necho \"$@\" >> \"{}\"\nif [ \"$1\" = \"verify\" ] && [ \"$FAKE_VIOLATE\" = \"1\" ]; then\n  echo \"error: Invariant violated\" >&2\n  exit 1\nfi\nexit 0\n",
+            log_file.display()
+        ),
+    )
+    .unwrap();
+    let mut perms = fs::metadata(&fake_quint).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&fake_quint, perms).unwrap();
+
+    // Exhaustive holds + bound warning + JSON mode field.
+    let ok = slop(
+        project.path(),
+        &fake_quint,
+        &["check", "--exhaustive", "--max-steps", "10", "--json"],
+    );
+    assert_eq!(ok.status.code(), Some(0), "{}", text(&ok));
+    let stderr = String::from_utf8_lossy(&ok.stderr);
+    assert!(
+        stderr.contains("MIN_PULSES = 50") && stderr.contains("exceeds max_steps (10)"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("exhaustive up to 10 steps"), "{stderr}");
+    let v: serde_json::Value = serde_json::from_slice(&ok.stdout).unwrap();
+    assert_eq!(v["ok"], true);
+    assert_eq!(v["verdict"], "holds");
+    assert_eq!(v["mode"], "exhaustive");
+    assert_eq!(v["max_steps"], 10);
+
+    let logged = fs::read_to_string(&log_file).unwrap();
+    assert!(
+        logged.contains("verify quint/thermostat/system_v2.qnt --invariant=safe --max-steps=10"),
+        "{logged}"
+    );
+
+    // Exhaustive violated -> exit 1, verdict: "violated".
+    let bad = std::process::Command::new(env!("CARGO_BIN_EXE_slop"))
+        .args(["check", "--exhaustive", "--max-steps", "10", "--json"])
+        .current_dir(project.path())
+        .env("QUINT", &fake_quint)
+        .env("FAKE_VIOLATE", "1")
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(1), "{}", text(&bad));
+    let v: serde_json::Value = serde_json::from_slice(&bad.stdout).unwrap();
+    assert_eq!(v["ok"], false);
+    assert_eq!(v["verdict"], "violated");
+    assert_eq!(v["mode"], "exhaustive");
+}
