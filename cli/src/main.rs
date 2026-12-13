@@ -1,0 +1,215 @@
+#[allow(dead_code)] // Used by subcommands ported in later issues.
+mod config;
+#[allow(dead_code)] // Used by subcommands ported in later issues.
+mod exit;
+#[allow(dead_code)] // Used by subcommands ported in later issues.
+mod proc;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use anyhow::Result;
+use clap::{Args, Parser, Subcommand};
+
+use config::QuintSettings;
+
+#[derive(Parser)]
+#[command(name = "slop", version, about = "Spec, Logic, Observe, Prove")]
+pub struct Cli {
+    /// System spec to use instead of the one in slop.toml
+    #[arg(long, global = true, value_name = "FILE")]
+    pub spec: Option<PathBuf>,
+
+    /// Manifest to read [default: the nearest slop.toml in this or a parent directory]
+    #[arg(long, global = true, value_name = "FILE")]
+    pub config: Option<PathBuf>,
+
+    #[command(subcommand)]
+    pub command: Cmd,
+}
+
+#[derive(Subcommand)]
+pub enum Cmd {
+    /// Typecheck the spec, run its tests and check the invariant
+    Check(RunArgs),
+    /// Write a trace that violates the invariant, and its LARP script, to quint/traces/
+    Trace {
+        #[command(flatten)]
+        run: RunArgs,
+        /// Write only the LARP script of this ITF trace, from the spec that made it
+        #[arg(long, value_name = "ITF", conflicts_with_all = ["max_samples", "max_steps"])]
+        itf: Option<PathBuf>,
+    },
+    /// Prove an invariant with Lean through Quint's Veil backend (beta)
+    Prove {
+        /// Invariant to prove [default: prove.invariant or invariant in slop.toml]
+        #[arg(long, value_name = "NAME")]
+        invariant: Option<String>,
+        /// Lean proof file checked with `quint verify --backend=veil --proofs`
+        #[arg(long, value_name = "FILE")]
+        proofs: Option<PathBuf>,
+        /// Check `--inductive-invariant` with Veil's SMT backend (ignores prove.proofs)
+        #[arg(long)]
+        inductive: bool,
+        /// Search for an inductive invariant with Veil `#updr` (`--synthesize-invariant`)
+        #[arg(long)]
+        synthesize: bool,
+    },
+    /// Check a custom KiCad board (ERC, DRC, parity, SVG export)
+    Hw {
+        #[command(subcommand)]
+        command: HwCmd,
+    },
+    /// Write the logic of every node, the plant model and the diagrams
+    Gen {
+        /// Generate one node only
+        #[arg(long, value_name = "NODE")]
+        node: Option<String>,
+        /// Fail if a committed generated file is stale
+        #[arg(long)]
+        check: bool,
+    },
+    /// Build the firmware of a node or the bench, and copy the images to out/<node>/
+    Build {
+        #[arg(value_name = "NODE|bench")]
+        target: String,
+        /// Print the manifest, or the build errors, as one JSON object on stdout
+        #[arg(long)]
+        json: bool,
+    },
+    /// Boot the image in out/<node>/ in esp-emu and check that the app comes up
+    Emu {
+        #[arg(value_name = "NODE|bench")]
+        target: String,
+        /// Seconds to wait for the ready line in emu.toml
+        #[arg(long, default_value_t = 60)]
+        timeout: u32,
+    },
+    /// List serial ports and chip IDs
+    Devices,
+    /// Replay a trace on the node logic
+    Replay {
+        #[command(subcommand)]
+        command: ReplayCmd,
+    },
+    /// Replay a trace on the real boards through the bench
+    Larp {
+        /// LARP script, or the ITF trace next to it
+        trace: PathBuf,
+        /// Serial port of the bench board
+        #[arg(long, value_name = "PORT")]
+        bench: String,
+    },
+    /// Send an app image to a node over its console port, into the running app
+    Ota {
+        /// Node name from slop.toml
+        node: String,
+        /// Serial port of the node, best a /dev/serial/by-id path
+        #[arg(long, value_name = "PORT")]
+        port: String,
+        /// App image: the app .bin from the build, not merged.bin
+        image: PathBuf,
+        /// Print the board's log lines to stderr during the transfer
+        #[arg(long)]
+        log: bool,
+    },
+    /// Sign or verify the test report of one board
+    Report {
+        #[command(subcommand)]
+        command: ReportCmd,
+    },
+    /// Serve the pipeline steps as MCP tools on stdio
+    Mcp,
+}
+
+#[derive(Subcommand)]
+pub enum HwCmd {
+    /// Run KiCad ERC, DRC with schematic/PCB parity, and export SVGs
+    Check {
+        #[arg(value_name = "NODE")]
+        node: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum ReplayCmd {
+    /// Run the trace on the node logic, built for this computer
+    Host {
+        trace: PathBuf,
+        #[arg(long, value_name = "NODE")]
+        node: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum ReportCmd {
+    /// Write and sign the report of one board
+    Sign {
+        #[arg(long, value_name = "NODE")]
+        node: String,
+    },
+    /// Check a signed report
+    Verify,
+}
+
+#[derive(Args)]
+pub struct RunArgs {
+    /// Simulation runs [default: quint.max_samples in slop.toml, else 10000]
+    #[arg(long, value_name = "N")]
+    pub max_samples: Option<u32>,
+    /// Steps per run. Cover every timeout in the spec [default: quint.max_steps in slop.toml, else 100]
+    #[arg(long, value_name = "N")]
+    pub max_steps: Option<u32>,
+}
+
+impl RunArgs {
+    #[allow(dead_code)] // Used by `check` and `trace`.
+    pub fn settings(&self, base: QuintSettings) -> QuintSettings {
+        QuintSettings {
+            max_samples: self.max_samples.unwrap_or(base.max_samples),
+            max_steps: self.max_steps.unwrap_or(base.max_steps),
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(&cli) {
+        Ok(()) => exit::Code::Ok.into(),
+        Err(err) => {
+            eprintln!("error: {err:#}");
+            exit::code(&err).into()
+        }
+    }
+}
+
+fn run(cli: &Cli) -> Result<()> {
+    // Each slice replaces its stub arm with `<module>::run(...)`.
+    match &cli.command {
+        Cmd::Check(_) => Err(exit::not_implemented()),
+        Cmd::Trace { .. } => Err(exit::not_implemented()),
+        Cmd::Prove { .. } => Err(exit::not_implemented()),
+        Cmd::Hw { .. } => Err(exit::not_implemented()),
+        Cmd::Gen { .. } => Err(exit::not_implemented()),
+        Cmd::Build { .. } => Err(exit::not_implemented()),
+        Cmd::Emu { .. } => Err(exit::not_implemented()),
+        Cmd::Devices => Err(exit::not_implemented()),
+        Cmd::Replay { .. } => Err(exit::not_implemented()),
+        Cmd::Larp { .. } => Err(exit::not_implemented()),
+        Cmd::Ota { .. } => Err(exit::not_implemented()),
+        Cmd::Report { .. } => Err(exit::not_implemented()),
+        Cmd::Mcp => Err(exit::not_implemented()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::Cli;
+
+    #[test]
+    fn cli_definition_is_valid() {
+        Cli::command().debug_assert();
+    }
+}

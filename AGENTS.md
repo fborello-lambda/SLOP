@@ -20,7 +20,7 @@ The commands below show the planned interface. No command exists yet.
 `slop larp` replays the script on the boards.
 If a command is missing, add it with the name shown here, in the same pull request.
 Do not invent a second name for it.
-A missing command or stub exits non-zero with `not implemented yet` and the issue number.
+A missing command or stub exits non-zero with `not implemented yet`.
 
 ## Agent files
 
@@ -312,6 +312,18 @@ slop ota <node> --port <port> <app.bin>             # serial OTA into the runnin
 slop report sign --node <node> | verify             # signed report for one board
 slop mcp                                            # MCP server on stdio
 ```
+
+### Exit codes
+
+Defined once in `cli/src/exit.rs` (`exit::Code`):
+
+| Code | Variant | Meaning |
+| --- | --- | --- |
+| `0` | `Code::Ok` | Command succeeded. |
+| `1` | `Code::Fail` | Failure: invariant violation on `check`, no violation on `trace`, stale file on `gen --check`, replay/LARP fail, OTA refused/failed before `END`, or runtime/config error. |
+| `2` | `Code::Usage` | Invalid CLI arguments (reserved for `clap`). |
+| `3` | `Code::NoVerdict` | Outcome could not be decided: `slop larp` incomplete/setup error, `slop replay host` node restart, or `slop ota` state unknown after `END`. |
+| `<n>` | `Code::Child(n)` | Non-zero exit code forwarded from a child tool such as `quint` or `idf.py` (`0` maps to `1`). |
 
 `quint run` is not seeded, so `slop trace` writes a new trace each time. `slop trace --itf <trace>` writes only the script of a committed trace.
 
