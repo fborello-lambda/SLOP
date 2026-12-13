@@ -33,7 +33,7 @@ if has '^(cli/|Cargo\.(toml|lock)$|firmware/common/slop_ota/)'; then
 fi
 
 for pkg in app landing-page; do
-  has "^$pkg/" || continue
+  has "^($pkg/|package\.json$|pnpm-(lock|workspace)\.yaml$)" || continue
   if [ ! -f "$pkg/package.json" ]; then continue
   elif [ ! -d "$pkg/node_modules" ]; then skip "$pkg: run pnpm install"
   else
@@ -46,7 +46,9 @@ if has '^(quint/|slop\.toml$)'; then
   slop=$(find_slop)
   if [ ! -f slop.toml ]; then skip "slop check: no slop.toml yet"
   elif [ -z "$slop" ]; then skip "slop check: build slop first (cargo build)"
-  else "$slop" check || bad "slop check"
+  else
+    echo "slop check with $slop"
+    "$slop" check || bad "slop check"
   fi
 fi
 

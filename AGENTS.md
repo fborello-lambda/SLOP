@@ -615,11 +615,12 @@ Native blocked-by links show which item waits for which.
 | Slice | Label | Owns |
 | --- | --- | --- |
 | A spec core | `slice:a` | `quint/`, `slop.toml` and its schema, `Cargo.toml`, `Cargo.lock`, `cli/Cargo.toml`, `cli/src/main.rs`, `config.rs`, `proc.rs`, `quint.rs`, `prove.rs`, `cli/src/generate/`, `cli/src/replay/`, `cli/tests/common/`, the Quint pin in `package.json` |
-| B firmware | `slice:b` | `firmware/common/`, `firmware/controller/`, `firmware/tank/`, `firmware/cistern/`, every `emu.toml`, `cli/src/build.rs`, `emu.rs`, `ota.rs`, the flash and OTA scripts in `.agents/skills/boards/` |
-| C bench and evidence | `slice:c` | `firmware/bench/`, `cli/src/larp/`, `hw.rs`, `devices.rs`, `report.rs`, `hardware/`, `mechanical/`, the bench scripts in `.agents/skills/boards/`, the Bench serial log and Report sections of this file |
+| B firmware | `slice:b` | `firmware/common/`, `firmware/controller/`, `firmware/tank/`, `firmware/cistern/`, every `emu.toml`, `cli/src/build.rs`, `emu.rs`, `ota.rs`, and in `.agents/skills/boards/`: `ota_slot.py`, `reset_sensors.py`, `serial_tap.py`, `flash-page/` |
+| C bench and evidence | `slice:c` | `firmware/bench/`, `cli/src/larp/`, `hw.rs`, `devices.rs`, `report.rs`, `hardware/`, `mechanical/`, and in `.agents/skills/boards/`: `bench_cmd.py`, `espnow_stats.py`, `fault_test.steps`; the Bench serial log and Report sections of this file |
 | D app | `slice:d` | `app/`, `app-skills/`, `landing-page/`, `cli/src/mcp/`, the `app` and `landing-page` entries of `pnpm-workspace.yaml` |
 
 `../slop-ref` next to your clone holds read-only reference code.
+Clone it from the link the team shares, at the commit the team names.
 Read it to port an item. Never push to it.
 Each item issue names the reference paths and what to improve.
 
@@ -648,6 +649,9 @@ The labels `must`, `should` and `nice` give the priority. Work on `must` first.
 ### Shared files
 
 - **`cli/src/main.rs`.** Slice A owns it. Every other slice adds one enum variant and one match arm that calls `<module>::run`. Put all other code in the module.
+- **`cli/Cargo.toml`.** Slice A owns it. Other slices add their own dependency lines. On a conflict, keep both.
+- **New files in `cli/src/`.** A new module belongs to the slice that creates it.
+- **Status, Toolchain and Commands in this file.** Each slice edits only the lines of its own commands and tools. On a conflict, keep both.
 - **`cli/tests/`.** One test file per area, for example `cli/tests/larp.rs`. Shared helpers live in `cli/tests/common/mod.rs`, owned by A.
 - **Test fixtures.** A owns `cli/tests/fixtures/thermostat/` and `diagrams/`. B owns `idf_build/`. C owns `hardware/` and the LARP fixtures.
 - **Root files.** `README.md`, `.gitignore`, `.gitattributes`, `.githooks/`, the root `package.json` and the skills outside `.agents/skills/boards/` have no owner. Change them in a small pull request of their own, or as one line in the pull request that needs it. On a conflict, keep both sides.
@@ -692,7 +696,7 @@ Use [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
 <footer>
 ```
 
-- Types: `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `ci`, `chore`, `perf`.
+- Types: `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `ci`, `chore`, `perf`. Use `ci` for the git hooks and local check scripts.
 - Scope: the part you changed: `quint`, `cli`, `app`, `app-skills`, `landing-page`, `controller`, `tank`, `cistern`, `bench`, `common`, `hardware`, `mechanical`. Leave it out when the change touches many parts.
 - Subject: imperative mood, lower case, no period, at most 50 characters.
 - Body: wrap at 72 columns. Say what changed and why, not how.
@@ -729,8 +733,9 @@ An item that does not exist yet skips its check. For example, item 5 skips until
 This repo has no GitHub Actions and no other cloud CI. Do not add a workflow file.
 Git hooks in `.githooks/` are the CI. `pnpm install` turns them on with `git config core.hooksPath .githooks`.
 
-- `pre-commit` checks the staged files in a few seconds: no secret or key, `cargo fmt --check` for Rust, `quint typecheck` for Quint, a syntax check for JavaScript and Python, and `slop gen --check` when `slop` exists.
-- `pre-push` runs the tests of the parts that changed against `origin/main`: `cargo clippy` and `cargo test` for Rust, `pnpm --filter <package> test` for `app` and `landing-page`.
+- `pre-commit` checks the staged files in a few seconds: no secret or key, `cargo fmt --check` for Rust, `quint typecheck` for Quint, a syntax check for JavaScript and Python, and `slop gen --check` when a spec, the manifest, the generator or a generated file changes.
+- `pre-push` runs the tests of the parts that changed against `origin/main`: `cargo clippy` and `cargo test` for Rust, `pnpm --filter <package> test` for `app` and `landing-page`, and `slop check` when a spec or the manifest changes.
+- The hooks print which `slop` binary they run. Rebuild it after a rebase.
 - A missing tool prints `skip:` and the reason. A hook never passes or fails silently.
 - Keep tests lean. Run the minimal useful check first: build, then the fast tests of the part you changed. Add a test only when it guards a hard rule or a v0 interface.
 - `--no-verify` is for a draft pull request only. Never merge a pull request whose last push skipped the hooks.

@@ -137,7 +137,7 @@ It adds an `id` when the JSON has none. It exits 1 if an ack is missing or `ok:f
 
 ## Bench faults, pump and SIM
 
-Issue 10. All of it lives in `firmware/bench` (`faults.c`, `sim.c`, `main.c`).
+Slice C owns it. All of it lives in `firmware/bench` (`faults.c`, `sim.c`, `main.c`).
 
 | Command | Effect |
 | --- | --- |

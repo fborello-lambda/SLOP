@@ -30,7 +30,8 @@ Traps it handles:
 
 What it does NOT do:
 - It is not an OTA transport. The app never receives the image; esptool writes
-  flash from the ROM bootloader. Issue 24 owns the real OTA path.
+  flash from the ROM bootloader. The `slop ota` item of slice B owns the
+  real OTA path.
 - It never touches eFuses, the bootloader or the partition table.
 """
 import argparse
