@@ -66,12 +66,23 @@ function sameSecret(given, secret) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-function cookie(req, name) {
+// Every value of the cookie: a page on another port of this host can add a second one with the same name.
+function cookies(req, name) {
+  const out = [];
   for (const part of (req.headers.cookie ?? '').split(';')) {
     const at = part.indexOf('=');
-    if (at > 0 && part.slice(0, at).trim() === name) return part.slice(at + 1).trim();
+    if (at > 0 && part.slice(0, at).trim() === name) out.push(part.slice(at + 1).trim());
   }
-  return null;
+  return out;
+}
+
+// A bad request line such as `//` does not parse. It must not take the server down.
+function parseUrl(req) {
+  try {
+    return new URL(req.url, 'http://x');
+  } catch {
+    return null;
+  }
 }
 
 function bearer(req) {
@@ -119,12 +130,13 @@ function serveStatic(root, pathname, res, head) {
 // api: a map from a path under /api/ to `async (url) => value`. The value is sent as JSON, or as bytes
 // when it is a Buffer. A handler throws an error with `status: 404` for data that does not exist.
 export async function startAppServer({ hub, publicDir, api = {}, host = '127.0.0.1', port = 5173, token = randomBytes(32).toString('hex'), heartbeatMs = HEARTBEAT_MS }) {
+  if (typeof token !== 'string' || token.length < 16) throw new Error('the session token must be a string of at least 16 characters');
   const root = resolve(publicDir);
   let allowedHosts = new Set();
   let cookieName = 'slop_session';
   let launchCode = null;
 
-  const hasToken = (req) => sameSecret(cookie(req, cookieName), token) || sameSecret(bearer(req), token);
+  const hasToken = (req) => cookies(req, cookieName).some((c) => sameSecret(c, token)) || sameSecret(bearer(req), token);
 
   // The launch link: trade the one-time code for the session cookie, then leave the code behind.
   function launch(req, res, code) {
@@ -151,9 +163,10 @@ export async function startAppServer({ hub, publicDir, api = {}, host = '127.0.0
     }
   }
 
-  const server = createServer((req, res) => {
-    const url = new URL(req.url, 'http://x');
+  async function answer(req, res) {
+    const url = parseUrl(req);
     const head = req.method === 'HEAD';
+    if (!url) return send(res, 400, 'bad request\n');
     if (req.method !== 'GET' && !head) return send(res, 405, 'method not allowed\n');
     if (!allowedHosts.has(req.headers.host)) return send(res, 403, 'forbidden host\n');
     if (url.pathname === '/' && url.searchParams.has('launch')) return launch(req, res, url.searchParams.get('launch'));
@@ -165,16 +178,25 @@ export async function startAppServer({ hub, publicDir, api = {}, host = '127.0.0
     if (Object.hasOwn(VENDOR, url.pathname)) return serveFile(VENDOR[url.pathname](), res, head, TYPES['.js']);
     if (url.pathname.startsWith('/api/')) return serveApi(url, res, head);
     return serveStatic(root, url.pathname, res, head);
+  }
+
+  const server = createServer((req, res) => {
+    answer(req, res).catch(() => {
+      if (res.headersSent) res.destroy();
+      else send(res, 500, 'server error\n');
+    });
   });
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD });
   server.on('upgrade', (req, socket, head) => {
-    const url = new URL(req.url, 'http://x');
+    // Node listens for no socket errors during an upgrade. A reset here must not end the process.
+    socket.on('error', () => {});
+    const url = parseUrl(req);
     const origin = req.headers.origin;
     // A browser always sends Origin on a WebSocket. Another site's page fails here even with the cookie.
     const originOk = origin === undefined || [...allowedHosts].some((h) => origin === `http://${h}`);
-    if (url.pathname !== '/ws' || !allowedHosts.has(req.headers.host) || !originOk || !hasToken(req)) {
-      socket.end('HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
+    if (url?.pathname !== '/ws' || !allowedHosts.has(req.headers.host) || !originOk || !hasToken(req)) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n', () => socket.destroy());
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {

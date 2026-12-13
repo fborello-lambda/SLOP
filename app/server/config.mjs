@@ -1,5 +1,5 @@
 // Backend configuration: the environment, the slop binary and the MCP config that runs `slop mcp`.
-import { accessSync, constants } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, isAbsolute, join, resolve } from 'node:path';
 
 export const DEFAULT_HOST = '127.0.0.1';
@@ -32,7 +32,7 @@ export function readConfig({ env = process.env, root }) {
 function isExecutable(file) {
   try {
     accessSync(file, constants.X_OK);
-    return true;
+    return statSync(file).isFile();
   } catch {
     return false;
   }
@@ -48,7 +48,8 @@ export function findSlopBin({ root, env = process.env }) {
   }
   const exe = process.platform === 'win32' ? 'slop.exe' : 'slop';
   const places = [join(root, 'target/debug', exe), join(root, 'target/release', exe)];
-  for (const dir of (env.PATH ?? '').split(delimiter)) if (dir) places.push(join(dir, exe));
+  // An empty or relative PATH entry means the current folder. Skip it.
+  for (const dir of (env.PATH ?? '').split(delimiter)) if (isAbsolute(dir)) places.push(join(dir, exe));
   const found = places.find(isExecutable);
   if (found) return found;
   throw new Error('slop binary not found: run `cargo build -p slop`, or set SLOP_BIN to a built slop');

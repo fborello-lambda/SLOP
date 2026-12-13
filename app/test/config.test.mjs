@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_HOST, DEFAULT_PORT, TURN_TIMEOUT_MS, findSlopBin, mcpConfig, readConfig } from '../server/config.mjs';
 
@@ -50,6 +50,12 @@ test('findSlopBin takes SLOP_BIN, then the cargo target folders, then PATH', (t)
   const own = program(join(root, 'own', EXE));
   assert.equal(findSlopBin({ root, env: { ...env, SLOP_BIN: own } }), own);
   assert.equal(findSlopBin({ root, env: { ...env, SLOP_BIN: `own/${EXE}` } }), own, 'a relative SLOP_BIN is relative to the repo');
+});
+
+test('findSlopBin skips a folder named slop and a relative PATH entry', (t) => {
+  const root = tempRoot(t);
+  mkdirSync(join(root, 'target/debug', EXE), { recursive: true });
+  assert.throws(() => findSlopBin({ root, env: { PATH: ['', '.', 'bin'].join(delimiter) } }), /slop binary not found/);
 });
 
 test('a missing slop binary is a clear error, never a cargo run', (t) => {

@@ -34,7 +34,7 @@ export function createHub() {
     try {
       reply({ ...(await fn(m)), type: 'ok' });
     } catch (err) {
-      reply({ type: 'error', message: err.message });
+      reply({ type: 'error', message: err?.message ?? String(err) });
     }
   }
 

@@ -21,7 +21,14 @@ hub.status('slop', () => slopBin !== null);
 // Message types of parts that are not built yet. Each part replaces its line when it lands.
 for (const [type, issue] of [['chat', 37], ['cancel', 37], ['reset', 37], ['apply', 41], ['bench_cmd', 43]]) hub.handle(type, notYet(issue));
 
-const app = await startAppServer({ hub, publicDir: cfg.publicDir, host: cfg.host, port: cfg.port });
+let app;
+try {
+  app = await startAppServer({ hub, publicDir: cfg.publicDir, host: cfg.host, port: cfg.port });
+} catch (err) {
+  const why = err.code === 'EADDRINUSE' ? `port ${cfg.port} is in use: stop the other program, or set PORT` : err.message;
+  console.error(`could not start the SLOP app: ${why}`);
+  process.exit(1);
+}
 console.log(`SLOP app on ${app.url}`);
 console.log(`Open this link once: ${app.launchUrl()}`);
 
@@ -34,7 +41,7 @@ if (process.stdin.isTTY) {
 
 let closing = false;
 async function shutdown(code) {
-  if (closing) return;
+  if (closing) process.exit(1); // a second Ctrl-C does not wait
   closing = true;
   prompt?.close();
   await app.close();

@@ -11,6 +11,7 @@ import { createHub, notYet } from '../server/hub.mjs';
 import { startAppServer } from '../server/http.mjs';
 
 const TOKEN = 'test-token-0123456789';
+const WRONG = 'test-token-012345678X'; // same length, so the compare itself decides
 const AUTH = { authorization: `Bearer ${TOKEN}` };
 
 async function setup(t) {
@@ -19,10 +20,14 @@ async function setup(t) {
   mkdirSync(pub);
   writeFileSync(join(pub, 'index.html'), '<!doctype html><title>SLOP</title>');
   writeFileSync(join(pub, 'app.js'), 'console.log(1)');
+  writeFileSync(join(pub, '.hidden'), 'no');
   writeFileSync(join(root, 'secret.txt'), 'no');
   const hub = createHub();
   hub.status('slop', () => true);
   hub.handle('echo', async (m) => ({ text: m.text }));
+  hub.handle('boom', async () => {
+    throw 'not an Error';
+  });
   hub.handle('chat', notYet(37));
   const api = {
     '/api/thing': async (url) => ({ name: url.searchParams.get('name') }),
@@ -80,15 +85,15 @@ test('every route refuses a request with no token', async (t) => {
   const { app } = await setup(t);
   for (const path of ROUTES) {
     assert.equal((await get(app, path)).status, 401, path);
-    assert.equal((await get(app, path, { authorization: 'Bearer wrong-token-0123456789' })).status, 401, `${path} with a wrong token`);
-    assert.equal((await get(app, path, { cookie: `${app.cookieName}=wrong` })).status, 401, `${path} with a wrong cookie`);
+    assert.equal((await get(app, path, { authorization: `Bearer ${WRONG}` })).status, 401, `${path} with a wrong token`);
+    assert.equal((await get(app, path, { cookie: `${app.cookieName}=${WRONG}` })).status, 401, `${path} with a wrong cookie`);
   }
   const page = await get(app, '/');
   assert.match(page.body, /one-time link/);
   assert.ok(!page.body.includes(TOKEN));
   assert.equal((await get(app, '/api/status')).body, 'token required\n');
   await assert.rejects(connect(app.wsUrl), /HTTP 403/, 'WebSocket with no token');
-  await assert.rejects(connect(app.wsUrl, { authorization: 'Bearer wrong-token-0123456789' }), /HTTP 403/);
+  await assert.rejects(connect(app.wsUrl, { authorization: `Bearer ${WRONG}` }), /HTTP 403/);
   await assert.rejects(connect(`${app.wsUrl}?token=${TOKEN}`), /HTTP 403/, 'the token does not work in the URL');
   assert.equal((await get(app, `/?token=${TOKEN}`)).status, 401, 'the token does not work in the URL');
 });
@@ -170,6 +175,8 @@ test('the launch link works one time and leaves the token in a cookie', async (t
   const cookie = setCookie.split(';')[0];
   assert.equal((await get(app, '/', { cookie })).status, 200);
   assert.equal((await get(app, '/', { cookie: `other=1; ${cookie}; more=2` })).status, 200);
+  // A page on another port of this host can add a cookie with the same name. It must not lock the user out.
+  assert.equal((await get(app, '/', { cookie: `${app.cookieName}=${WRONG}; ${cookie}` })).status, 200);
   const ws = await connect(app.wsUrl, { cookie, Origin: app.url.replace(/\/$/, '') });
   ws.close();
 
@@ -227,4 +234,17 @@ test('the hub routes a message to its handler and sends events to every browser'
   assert.deepEqual(await a.next((m) => m.req === 5), { type: 'error', message: 'not implemented yet: #37', req: 5 });
   a.send(Buffer.from([1, 2]), { binary: true });
   assert.match((await a.next((m) => m.type === 'error')).message, /text frames/);
+  a.send(JSON.stringify({ type: 'boom', req: 6 }));
+  assert.deepEqual(await a.next((m) => m.req === 6), { type: 'error', message: 'not an Error', req: 6 });
+});
+
+test('a request line that does not parse is refused and the server keeps running', async (t) => {
+  const { app } = await setup(t);
+  for (const path of ['//', '///', '//[', '/\\\\']) assert.equal((await get(app, path, AUTH)).status, 400, path);
+  await assert.rejects(connect(app.wsUrl.replace('/ws', '//'), AUTH), /HTTP 403/);
+  assert.equal((await get(app, '/', AUTH)).status, 200);
+});
+
+test('a short token is refused at start', async () => {
+  await assert.rejects(startAppServer({ hub: createHub(), publicDir: '.', port: 0, token: '' }), /at least 16 characters/);
 });
