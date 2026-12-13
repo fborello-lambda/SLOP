@@ -4,7 +4,7 @@
 // node template with Quint: that takes seconds.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -21,10 +21,12 @@ function fullRoot(dir) {
   const tool = (t, text) => `    #[tool(\n        description = "${text}"\n    )]\n    async fn ${t.name}(&self) {}\n`;
   mkdirSync(join(root, "cli/src/mcp"), { recursive: true });
   writeFileSync(join(root, "cli/src/mcp/mod.rs"), spec.tools.map((t) => tool(t, "Works.")).join("") + spec.not_available.map((t) => tool(t, "Not available yet.")).join(""));
-  const skill = readFileSync(join(here, "quint-spec/SKILL.md"), "utf8");
-  for (const [, path, body] of skill.matchAll(/<!-- source: (\S+) -->\n```quint\n([\s\S]*?)```/g)) {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    appendFileSync(join(root, path), body);
+  for (const dir of readdirSync(here).filter((d) => existsSync(join(here, d, "SKILL.md")))) {
+    const skill = readFileSync(join(here, dir, "SKILL.md"), "utf8");
+    for (const [, path, body] of skill.matchAll(/<!-- source: (\S+) -->\n```quint\n([\s\S]*?)```/g)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      appendFileSync(join(root, path), body);
+    }
   }
   return root;
 }
