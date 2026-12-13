@@ -23,8 +23,9 @@
 //!    that assumes a node stores the input it was given.
 //! 6. Otherwise the input is unknown. Replay runs the logic with several
 //!    values for it and stops with no verdict (exit 3) if the verdict
-//!    changes, so an input that matters is never guessed. A sum-type input
-//!    stops at once, as there is no small set of values to try.
+//!    changes, so an input that matters is never guessed. A replay with an
+//!    unknown input never fails (exit 1) either: it gives no verdict. A
+//!    sum-type input stops at once, as there is no small set of values to try.
 //!
 //! A pick or a variable that does not fit the input also stops with no
 //! verdict (exit 3), with the node, the input, the action and the reason.
@@ -129,7 +130,7 @@ pub fn for_node(
                         ),
                     ));
                 }
-                let entry = format!("{path} ({why})");
+                let entry = format!("{path} in action `{action}` ({why})");
                 if !unknown.contains(&entry) {
                     unknown.push(entry);
                 }
@@ -878,12 +879,25 @@ impl SystemIr {
                             walk.stack.pop();
                             walk.scope = scope;
                         }
-                    } else if let Some(name) = object.get("name").and_then(Value::as_str)
-                        && self.is_node_step(module, name, walk.node)
-                    {
-                        // `C::step` passed as a value: its inputs are built elsewhere.
-                        *walk.found = true;
-                        walk.calls.opaque = true;
+                    } else if let Some(name) = object.get("name").and_then(Value::as_str) {
+                        if self.is_node_step(module, name, walk.node) {
+                            // `C::step` passed as a value: its inputs are built elsewhere.
+                            *walk.found = true;
+                            walk.calls.opaque = true;
+                        } else if object.get("kind").and_then(Value::as_str) == Some("name")
+                            && !walk.scope.iter().any(|(local, _)| local == name)
+                            && let Some(index) = self.resolve(module, name)
+                            && !walk.stack.contains(&index)
+                        {
+                            // A reference to a definition, as in `action step = tick`:
+                            // the action runs its body, so it calls what the body calls.
+                            // A `def` entry such as `val t = ...` only binds `t`.
+                            let scope = std::mem::take(&mut walk.scope);
+                            walk.stack.push(index);
+                            self.walk(&self.defs[index].module, &self.defs[index].body, walk);
+                            walk.stack.pop();
+                            walk.scope = scope;
+                        }
                     }
                     for value in object.values() {
                         self.walk(module, value, walk);
@@ -1307,6 +1321,52 @@ mod tests {
         assert_eq!(ir.resolve("system", "helper"), Some(1));
         // A module that does not define or import `helper` finds nothing.
         assert_eq!(ir.resolve("third", "helper"), None);
+    }
+
+    /// `action step = tick` calls what `tick` calls. A `val t` whose name
+    /// matches the top-level `t` only binds a name: it does not run `t`.
+    #[test]
+    fn a_bare_name_runs_its_definition_but_a_binding_of_the_same_name_does_not() {
+        let call = serde_json::json!({
+            "kind": "app", "opcode": "N::step",
+            "args": [{ "kind": "name", "name": "n" }, { "kind": "name", "name": "i" }],
+        });
+        let ir = |action: Value| SystemIr {
+            defs: vec![
+                Def {
+                    module: "system".into(),
+                    qualifier: "action".into(),
+                    body: call.clone(),
+                },
+                Def {
+                    module: "system".into(),
+                    qualifier: "action".into(),
+                    body: Value::Null,
+                },
+            ],
+            own: BTreeMap::from([
+                (("system".to_string(), "tick".to_string()), 0),
+                (("system".to_string(), "t".to_string()), 0),
+                (("system".to_string(), "other".to_string()), 1),
+            ]),
+            wildcard: BTreeMap::new(),
+            aliases: BTreeMap::from([(
+                ("system".to_string(), "N".to_string()),
+                "node".to_string(),
+            )]),
+            vars: BTreeSet::new(),
+            actions: vec![("system".into(), "step".into(), action)],
+        };
+        let calls = |action: Value| ir(action).scan("node").actions["step"];
+        assert!(calls(serde_json::json!({ "kind": "name", "name": "tick" })));
+        assert!(!calls(serde_json::json!({
+            "kind": "let",
+            "opdef": {
+                "kind": "def", "name": "t", "qualifier": "val",
+                "expr": { "kind": "int", "value": 100 },
+            },
+            "expr": { "kind": "name", "name": "other" },
+        })));
     }
 
     #[test]
