@@ -78,3 +78,9 @@
   .narrow .st text { font-size: 21px; }
   .narrow .dn { font-size: 14px; }
 }
+/* small phones: the drawing fills its sheet and its labels are set larger, so they stay near 12 px */
+@media (max-width: 380px) {
+  .drawing { padding-inline: 0; }
+  .narrow .t-head, .narrow .t-net { font-size: 18px; letter-spacing: 0.02em; }
+  .narrow .t-val { font-size: 23px; }
+}

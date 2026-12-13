@@ -56,3 +56,8 @@
   :root { --page: min(1500px, 100% - 2 * var(--gutter)); }
   html { font-size: 112.5%; }
 }
+
+/* Small phones: a narrower margin, so the bench drawing keeps its lettering readable. */
+@media (max-width: 380px) {
+  :root { --gutter: 10px; }
+}

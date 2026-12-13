@@ -5,7 +5,7 @@
 .mark small { font-size: var(--t-xs); letter-spacing: 0.02em; color: var(--ink-2); margin-left: 14px; }
 .top nav { display: flex; align-items: center; gap: clamp(14px, 2.4vw, 30px); font-size: var(--t-sm); }
 .top nav a { text-decoration: none; padding: 12px 0; }
-.top nav .go { font-size: var(--d-sm); letter-spacing: 0.06em; background: var(--ink); color: var(--sheet); padding: 12px 16px 9px; }
+.top nav .go { font-size: var(--d-sm); letter-spacing: 0.06em; background: var(--ink); color: var(--sheet); padding: 12px 16px 9px; white-space: nowrap; }
 
 @media (hover: hover) {
   .top nav a:hover { text-decoration: underline; }
@@ -16,4 +16,7 @@
 }
 @media (max-width: 720px) {
   .top nav a:not(.go):not(.keep) { display: none; }
+}
+@media (max-width: 380px) {
+  .top nav .go { padding-inline: 10px; }
 }

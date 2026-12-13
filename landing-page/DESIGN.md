@@ -53,6 +53,7 @@ Tokens are in `styles/tokens.css` under `:root`.
 - Two-column sections use 7:5, 5:7 or 1:1 with the gap `--g`.
 - Up to 1200 px wide the hero is one column: headline and button, bench, then the copy.
 - Up to 820 px wide the bench and the diagram use their compact drawings.
+- Up to 380 px wide the page margin is 10 px and the compact bench drawing fills its sheet, so its lettering stays near 12 px.
 - From 1640 px wide and 880 px tall the page is 1500 px wide and the root font size is 18 px, so the hero fills the first screen.
 - The whole bench sheet must fit the first screen at every desktop size. Check it at 1280 by 720, 1440 by 900 and 1920 by 1080.
 
