@@ -168,11 +168,20 @@ impl Harness {
     pub fn run(&self, inputs: &[Vec<Val>]) -> Result<Run> {
         let mut stdin = String::new();
         for input in inputs {
-            for value in input {
-                let n = match value {
-                    Val::Int(n) => i64::from(*n),
-                    Val::Bool(b) => i64::from(*b),
-                    Val::Enum(_) => bail!("an enum input is not supported yet"),
+            for (value, leaf) in input.iter().zip(&self.input) {
+                let n = match (value, &leaf.kind) {
+                    (Val::Int(n), _) => i64::from(*n),
+                    (Val::Bool(b), _) => i64::from(*b),
+                    // Variants are numbered from 0 in spec order, as in the generated C.
+                    (Val::Enum(name), LeafType::Enum(variants)) => {
+                        match variants.iter().position(|v| v == name) {
+                            Some(index) => index as i64,
+                            None => bail!("input `{}` has no variant `{name}`", leaf.path),
+                        }
+                    }
+                    (Val::Enum(name), _) => {
+                        bail!("input `{}` is not a sum type: {name}", leaf.path)
+                    }
                 };
                 let _ = write!(stdin, "{n} ");
             }

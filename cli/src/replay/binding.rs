@@ -12,13 +12,18 @@
 //! `step`. Each input of such a node comes from the first rule that applies:
 //! 1. `now_ms` is the time of the trace state.
 //! 2. A literal in every call of `<node>::step` in the system spec.
-//! 3. A field of the node state with the same name and type: the one rule
+//! 3. A `nondet` name of the action, read from `mbt::nondetPicks` of the
+//!    trace state that the step made.
+//! 4. A system variable, read from the trace state before the step: the
+//!    action reads its variables in that state.
+//! 5. A field of the node state with the same name and type: the one rule
 //!    that assumes a node stores the input it was given.
-//! 4. Otherwise the input is unknown. Replay runs the logic with several
-//!    values for it and stops with an error if the verdict changes, so an
-//!    input that matters is never guessed.
+//! 6. Otherwise the input is unknown. Replay runs the logic with several
+//!    values for it and stops with no verdict (exit 3) if the verdict
+//!    changes, so an input that matters is never guessed. A sum-type input
+//!    stops at once, as there is no small set of values to try.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -42,7 +47,8 @@ pub struct Binding {
     pub outputs: Vec<(String, String)>,
     /// Output fields with no variable in the trace. Replay does not compare them.
     pub unmatched: Vec<String>,
-    /// Inputs that nothing in the trace or the spec gives. See rule 4.
+    /// Inputs that nothing in the trace or the spec gives, each with the
+    /// reason. See rule 6.
     pub unknown: Vec<String>,
     node: String,
     feed: Feed,
@@ -61,7 +67,11 @@ enum Source {
     NowMs,
     State(String, LeafType),
     Const(Val),
-    Unknown(LeafType),
+    /// `nondet` name, and the path inside the picked value.
+    Pick(String, String, LeafType),
+    /// System variable, and the path inside its value.
+    Var(String, String, LeafType),
+    Unknown(LeafType, String),
 }
 
 /// Values tried for an unknown input, one per replay.
@@ -85,12 +95,19 @@ pub fn for_node(
     }
     let state_var = state_var(trace, node, state)?;
     let scan = SystemIr::load(quint, spec)?.scan(node);
-    let feed = feed(node, input, state, &scan.literals)?;
+    let vars: BTreeSet<String> = trace.states[0]
+        .keys()
+        .filter(|name| !name.starts_with("mbt::"))
+        .cloned()
+        .collect();
+    let feed = feed(node, input, state, &scan, &vars)?;
     let unknown = match &feed {
         Feed::Steps { inputs } => inputs
             .iter()
-            .filter(|(_, source)| matches!(source, Source::Unknown(_)))
-            .map(|(path, _)| path.clone())
+            .filter_map(|(path, source)| match source {
+                Source::Unknown(_, why) => Some(format!("{path} ({why})")),
+                _ => None,
+            })
             .collect(),
         Feed::Controller { .. } => Vec::new(),
     };
@@ -164,8 +181,17 @@ impl Binding {
                         Source::State(path, kind) => read_path(node_state, path, kind)
                             .ok_or_else(|| anyhow!("cannot read `{path}` in the node state"))?,
                         Source::Const(value) => value.clone(),
-                        Source::Unknown(LeafType::Bool) => Val::Bool(fill % 2 == 1),
-                        Source::Unknown(_) => Val::Int(FILLS[fill % FILLS.len()]),
+                        Source::Pick(name, rest, kind) => {
+                            read_path(itf::nondet_pick(next, name)?, rest, kind).ok_or_else(
+                                || anyhow!("the pick `{name}` does not fit input `{path}`"),
+                            )?
+                        }
+                        Source::Var(name, rest, kind) => read_path(var(prev, name)?, rest, kind)
+                            .ok_or_else(|| {
+                                anyhow!("the variable `{name}` does not fit input `{path}`")
+                            })?,
+                        Source::Unknown(LeafType::Bool, _) => Val::Bool(fill % 2 == 1),
+                        Source::Unknown(..) => Val::Int(FILLS[fill % FILLS.len()]),
                     };
                     values.push((path.clone(), value));
                 }
@@ -179,7 +205,8 @@ fn feed(
     node: &str,
     input: &[Leaf],
     state: &[Leaf],
-    literals: &BTreeMap<String, Option<Val>>,
+    scan: &Scan,
+    vars: &BTreeSet<String>,
 ) -> Result<Feed> {
     let mut sensors = Vec::new();
     for leaf in input {
@@ -203,23 +230,53 @@ fn feed(
 
     let mut inputs = Vec::new();
     for leaf in input {
+        let (top, rest) = leaf.path.split_once('.').unwrap_or((&leaf.path, ""));
+        let arg = scan.args.get(top);
+        let name = match arg {
+            Some(Arg::Name(name)) => Some(name),
+            _ => None,
+        };
         let source = if leaf.path == "now_ms" {
             Source::NowMs
-        } else if let Some(Some(value)) = literals.get(&leaf.path) {
+        } else if let Some(Arg::Lit(value)) = arg
+            && rest.is_empty()
+        {
             Source::Const(value.clone())
+        } else if let Some(name) = name.filter(|name| scan.nondets.contains(*name)) {
+            Source::Pick(name.clone(), rest.to_string(), leaf.kind.clone())
+        } else if let Some(name) =
+            name.filter(|name| vars.contains(*name) && !scan.locals.contains(*name))
+        {
+            Source::Var(name.clone(), rest.to_string(), leaf.kind.clone())
         } else if let Some(field) = state
             .iter()
             .find(|field| field.path == leaf.path && same_kind(&field.kind, &leaf.kind))
         {
             Source::State(field.path.clone(), field.kind.clone())
-        } else if matches!(leaf.kind, LeafType::Enum(_)) {
-            bail!(
-                "node `{node}`: input `{}` is a sum type that the system spec does not \
-                 give as a literal. Replay cannot derive it",
-                leaf.path
-            );
         } else {
-            Source::Unknown(leaf.kind.clone())
+            let why = match arg {
+                Some(Arg::Name(name)) => format!(
+                    "`{name}` is a value the action computes, not a system variable or a \
+                     nondet pick"
+                ),
+                Some(Arg::Lit(_)) | Some(Arg::Expr) => {
+                    "the step call computes it, it is not a system variable or a nondet pick"
+                        .to_string()
+                }
+                Some(Arg::Mixed) => format!("the calls of `{node}::step` pass different values"),
+                None => "the system spec does not pass it as a field of a record".to_string(),
+            };
+            if matches!(leaf.kind, LeafType::Enum(_)) {
+                return Err(exit::error(
+                    exit::Code::NoVerdict,
+                    format!(
+                        "node `{node}`: cannot bind the sum-type input `{}`: {why}. Replay \
+                         cannot judge this node",
+                        leaf.path
+                    ),
+                ));
+            }
+            Source::Unknown(leaf.kind.clone(), why)
         };
         inputs.push((leaf.path.clone(), source));
     }
@@ -366,7 +423,7 @@ fn read_state(value: &Value, leaves: &[Leaf]) -> Option<Vec<Val>> {
 
 fn read_path(record: &Value, path: &str, kind: &LeafType) -> Option<Val> {
     let mut value = record;
-    for part in path.split('.') {
+    for part in path.split('.').filter(|part| !part.is_empty()) {
         value = value.get(part)?;
     }
     match kind {
@@ -501,12 +558,28 @@ struct SystemIr {
     actions: Vec<(String, String, Value)>,
 }
 
+/// What the calls of the node's `step` pass for one input field.
+#[derive(Clone, Debug, PartialEq)]
+enum Arg {
+    /// The same literal in every call.
+    Lit(Val),
+    /// The same bare name in every call.
+    Name(String),
+    /// Another expression.
+    Expr,
+    /// Calls that disagree.
+    Mixed,
+}
+
 #[derive(Default)]
 struct Scan {
     actions: BTreeMap<String, bool>,
-    /// Literal value of each input field, in every call of the node's `step`.
-    /// `None`: the field is not a literal, or two calls disagree.
-    literals: BTreeMap<String, Option<Val>>,
+    /// What every call of the node's `step` passes for each input field.
+    args: BTreeMap<String, Arg>,
+    /// Names bound with `nondet` in the actions and what they call.
+    nondets: BTreeSet<String>,
+    /// Names bound with `val` there. Such a name hides a system variable.
+    locals: BTreeSet<String>,
     /// A call whose input is not a record literal: its fields are unknown.
     opaque: bool,
 }
@@ -614,7 +687,7 @@ impl SystemIr {
             *entry |= found;
         }
         if scan.opaque {
-            scan.literals.clear();
+            scan.args.clear();
         }
         scan
     }
@@ -635,6 +708,15 @@ impl SystemIr {
                 }
             }
             Value::Object(object) => {
+                if object.get("kind").and_then(Value::as_str) == Some("let")
+                    && let Some(name) = object["opdef"]["name"].as_str()
+                {
+                    if object["opdef"]["qualifier"] == "nondet" {
+                        scan.nondets.insert(name.to_string());
+                    } else {
+                        scan.locals.insert(name.to_string());
+                    }
+                }
                 if let Some(opcode) = object.get("opcode").and_then(Value::as_str) {
                     if self.is_node_step(module, opcode, node) {
                         *found = true;
@@ -670,7 +752,7 @@ impl SystemIr {
     }
 }
 
-/// Notes the literals of one call `<node>::step(state, input)`.
+/// Notes what one call `<node>::step(state, input)` passes.
 fn record_call(input: Option<&Value>, scan: &mut Scan) {
     let Some(input) = input else {
         scan.opaque = true;
@@ -685,22 +767,25 @@ fn record_call(input: Option<&Value>, scan: &mut Scan) {
         let Some(field) = pair[0]["value"].as_str() else {
             continue;
         };
-        let literal = match pair[1]["kind"].as_str() {
-            Some("bool") => pair[1]["value"].as_bool().map(Val::Bool),
-            Some("int") => pair[1]["value"]
+        let value = &pair[1]["value"];
+        let arg = match pair[1]["kind"].as_str() {
+            Some("bool") => value.as_bool().map(|b| Arg::Lit(Val::Bool(b))),
+            Some("int") => value
                 .as_i64()
                 .and_then(|n| i32::try_from(n).ok())
-                .map(Val::Int),
+                .map(|n| Arg::Lit(Val::Int(n))),
+            Some("name") => pair[1]["name"].as_str().map(|n| Arg::Name(n.to_string())),
             _ => None,
-        };
-        scan.literals
+        }
+        .unwrap_or(Arg::Expr);
+        scan.args
             .entry(field.to_string())
             .and_modify(|seen| {
-                if *seen != literal {
-                    *seen = None;
+                if *seen != arg {
+                    *seen = Arg::Mixed;
                 }
             })
-            .or_insert(literal);
+            .or_insert(arg);
     }
 }
 
@@ -751,7 +836,8 @@ mod tests {
                 leaf("cistern_at_ms", LeafType::Int),
                 leaf("cistern", LeafType::Int),
             ],
-            &BTreeMap::new(),
+            &Scan::default(),
+            &BTreeSet::new(),
         )
         .unwrap();
         assert!(matches!(controller, Feed::Controller { .. }));
@@ -760,10 +846,17 @@ mod tests {
     #[test]
     fn an_input_comes_from_a_literal_or_the_state_and_is_otherwise_unknown() {
         // `has_temp: true` is a literal in the call. `temp` is stored in the state.
-        let literals = BTreeMap::from([("has_temp".to_string(), Some(Val::Bool(true)))]);
-        let Feed::Steps { inputs } =
-            feed("heater", &heater_input(), &heater_state(), &literals).unwrap()
-        else {
+        let mut scan = Scan::default();
+        scan.args
+            .insert("has_temp".into(), Arg::Lit(Val::Bool(true)));
+        let Feed::Steps { inputs } = feed(
+            "heater",
+            &heater_input(),
+            &heater_state(),
+            &scan,
+            &BTreeSet::new(),
+        )
+        .unwrap() else {
             panic!("heater is not a controller");
         };
         assert!(matches!(inputs[0].1, Source::NowMs));
@@ -772,13 +865,43 @@ mod tests {
 
         // Without the literal, and with no `temp` in the state, nothing is guessed.
         let state = vec![heater_state().remove(0)];
+        let scan = Scan::default();
         let Feed::Steps { inputs } =
-            feed("heater", &heater_input(), &state, &BTreeMap::new()).unwrap()
+            feed("heater", &heater_input(), &state, &scan, &BTreeSet::new()).unwrap()
         else {
             panic!("heater is not a controller");
         };
-        assert!(matches!(inputs[1].1, Source::Unknown(LeafType::Bool)));
-        assert!(matches!(inputs[2].1, Source::Unknown(LeafType::Int)));
+        assert!(matches!(inputs[1].1, Source::Unknown(LeafType::Bool, _)));
+        assert!(matches!(inputs[2].1, Source::Unknown(LeafType::Int, _)));
+    }
+
+    #[test]
+    fn an_input_named_after_a_system_variable_or_a_pick_is_read_from_the_trace() {
+        // `{ has_temp: sensor_ok, temp: reading }`: `sensor_ok` is a system
+        // variable, `reading` a `nondet` pick of the action.
+        let mut scan = Scan::default();
+        scan.args
+            .insert("has_temp".into(), Arg::Name("sensor_ok".into()));
+        scan.args.insert("temp".into(), Arg::Name("reading".into()));
+        scan.nondets.insert("reading".into());
+        let vars = BTreeSet::from(["sensor_ok".to_string()]);
+        let state = vec![heater_state().remove(0)];
+        let Feed::Steps { inputs } = feed("heater", &heater_input(), &state, &scan, &vars).unwrap()
+        else {
+            panic!("heater is not a controller");
+        };
+        assert!(
+            matches!(&inputs[1].1, Source::Var(name, _, LeafType::Bool) if name == "sensor_ok")
+        );
+        assert!(matches!(&inputs[2].1, Source::Pick(name, _, LeafType::Int) if name == "reading"));
+
+        // A `val` that shadows the variable is not the variable.
+        scan.locals.insert("sensor_ok".into());
+        let Feed::Steps { inputs } = feed("heater", &heater_input(), &state, &scan, &vars).unwrap()
+        else {
+            panic!("heater is not a controller");
+        };
+        assert!(matches!(&inputs[1].1, Source::Unknown(LeafType::Bool, _)));
     }
 
     #[test]
@@ -792,9 +915,9 @@ mod tests {
         };
         record_call(Some(&call(true)), &mut scan);
         record_call(Some(&call(true)), &mut scan);
-        assert_eq!(scan.literals["has_temp"], Some(Val::Bool(true)));
+        assert_eq!(scan.args["has_temp"], Arg::Lit(Val::Bool(true)));
         record_call(Some(&call(false)), &mut scan);
-        assert_eq!(scan.literals["has_temp"], None);
+        assert_eq!(scan.args["has_temp"], Arg::Mixed);
     }
 
     #[test]

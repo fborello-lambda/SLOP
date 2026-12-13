@@ -404,11 +404,16 @@ fn replay(
         match &divergence {
             None => divergence = Some(found),
             Some(first) if *first == found => {}
-            Some(_) => bail!(
-                "the verdict for node `{node}` depends on the input(s) {}, which neither the \
-                 trace nor the system spec gives. Replay cannot judge this node",
-                binding.unknown.join(", ")
-            ),
+            Some(_) => {
+                return Err(crate::exit::error(
+                    crate::exit::Code::NoVerdict,
+                    format!(
+                        "the verdict for node `{node}` depends on the input(s) {}, which neither \
+                         the trace nor the system spec gives. Replay cannot judge this node",
+                        binding.unknown.join(", ")
+                    ),
+                ));
+            }
         }
     }
     let divergence = divergence.unwrap_or(None);
