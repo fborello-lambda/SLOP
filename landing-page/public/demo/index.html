@@ -3,10 +3,10 @@
 <head>
 <script>
   // The page can be at /demo or at /demo/ (a host with clean URLs drops the slash), and the relative
-  // paths below only work from the folder. So on http(s) the base is the folder itself.
-  if (location.protocol !== 'file:') {
+  // paths below only work from the folder. Without the slash the base is the folder itself.
+  if (location.protocol !== 'file:' && !/\/$|\.html$/.test(location.pathname)) {
     const base = document.createElement('base');
-    base.href = '/demo/';
+    base.href = `${location.pathname}/`;
     document.head.prepend(base);
   }
 </script>
