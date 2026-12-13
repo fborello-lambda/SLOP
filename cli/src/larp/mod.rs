@@ -1,6 +1,7 @@
 //! Replay a LARP script on the bench and judge the boards against the trace.
 
 pub mod bench;
+pub mod fake;
 pub mod itf;
 pub mod judge;
 pub mod script;
@@ -136,9 +137,8 @@ pub fn run_cli(
     let script: Script = serde_json::from_str(&script_text)
         .with_context(|| format!("invalid LARP script {}", script_path.display()))?;
 
-    verify_bench_port(&project, &bench_port)?;
-
-    let modes = load_node_modes(&project, &quint, &spec)?;
+    let rendered = generate::render(&project, &quint, &spec, None)?;
+    let modes = extract_node_modes(&rendered);
     let host = compute_host_expectation(&project, &quint, &spec, &itf_path)?;
     let expected_nodes: Vec<String> = project
         .manifest
@@ -147,17 +147,27 @@ pub fn run_cli(
         .map(|n| n.name.clone())
         .collect();
 
-    let log_path = serial_log_path(&project.root, &script_path);
-    let mut link = SerialLink::open(&bench_port).map_err(|err| {
-        exit::error(
-            exit::Code::NoVerdict,
-            format!("cannot open bench port {bench_port}: {err:#}"),
-        )
-    })?;
+    let mut link: Box<dyn Link> = if bench_port == "fake" {
+        Box::new(fake::FakeBenchLink::spawn(&rendered).map_err(|err| {
+            exit::error(
+                exit::Code::NoVerdict,
+                format!("cannot start fake bench: {err:#}"),
+            )
+        })?)
+    } else {
+        verify_bench_port(&project, &bench_port)?;
+        Box::new(SerialLink::open(&bench_port).map_err(|err| {
+            exit::error(
+                exit::Code::NoVerdict,
+                format!("cannot open bench port {bench_port}: {err:#}"),
+            )
+        })?)
+    };
 
+    let log_path = serial_log_path(&project.root, &script_path);
     let stop = install_ctrlc_flag();
     let summary = run_with_link(
-        &mut link,
+        link.as_mut(),
         &script,
         modes,
         &expected_nodes,
@@ -820,21 +830,16 @@ fn serial_log_path(root: &Path, script_path: &Path) -> PathBuf {
         .join(format!("{name}.serial.log"))
 }
 
-fn load_node_modes(
-    project: &Project,
-    quint: &Quint,
-    spec: &Path,
-) -> Result<BTreeMap<String, Vec<String>>> {
-    let rendered = generate::render(project, quint, spec, None)?;
+fn extract_node_modes(rendered: &[generate::Rendered]) -> BTreeMap<String, Vec<String>> {
     let mut modes = BTreeMap::new();
     for item in rendered {
         let state_rec = &item.module.records[item.module.state];
         if let Some((_, Ty::Enum(enum_idx))) = state_rec.fields.iter().find(|(n, _)| n == "mode") {
             let variants = item.module.enums[*enum_idx].variants.clone();
-            modes.insert(item.label, variants);
+            modes.insert(item.label.clone(), variants);
         }
     }
-    Ok(modes)
+    modes
 }
 
 fn compute_host_expectation(
