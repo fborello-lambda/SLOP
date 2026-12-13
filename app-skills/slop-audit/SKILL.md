@@ -39,6 +39,8 @@ Skip code outside the generator subset of the `quint-spec` skill:
 Write down, for each candidate:
 
 - the file and the function that decide the output
+- the chip, because an ESP32-S3 or ESP32-C3 firmware can boot in the
+  Espressif emulator
 - the inputs, in integer units (for example `°C`, `mV`, `ms`)
 - the actuator and the state that is safe for it
 - the hazard, in one sentence
@@ -75,8 +77,10 @@ In `slop.toml`:
 - `spec` names the v2 system spec. Pass v1 with the `spec` parameter.
 - Set `lang = "c"` on every node. A C++ or Rust firmware can link the C
   logic: `logic.h` has `extern "C"` guards.
-- `target` accepts only `esp32s3` and `esp32c3`. If the audited chip is
-  another one, use `esp32s3` and tell the user that it is a placeholder.
+- `target` accepts only `esp32s3` and `esp32c3`. If the audited firmware
+  runs on one of them, use that chip. Then the fixed firmware can boot in the
+  Espressif emulator. For any other chip, use `esp32s3` and tell the user
+  that it is a placeholder.
 - Set each node `project` to a folder of its own, for example `slop/<node>`.
 - Add the `[bench]` table with `module`, `target` and `project`, for example
   `slop/bench`. `generate` writes the plant model there.
@@ -173,6 +177,23 @@ Give the user:
 - the generated files
 - what the model leaves out (floats, drivers, timing below one tick)
 
+Then draft the upstream issue from [report_template.md](report_template.md).
+The maintainers do not know SLOP, so keep it short and plain:
+
+- Put the bug, the file and line, and the steps to reproduce first.
+- Write the steps as a user of the device would do them, not as spec actions.
+- Put the model check in its fold. Paste only the lines of the `check`
+  output that show the violation, and only the trace fields that matter.
+- Keep the "Generated logic" fold only when you offer the generated code as
+  the fix. Otherwise remove it.
+- Keep the "Emulator" fold only when the firmware runs on an ESP32-S3 or an
+  ESP32-C3 and the user booted the fixed firmware with `slop emu`. You have
+  no emulator tool, so ask the user for the ready line.
+- End with the stamp line. Take the `slop` version and the spec sha256 from
+  the first line of the generated logic file.
+- Use no SLOP terms outside the folds: no v1, v2, node, plant or LARP.
+
+Show the draft to the user.
 Never post an issue or a pull request to the audited repo yourself.
 The user decides.
 
