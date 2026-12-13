@@ -60,6 +60,27 @@ The browser sends these messages over `/ws`. `project` is a project id from `/ap
 
 `node app/scripts/smoke-chat.mjs "<launch link>" "hello"` sends one message to a running backend and prints the events. A turn of a real agent spends tokens of your account.
 
+## Stages
+
+The page lists every stage of the pipeline in one rail: chat, diagram, spec, logic, hardware, build, flash, LARP, proof and report.
+Every stage always shows a status. A stage with no backend yet says "not yet" and names its issue.
+
+- A status comes from two places: what the backend finds on disk (`/api/stages`) and the results of the agent's `slop` tool calls in this chat. A new result turns the later results stale.
+- The page only reads the project. It reads files that `slop.toml` names and files under `out/`, never a path outside the project folder and never through a symlink.
+- The diagram stage shows reference diagrams of the demo, marked as such, until `slop gen` writes `out/gen/*.dot`.
+- The hardware stage shows the SVG files of `out/hardware/<node>/` and the `hardware_sha256` of `out/<node>/manifest.json`.
+- The proof stage shows `spec`, `scope`, `result` and `beta` of `out/proof.json` as the file gives them.
+- On a phone the page has one column: the rail picks the chat or one stage. On a wide screen the chat stays next to the stage.
+
+To look at every stage without an agent, a build or a board:
+
+```sh
+node app/scripts/demo-ui.mjs                        # demo data, port 5199, prints a launch link
+node app/scripts/screenshot.mjs "<launch link>" out/ui
+```
+
+`screenshot.mjs` needs Chrome, Chromium or Edge (`CHROME=<path>`). It saves one picture per stage at desktop and at phone width, prints the status of each stage, and fails when a stage has no status or the page is wider than the screen.
+
 ## Files
 
 | Path | Content |
@@ -70,4 +91,8 @@ The browser sends these messages over `/ws`. `project` is a project id from `/ap
 | `server/config.mjs` | Environment, the projects, the `slop` binary, the MCP config, the agent's tools and prompt. |
 | `server/agents/` | The adapter registry, the one adapter, the session of one chat and the pool with one session per project. |
 | `server/lines.mjs` | Splits a stream into lines. |
-| `public/` | The page. A placeholder until the stage rail lands (#40). |
+| `server/project.mjs` | Read-only project data for the stages, under `/api/`. |
+| `server/reference/` | Reference diagrams of the demo, shown until `slop gen` writes diagrams. |
+| `public/app.js`, `public/ui/` | The page: state and backend calls in `app.js`, views without state in `ui/`. |
+| `public/lib/` | Decisions of the page with no DOM, with tests: stage status, reconnect, SVG cleaning. |
+| `scripts/` | `demo-ui.mjs` and `screenshot.mjs` for the page, `smoke-chat.mjs` for one chat message. |

@@ -1,0 +1,137 @@
+// The stage rail. Every stage always has a status. It comes from two places: what the backend finds on
+// disk (/api/stages), and the results of the agent's slop tool calls in this chat. A tool_call and its
+// tool_result share an id, and the first line of the result text is "<tool>: <verdict>". When a stage
+// gets a new result, every later stage that had one turns stale: its input changed. Pure: no DOM.
+
+// `notYet` is the issue that builds the stage. Until then the stage says so, and shows no empty panel.
+export const STAGES = [
+  { id: 'chat', label: 'Chat' },
+  { id: 'diagram', label: 'Diagram' },
+  { id: 'spec', label: 'Spec' },
+  { id: 'logic', label: 'Logic' },
+  { id: 'hardware', label: 'Hardware' },
+  { id: 'build', label: 'Build' },
+  { id: 'flash', label: 'Flash', notYet: 42 },
+  { id: 'larp', label: 'LARP', notYet: 43 },
+  { id: 'proof', label: 'Proof', beta: true },
+  { id: 'report', label: 'Report', notYet: 44 },
+];
+
+export const STATUS_TEXT = {
+  ready: 'ready',
+  sample: 'reference',
+  todo: 'not run',
+  off: 'off',
+  notyet: 'not yet',
+  running: 'running',
+  pass: 'done',
+  fail: 'failed',
+  stale: 'stale, run again',
+};
+
+// slop mcp tool -> the stage its result belongs to.
+export const TOOL_STAGE = {
+  ask_user: 'chat',
+  check: 'spec',
+  trace: 'spec',
+  generate: 'logic',
+  generate_check: 'logic',
+  build: 'build',
+  replay_host: 'larp',
+  larp: 'larp',
+  report_sign: 'report',
+  report_verify: 'report',
+};
+
+// `slop trace` looks for a violation to replay. On the project spec it reports "holds" as an error,
+// which is not a failed check. So its result is only a note on the stage.
+const NOTE_ONLY = new Set(['trace']);
+const HAS_RESULT = new Set(['pass', 'fail']);
+const order = (id) => STAGES.findIndex((s) => s.id === id);
+
+// "./quint//a.qnt" and "quint/a.qnt" name the same spec.
+export function normSpec(p) {
+  if (typeof p !== 'string') return null;
+  const parts = [];
+  for (const seg of p.replace(/\\/g, '/').split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') parts.pop();
+    else parts.push(seg);
+  }
+  return parts.join('/');
+}
+
+// "check: holds" -> { tool: "check", verdict: "holds" }.
+export function parseResultHead(text) {
+  const first = String(text ?? '').split('\n', 1)[0];
+  const m = /^([a-z_]+): (.+)$/.exec(first);
+  return m ? { tool: m[1], verdict: m[2].trim() } : null;
+}
+
+/** The results of this chat: { results: { [stage]: { status, verdict, note } }, calls }. */
+export function initialResults() {
+  return { results: {}, calls: {} };
+}
+
+function setResult(state, id, patch) {
+  const results = { ...state.results, [id]: { verdict: null, note: null, ...state.results[id], ...patch } };
+  for (const s of STAGES.slice(order(id) + 1)) {
+    if (HAS_RESULT.has(results[s.id]?.status)) results[s.id] = { ...results[s.id], status: 'stale' };
+  }
+  return { ...state, results };
+}
+
+// projectSpec is the spec in slop.toml. A check of another spec (the demo's v1, which must fail) is a
+// note. It does not set the result of the stage.
+export function reduceResults(state, msg, { projectSpec = null } = {}) {
+  if (msg?.type === 'reconnected' || (msg?.type === 'agent' && msg.event?.type === 'reset')) {
+    // A turn that a lost connection or a reset cut never sends its tool_result.
+    const results = {};
+    for (const [id, r] of Object.entries(state.results)) if (r.status !== 'running') results[id] = r;
+    return { results: msg.type === 'reconnected' ? results : {}, calls: {} };
+  }
+  if (msg?.type !== 'agent') return state;
+  const e = msg.event ?? {};
+  if (e.type === 'tool_call' && e.server === 'slop' && TOOL_STAGE[e.tool]) {
+    const stage = TOOL_STAGE[e.tool];
+    const spec = typeof e.input?.spec === 'string' ? normSpec(e.input.spec) : null;
+    const side = spec !== null && projectSpec !== null && spec !== normSpec(projectSpec);
+    const calls = { ...state.calls, [e.id]: { tool: e.tool, stage, spec, side } };
+    if (side || NOTE_ONLY.has(e.tool)) return { ...state, calls };
+    return { calls, results: { ...state.results, [stage]: { verdict: null, note: null, ...state.results[stage], status: 'running' } } };
+  }
+  if (e.type === 'tool_result' && state.calls[e.id]) {
+    const call = state.calls[e.id];
+    const calls = { ...state.calls };
+    delete calls[e.id];
+    const head = parseResultHead(e.text);
+    if (call.side || NOTE_ONLY.has(call.tool)) {
+      const verdict = head?.verdict ?? (e.ok ? 'ok' : 'error');
+      const note = call.side ? `${call.tool} on ${call.spec}: ${verdict}` : `${call.tool}: ${verdict}`;
+      return { calls, results: { ...state.results, [call.stage]: { status: null, verdict: null, ...state.results[call.stage], note } } };
+    }
+    // A stub tool of slop mcp answers "not implemented yet". That is no failure of the stage.
+    if (/not implemented yet|is not available yet/.test(String(e.text ?? ''))) {
+      const results = { ...state.results };
+      delete results[call.stage];
+      return { calls, results };
+    }
+    return setResult({ ...state, calls }, call.stage, { status: e.ok ? 'pass' : 'fail', verdict: head?.verdict ?? null, note: call.tool });
+  }
+  return state;
+}
+
+/**
+ * What the rail shows for each stage: a result of this chat wins over what is on disk.
+ * `disk` is the answer of /api/stages: { [stage]: { status, note } }. `agent` is null when the agent is off.
+ */
+export function stageViews(disk, live, { agent = null } = {}) {
+  return STAGES.map((s, i) => {
+    const d = s.id === 'chat' ? { status: agent ? 'ready' : 'off', note: agent ? `agent ${agent}` : 'the agent is off' } : disk?.[s.id] ?? null;
+    const r = live.results[s.id];
+    // A stage that is not built yet stays "not yet", also when a tool of it ran in the chat.
+    const status = s.notYet ? 'notyet' : r?.status ?? d?.status ?? 'todo';
+    const notes = [r?.verdict, r?.note, r?.status && !s.notYet ? null : d?.note].filter(Boolean);
+    return { ...s, n: i + 1, status, text: STATUS_TEXT[status] ?? status, note: notes.join(', ') };
+  });
+}

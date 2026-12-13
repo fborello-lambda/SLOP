@@ -37,12 +37,13 @@ export const MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
 export const HEARTBEAT_MS = 30 * 1000;
 export const COOKIE_MAX_AGE_S = 7 * 24 * 60 * 60;
 
-// viz.js compiles WebAssembly, and inline style attributes draw the plant levels.
+// viz.js compiles WebAssembly, and inline style attributes draw the plant levels. A board drawing is
+// shown as an image from a blob, where its SVG can run no script.
 const CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
+  "img-src 'self' data: blob:",
   "connect-src 'self'",
   "object-src 'none'",
   "base-uri 'none'",
