@@ -60,11 +60,23 @@ impl BoardMap {
     pub fn parse(text: &str) -> Result<Self> {
         let mut raw: BTreeMap<String, BoardEntry> =
             serde_json::from_str(text).context("expected JSON object mapping board names")?;
+        let mut seen_macs: HashMap<String, String> = HashMap::new();
+        let mut seen_by_ids: Vec<(String, String)> = Vec::new();
+        let mut seen_ports: Vec<(String, String)> = Vec::new();
         for (name, entry) in &mut raw {
             if let Some(mac) = entry.mac.take() {
                 let norm = normalize_mac(&mac)
                     .with_context(|| format!("board `{name}` has invalid MAC `{mac}`"))?;
+                if let Some(prev) = seen_macs.insert(norm.clone(), name.clone()) {
+                    bail!("duplicate MAC `{norm}` in boards map: used by `{prev}` and `{name}`");
+                }
                 entry.mac = Some(norm);
+            }
+            if let Some(by_id) = entry.by_id.as_deref() {
+                check_unique_board_path(&mut seen_by_ids, "by_id", name, by_id)?;
+            }
+            if let Some(port) = entry.port.as_deref() {
+                check_unique_board_path(&mut seen_ports, "port", name, port)?;
             }
             if let Some(chip) = entry.chip.take() {
                 let norm = normalize_chip(&chip);
@@ -89,22 +101,45 @@ impl BoardMap {
             .map(|(name, _)| name.as_str())
     }
 
+    /// Finds the board name matching either `by_id` (checked first across all entries) or `port`.
     pub fn board_for_port(&self, port: &str, by_id: Option<&str>) -> Option<&str> {
-        self.0
-            .iter()
-            .find(|(_, entry)| {
-                entry_matches_port(entry, port)
-                    || by_id.is_some_and(|b| entry_matches_port(entry, b))
+        let find_by = |candidate: &str, use_by_id_field: bool| {
+            self.0.iter().find_map(|(name, entry)| {
+                let field = if use_by_id_field {
+                    entry.by_id.as_deref()
+                } else {
+                    entry.port.as_deref()
+                };
+                path_matches_opt(field, candidate).then_some(name.as_str())
             })
-            .map(|(name, _)| name.as_str())
+        };
+        if let Some(by_id) = by_id
+            && let Some(name) = find_by(by_id, true).or_else(|| find_by(by_id, false))
+        {
+            return Some(name);
+        }
+        find_by(port, true).or_else(|| find_by(port, false))
     }
 }
 
-fn entry_matches_port(entry: &BoardEntry, candidate: &str) -> bool {
-    [entry.port.as_deref(), entry.by_id.as_deref()]
-        .into_iter()
-        .flatten()
-        .any(|p| p == candidate || same_device_path(p, candidate))
+fn check_unique_board_path(
+    seen: &mut Vec<(String, String)>,
+    field: &str,
+    board: &str,
+    path: &str,
+) -> Result<()> {
+    if let Some((prev, _)) = seen
+        .iter()
+        .find(|(_, existing)| existing == path || same_device_path(existing, path))
+    {
+        bail!("duplicate {field} `{path}` in boards map: used by `{prev}` and `{board}`");
+    }
+    seen.push((board.to_string(), path.to_string()));
+    Ok(())
+}
+
+fn path_matches_opt(field: Option<&str>, candidate: &str) -> bool {
+    field.is_some_and(|p| p == candidate || same_device_path(p, candidate))
 }
 
 fn same_device_path(a: &str, b: &str) -> bool {
@@ -204,8 +239,15 @@ pub fn mac_from_by_id(path: &str) -> Option<String> {
 /// Returns true when a port or `by-id` path identifies a WCH CH34x USB-UART bridge (`usb-1a86_*`).
 pub fn is_ch34x_by_id(path: &str) -> bool {
     let base = path_basename(path);
-    base.len() >= CH34X_BY_ID_PREFIX.len()
-        && base[..CH34X_BY_ID_PREFIX.len()].eq_ignore_ascii_case(CH34X_BY_ID_PREFIX)
+    base.as_bytes()
+        .get(..CH34X_BY_ID_PREFIX.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(CH34X_BY_ID_PREFIX.as_bytes()))
+}
+
+/// Returns true when a macOS serial path identifies a WCH USB-UART bridge (`cu.wchusbserial*` / `tty.wchusbserial*`).
+pub fn is_macos_wch_port(path: &str) -> bool {
+    let base = path_basename(path).to_ascii_lowercase();
+    base.starts_with("cu.wchusbserial") || base.starts_with("tty.wchusbserial")
 }
 
 /// Result returned by probing one port with `esptool chip_id`.
@@ -294,13 +336,22 @@ pub trait Prober {
 /// Live prober backed by `esptool`.
 pub struct EsptoolProber;
 
+/// Prober that never invokes `esptool` (used when `SLOP_DEVICES_NO_PROBE` is set on `slop devices`).
+struct NoopProber;
+
+impl Prober for NoopProber {
+    fn probe(&self, _port: &str) -> Result<Option<ProbeResult>> {
+        Ok(None)
+    }
+}
+
 enum EsptoolInvocation {
     Direct(PathBuf),
     PythonModule(PathBuf),
 }
 
 impl EsptoolProber {
-    fn find_invocation() -> Result<Option<EsptoolInvocation>> {
+    fn find_invocation() -> Result<Option<(EsptoolInvocation, bool)>> {
         let env_val = env::var_os("ESPTOOL").filter(|v| !v.is_empty());
         let path_var = env::var_os("PATH");
         if env_val.is_some() {
@@ -312,15 +363,15 @@ impl EsptoolProber {
                 path_var,
                 "Set ESPTOOL to a valid esptool binary",
             )?;
-            return Ok(Some(EsptoolInvocation::Direct(prog)));
+            return Ok(Some((EsptoolInvocation::Direct(prog), true)));
         }
         for bin in ["esptool.py", "esptool"] {
             if let Ok(prog) = proc::locate(bin, "ESPTOOL", None, [], path_var.clone(), "") {
-                return Ok(Some(EsptoolInvocation::Direct(prog)));
+                return Ok(Some((EsptoolInvocation::Direct(prog), false)));
             }
         }
         if let Ok(py) = proc::locate("python3", "PYTHON3", None, [], path_var, "") {
-            return Ok(Some(EsptoolInvocation::PythonModule(py)));
+            return Ok(Some((EsptoolInvocation::PythonModule(py), false)));
         }
         Ok(None)
     }
@@ -328,10 +379,7 @@ impl EsptoolProber {
 
 impl Prober for EsptoolProber {
     fn probe(&self, port: &str) -> Result<Option<ProbeResult>> {
-        if env::var_os("SLOP_DEVICES_NO_PROBE").is_some_and(|v| v == "1" || v == "true") {
-            return Ok(None);
-        }
-        let Some(inv) = Self::find_invocation()? else {
+        let Some((inv, explicit_override)) = Self::find_invocation()? else {
             return Ok(None);
         };
         let mut cmd = match inv {
@@ -343,8 +391,12 @@ impl Prober for EsptoolProber {
             }
         };
         cmd.args(["--port", port, "--after", "hard_reset", "chip_id"]);
-        let Ok(out) = proc::output(&mut cmd) else {
-            return Ok(None);
+        let out = match proc::output(&mut cmd) {
+            Ok(out) => out,
+            Err(err) if explicit_override => {
+                return Err(err).with_context(|| format!("failed to run ESPTOOL on {port}"));
+            }
+            Err(_) => return Ok(None),
         };
         if !out.status.success() {
             return Ok(None);
@@ -417,6 +469,10 @@ fn filter_and_enrich_ports(
                 .and_then(|canon| target_to_by_id.get(&canon).cloned())
         });
 
+        if matches!(info.port_type, SerialPortType::BluetoothPort) {
+            continue;
+        }
+
         let (is_usb, vid, pid, serial, product, manufacturer) = match info.port_type {
             SerialPortType::UsbPort(u) => (
                 true,
@@ -463,7 +519,7 @@ pub fn discover_devices(
     raw_ports: &[RawPort],
     boards: Option<&BoardMap>,
     prober: &dyn Prober,
-) -> Vec<Device> {
+) -> Result<Vec<Device>> {
     let mut devices = Vec::with_capacity(raw_ports.len());
     for raw in raw_ports {
         let passive_mac = raw.by_id.as_deref().and_then(mac_from_by_id).or_else(|| {
@@ -482,9 +538,11 @@ pub fn discover_devices(
         let mut chip = None;
         let mut chip_id = passive_mac;
 
-        if chip_id.is_none() || (is_known_esp_vid(raw.vid) || passive_board.is_some()) {
+        if (chip.is_none() || chip_id.is_none())
+            && (is_known_esp_vid(raw.vid) || raw.vid.is_none() || passive_board.is_some())
+        {
             let probe_target = raw.by_id.as_deref().unwrap_or(raw.port.as_str());
-            if let Ok(Some(res)) = prober.probe(probe_target) {
+            if let Some(res) = prober.probe(probe_target)? {
                 if res.chip.is_some() {
                     chip = res.chip;
                 }
@@ -518,7 +576,7 @@ pub fn discover_devices(
             mismatch,
         });
     }
-    devices
+    Ok(devices)
 }
 
 fn detect_mismatch(
@@ -605,7 +663,8 @@ pub fn verify_board_identity(
 
     if expected_board == "bench"
         && (is_ch34x_by_id(port)
-            || by_id.is_some_and(is_ch34x_by_id)
+            || is_macos_wch_port(port)
+            || by_id.is_some_and(|b| is_ch34x_by_id(b) || is_macos_wch_port(b))
             || dev.is_some_and(|d| d.vid == Some(VID_WCH)))
     {
         bail!(
@@ -637,10 +696,14 @@ pub fn verify_board_identity(
         if let Some(exp) = expected_mac {
             bail!(
                 "cannot verify identity of `{expected_board}` on {port}: \
-                 {BOARDS_FILE} expects chip_id {exp}, but probing failed"
+                 {BOARDS_FILE} expects chip_id {exp}, but probing failed \
+                 (is esptool installed and the board connected?)"
             );
         }
-        bail!("cannot read chip_id on {port} for `{expected_board}`");
+        bail!(
+            "cannot verify identity of `{expected_board}` on {port}: \
+             could not read chip_id (is esptool installed and the board connected?)"
+        );
     };
 
     if let Some(other) = boards.and_then(|b| b.board_for_mac(&got_mac))
@@ -668,14 +731,24 @@ pub fn verify_board_identity(
             .map(normalize_chip)
     });
 
-    if let (Some(got_chip), Some(exp_chip)) = (chip.as_deref(), expected_chip.as_deref())
-        && normalize_chip(got_chip) != normalize_chip(exp_chip)
-    {
-        bail!(
-            "wrong chip on {port} for `{expected_board}`: found {}, expected {}",
-            normalize_chip(got_chip),
-            normalize_chip(exp_chip)
-        );
+    if let Some(exp_chip) = expected_chip.as_deref() {
+        let exp_norm = normalize_chip(exp_chip);
+        match chip.as_deref() {
+            Some(got_chip) if normalize_chip(got_chip) != exp_norm => {
+                bail!(
+                    "wrong chip on {port} for `{expected_board}`: found {}, expected {exp_norm}",
+                    normalize_chip(got_chip)
+                );
+            }
+            None if expected_mac.is_none() => {
+                bail!(
+                    "cannot verify identity of `{expected_board}` on {port}: \
+                     expected chip {exp_norm} and no MAC is pinned in {BOARDS_FILE} \
+                     (is esptool installed and the board connected?)"
+                );
+            }
+            _ => {}
+        }
     }
 
     Ok(VerifiedBoard {
@@ -698,7 +771,13 @@ pub fn run(config: Option<&Path>, json: bool) -> Result<()> {
     };
     let boards = BoardMap::load(&root)?;
     let raw_ports = enumerate_ports()?;
-    let devices = discover_devices(&raw_ports, boards.as_ref(), &EsptoolProber);
+    let no_probe = env::var_os("SLOP_DEVICES_NO_PROBE").is_some_and(|v| v == "1" || v == "true");
+    let prober: &dyn Prober = if no_probe {
+        &NoopProber
+    } else {
+        &EsptoolProber
+    };
+    let devices = discover_devices(&raw_ports, boards.as_ref(), prober)?;
 
     if json {
         println!("{}", serde_json::to_string_pretty(&devices)?);
@@ -874,6 +953,11 @@ mod tests {
         assert!(!is_ch34x_by_id(
             "/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_44:1b:f6:da:eb:58-if00"
         ));
+        assert!(!is_ch34x_by_id("usb-1a86é"));
+        assert!(!is_ch34x_by_id("usb-1a8é_foo"));
+        assert!(is_macos_wch_port("/dev/cu.wchusbserial110"));
+        assert!(is_macos_wch_port("/dev/tty.WCHUSBSerial5738025096"));
+        assert!(!is_macos_wch_port("/dev/cu.usbmodem101"));
     }
 
     #[test]
@@ -919,6 +1003,10 @@ BASE MAC: dc:da:0c:12:34:99
             SerialPortInfo {
                 port_name: "/dev/cu.Bluetooth-Incoming-Port".to_string(),
                 port_type: SerialPortType::Unknown,
+            },
+            SerialPortInfo {
+                port_name: "/dev/cu.usbmodem-bt".to_string(),
+                port_type: SerialPortType::BluetoothPort,
             },
             SerialPortInfo {
                 port_name: "/dev/tty.usbmodem101".to_string(),
@@ -970,7 +1058,7 @@ BASE MAC: dc:da:0c:12:34:99
             ("/dev/cu.wchusbserial110", "esp32s3", "aa:bb:cc:dd:ee:03"),
         ]);
 
-        let devices = discover_devices(&raw, Some(&boards), &prober);
+        let devices = discover_devices(&raw, Some(&boards), &prober).unwrap();
         let found: BTreeMap<&str, (&str, &str)> = devices
             .iter()
             .map(|d| {
@@ -1049,7 +1137,7 @@ BASE MAC: dc:da:0c:12:34:99
             ),
         ]);
 
-        let devices = discover_devices(&raw, Some(&boards), &prober);
+        let devices = discover_devices(&raw, Some(&boards), &prober).unwrap();
         let found: BTreeMap<&str, (&str, &str)> = devices
             .iter()
             .map(|d| {
@@ -1220,6 +1308,19 @@ project = "firmware/bench"
         .to_string();
         assert!(err.contains("CH34x"), "{err}");
 
+        // Controller macOS WCH port path passed as bench (even without boards.json).
+        let err = verify_board_identity(
+            None,
+            Some(&manifest),
+            "bench",
+            "/dev/cu.wchusbserial110",
+            &[],
+            &FailingProber,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("CH34x"), "{err}");
+
         // Controller CH34x bridge from boards.json passed as bench.
         let err = verify_board_identity(
             Some(&boards),
@@ -1232,6 +1333,33 @@ project = "firmware/bench"
         .unwrap_err()
         .to_string();
         assert!(err.contains("controller") && err.contains("bench"), "{err}");
+
+        // Fail closed when no MAC is pinned in boards.json, manifest expects a chip, and esptool fails.
+        let unpinned_c3_device = vec![Device {
+            board: None,
+            chip: None,
+            chip_id: Some("dc:da:0c:12:34:01".into()),
+            port: "/dev/cu.usbmodem102".into(),
+            by_id: None,
+            vid: Some(VID_ESPRESSIF),
+            pid: Some(0x1001),
+            product: None,
+            mismatch: None,
+        }];
+        let err = verify_board_identity(
+            None,
+            Some(&manifest),
+            "bench",
+            "/dev/cu.usbmodem102",
+            &unpinned_c3_device,
+            &FailingProber,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("cannot verify identity") && err.contains("esp32s3"),
+            "{err}"
+        );
 
         // Wrong chip target (esp32s3 on tank which expects esp32c3).
         let wrong_chip =
@@ -1260,5 +1388,120 @@ project = "firmware/bench"
         .unwrap_err()
         .to_string();
         assert!(err.contains("cannot verify identity"), "{err}");
+    }
+
+    #[test]
+    fn skips_probing_non_esp_usb_devices_and_propagates_probe_errors() {
+        struct GuardedProber<'a> {
+            unexpected_port: &'a str,
+            inner: FakeProber,
+        }
+
+        impl Prober for GuardedProber<'_> {
+            fn probe(&self, port: &str) -> Result<Option<ProbeResult>> {
+                assert_ne!(
+                    port, self.unexpected_port,
+                    "unexpected probe of non-ESP USB device on {port}"
+                );
+                self.inner.probe(port)
+            }
+        }
+
+        struct ErrProber;
+
+        impl Prober for ErrProber {
+            fn probe(&self, _port: &str) -> Result<Option<ProbeResult>> {
+                bail!("bad ESPTOOL override")
+            }
+        }
+
+        let raw = vec![
+            RawPort {
+                port: "/dev/ttyACM9".into(),
+                by_id: None,
+                vid: Some(0x2341), // Arduino, not an ESP/bridge VID
+                pid: Some(0x0043),
+                serial: None,
+                product: Some("Arduino Uno".into()),
+                manufacturer: None,
+            },
+            RawPort {
+                port: "/dev/ttyACM0".into(),
+                by_id: None,
+                vid: Some(VID_ESPRESSIF),
+                pid: Some(0x1001),
+                serial: None,
+                product: None,
+                manufacturer: None,
+            },
+            RawPort {
+                port: "/dev/ttyS0".into(),
+                by_id: None,
+                vid: None,
+                pid: None,
+                serial: None,
+                product: None,
+                manufacturer: None,
+            },
+        ];
+
+        let prober = GuardedProber {
+            unexpected_port: "/dev/ttyACM9",
+            inner: FakeProber::new(&[("/dev/ttyACM0", "esp32s3", "44:1b:f6:da:eb:58")]),
+        };
+        let devices = discover_devices(&raw, None, &prober).unwrap();
+        assert_eq!(devices.len(), 3);
+        assert_eq!(devices[0].port, "/dev/ttyACM9");
+        assert!(devices[0].chip.is_none() && devices[0].chip_id.is_none());
+        assert_eq!(devices[1].chip.as_deref(), Some("esp32s3"));
+
+        let err = discover_devices(&raw[1..2], None, &ErrProber)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("bad ESPTOOL override"), "{err}");
+    }
+
+    #[test]
+    fn boards_map_prefers_by_id_and_rejects_duplicates() {
+        let boards = boards_fixture();
+        // `cistern` precedes `tank` alphabetically, and shares the old `/dev/ttyACM`-style port
+        // slot in this synthetic check while `by_id` identifies `tank`.
+        let swapped_ports = BoardMap::parse(
+            r#"{
+              "cistern": {
+                "mac": "DC:DA:0C:12:34:02",
+                "port": "/dev/ttyACM0",
+                "by_id": "/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_dc:da:0c:12:34:02-if00"
+              },
+              "tank": {
+                "mac": "DC:DA:0C:12:34:01",
+                "port": "/dev/ttyACM1",
+                "by_id": "/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_dc:da:0c:12:34:01-if00"
+              }
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            swapped_ports.board_for_port(
+                "/dev/ttyACM0",
+                Some(
+                    "/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_dc:da:0c:12:34:01-if00"
+                ),
+            ),
+            Some("tank")
+        );
+        assert_eq!(
+            boards.board_for_port("/dev/cu.usbmodem102", None),
+            Some("tank")
+        );
+
+        for bad in [
+            r#"{"a": {"mac": "dc:da:0c:12:34:01"}, "b": {"mac": "DCDA0C123401"}}"#,
+            r#"{"a": {"by_id": "/dev/serial/by-id/same"}, "b": {"by_id": "/dev/serial/by-id/same"}}"#,
+            r#"{"a": {"port": "/dev/ttyACM0"}, "b": {"port": "/dev/ttyACM0"}}"#,
+        ] {
+            let err = BoardMap::parse(bad).unwrap_err().to_string();
+            assert!(err.contains("duplicate"), "{err}");
+        }
     }
 }
