@@ -68,7 +68,7 @@ for (const dir of skills) {
     if (!["name", "description"].includes(key)) fail(`${file}: unknown front matter key "${key}"`);
   }
 }
-for (const need of ["slop-pipeline", "hardware-intake", "safety-questions", "quint-spec"]) {
+for (const need of ["slop-pipeline", "hardware-intake", "safety-questions", "quint-spec", "slop-audit"]) {
   if (!skills.includes(need)) fail(`skill ${need} missing`);
 }
 
