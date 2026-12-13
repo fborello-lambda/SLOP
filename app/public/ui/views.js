@@ -28,7 +28,6 @@ export function panelHead(v) {
 
 const NOT_YET = {
   flash: 'This stage will flash the controller and the nodes from Chrome or Edge, and check the MD5 of what the board holds. A person picks the port.',
-  larp: 'This stage will show the live bench log next to the trace step, and replay a trace on the real boards.',
   report: 'This stage will check a signed report against the board: the chip id and the MD5 of the firmware.',
 };
 

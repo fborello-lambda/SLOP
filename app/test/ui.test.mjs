@@ -64,10 +64,10 @@ test('a check of another spec, a trace and a stub tool do not set the result of 
   s = run([call('a', 'report_verify'), result('a', false, 'report_verify is not implemented yet')], opts);
   assert.deepEqual(s.results, {});
 
-  // A host replay belongs to the LARP stage, which is not built: the stage keeps saying so.
+  // A host replay belongs to the LARP stage.
   s = run([call('a', 'replay_host'), result('a', true, 'replay_host: matches')], opts);
   const larp = stageViews(null, s).find((v) => v.id === 'larp');
-  assert.equal(larp.text, 'not yet');
+  assert.notEqual(larp.text, 'not yet');
   assert.match(larp.note, /matches/);
 });
 

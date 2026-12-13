@@ -5,6 +5,7 @@ import { $, h } from './ui/dom.js';
 import { createLink } from './ui/net.js';
 import { railButtons, panelHead, notYetPanel, diagramFigures, specPanel, logicPanel, hardwarePanel, buildPanel, proofPanel } from './ui/views.js';
 import { initialResults, reduceResults, stageViews } from './lib/stages.mjs';
+import { createBenchView } from './ui/bench.js';
 
 const WIDE = matchMedia('(min-width: 900px)');
 
@@ -86,6 +87,7 @@ async function refreshStatus() {
 }
 
 function onServer(m) {
+  if (m.type === 'bench') return bench.add(m.line);
   if (m.type === 'error') return addChat('error', m.message);
   if (m.type !== 'agent' || !m.event) return;
   const id = m.project ?? app.projectId;
@@ -152,7 +154,14 @@ async function boardImage(board, file) {
   return url;
 }
 
+// The bench log lives across redraws of the LARP panel. Commands go through the WebSocket.
+const bench = createBenchView({
+  send: (cmd) => app.link.request({ type: 'bench_cmd', cmd }),
+  load: async () => (await app.link.request({ type: 'bench_log' })).lines,
+});
+
 const LOADERS = {
+  larp: () => bench.show(app.status.bench),
   async diagram() {
     const list = await api('/api/diagrams');
     const v = list.length ? await viz() : null;

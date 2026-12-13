@@ -9,6 +9,8 @@ import { defaultRegistry } from './agents/registry.mjs';
 import { allowedTools, findSlopBin, readConfig, systemPrompt } from './config.mjs';
 import { createHub, notYet } from './hub.mjs';
 import { startAppServer } from './http.mjs';
+import { createBenchService } from './bench/service.mjs';
+import { openBenchSerial } from './bench/serial.mjs';
 import { createProjectApi } from './project.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -43,11 +45,14 @@ try {
 hub.status('slop', () => slopBin !== null);
 handleAgentMessages(hub, { pool, projects: cfg.projects, off });
 // Message types of parts that are not built yet. Each part replaces its line when it lands.
-for (const [type, issue] of [['apply', 41], ['bench_cmd', 43]]) hub.handle(type, notYet(issue));
+for (const [type, issue] of [['apply', 41]]) hub.handle(type, notYet(issue));
+// The bench: the one serial port the backend opens (SLOP_BENCH_PORT). Opening it resets the bench.
+const bench = createBenchService({ hub, path: cfg.benchPort, open: openBenchSerial, ackTimeoutMs: cfg.benchAckTimeoutMs });
+await bench.start();
 
 let app;
 try {
-  app = await startAppServer({ hub, publicDir: cfg.publicDir, api: createProjectApi({ projects: cfg.projects }), host: cfg.host, port: cfg.port });
+  app = await startAppServer({ hub, publicDir: cfg.publicDir, api: createProjectApi({ projects: cfg.projects }), streams: { '/api/bench/stream': bench.stream }, host: cfg.host, port: cfg.port });
 } catch (err) {
   const why = err.code === 'EADDRINUSE' ? `port ${cfg.port} is in use: stop the other program, or set PORT` : err.message;
   console.error(`could not start the SLOP app: ${why}`);
@@ -73,6 +78,7 @@ async function shutdown(code) {
   prompt?.close();
   // SIGTERM for the process group of each turn, then SIGKILL for what is left.
   await pool?.close();
+  await bench.close();
   await app.close();
   process.exit(code);
 }
