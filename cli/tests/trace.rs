@@ -76,3 +76,36 @@ fn trace_is_reproducible_byte_for_byte_and_fails_when_invariant_holds() {
     assert!(text(&out).contains("no violation of `safe` found"));
     assert!(!stale_v2.exists());
 }
+
+/// Issue 96: a non-demo node named `controller` must not bind to the
+/// tank_pump layout. The ITF is written, then the missing LARP actions are
+/// reported as the reason for no script, with the exit code of the
+/// unbound-node path.
+#[test]
+fn trace_writes_itf_for_a_controller_node_without_larp_actions() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    let project = tempfile::tempdir().unwrap();
+    copy_dir(
+        &Path::new(FIXTURE).with_file_name("controller_named"),
+        project.path(),
+    );
+
+    let out = slop(project.path(), &quint, &["trace"]);
+    let log = text(&out);
+    assert!(out.status.success(), "{log}");
+    let itf = project.path().join("quint/traces/system.itf.json");
+    assert!(itf.exists(), "{log}");
+    assert!(
+        log.contains("no LARP script for this trace")
+            && log.contains("missing LARP action(s): set_plant, fault_on, fault_off"),
+        "{log}"
+    );
+    assert!(
+        !project
+            .path()
+            .join("quint/traces/system.larp.json")
+            .exists()
+    );
+}
