@@ -119,6 +119,7 @@ select, input, textarea {
 .stage .s { grid-area: s; font-size: .8rem; color: var(--muted); line-height: 1.2; }
 .stage.ready .n, .stage.ondisk .n { border-color: var(--ink); }
 .stage.running .n { border-color: var(--water); animation: pulse 1.2s ease-in-out infinite; }
+.stage.asking .n { border-color: var(--water); background: var(--water-soft); }
 .stage.pass .n { border-color: var(--pass); background: var(--pass); color: var(--surface); }
 .stage.fail .n { border-color: var(--fail); background: var(--fail); color: var(--surface); }
 .stage.stale .n { border-color: var(--stale); background: repeating-linear-gradient(135deg, var(--stale-soft) 0 3px, var(--surface) 3px 6px); }
@@ -128,7 +129,7 @@ select, input, textarea {
 .s.pass, .stage.pass .s, .status.pass strong { color: var(--pass); }
 .s.fail, .stage.fail .s, .status.fail strong { color: var(--fail); }
 .s.stale, .stage.stale .s, .status.stale strong, .s.sample, .stage.sample .s, .status.sample strong { color: var(--stale); }
-.s.running, .stage.running .s, .status.running strong { color: var(--focus); }
+.s.running, .stage.running .s, .status.running strong, .s.asking, .stage.asking .s { color: var(--focus); }
 .stage.shown { border-color: var(--ink); }
 .stage.selected { background: var(--panel); border-color: var(--ink); box-shadow: inset 0 -3px 0 var(--water); }
 .beta {
@@ -158,6 +159,10 @@ body[data-stage="chat"] .panel { display: none; }
 .msg.tool { font-family: var(--mono); font-size: .8rem; background: transparent; border: 1px dashed var(--rule); }
 .msg.system { font-size: .85rem; color: var(--muted); background: transparent; padding-left: 0; }
 .msg.error { border-left: 3px solid var(--fail); }
+.msg.question { border-left: 3px solid var(--water); display: flex; flex-direction: column; gap: .35rem; }
+.msg.question .who { font-size: .8rem; font-weight: 600; color: var(--focus); }
+.msg.question .hint { font-size: .8rem; color: var(--muted); }
+.msg.question .choices { display: flex; flex-wrap: wrap; gap: .4rem; white-space: normal; }
 .msg .res { margin-top: .25rem; font-weight: 600; }
 .res.ok { color: var(--pass); }
 .res.fail { color: var(--fail); }

@@ -98,6 +98,7 @@ test('the agent gets the tools of tools.json and every skill as its prompt', () 
 
 test('mcpConfig runs the built slop on the project manifest, as an arg array', () => {
   assert.deepEqual(mcpConfig({ root: '/r', slopBin: '/bin/slop' }), {
-    mcpServers: { slop: { type: 'stdio', command: '/bin/slop', args: ['--config', join('/r', 'slop.toml'), 'mcp'] } },
+    // SLOP_ASK=chat: slop mcp sends an ask_user question to the chat of the page.
+    mcpServers: { slop: { type: 'stdio', command: '/bin/slop', args: ['--config', join('/r', 'slop.toml'), 'mcp'], env: { SLOP_ASK: 'chat' } } },
   });
 });

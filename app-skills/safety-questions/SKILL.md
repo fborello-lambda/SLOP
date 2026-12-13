@@ -17,7 +17,8 @@ before the user has answered the question it comes from.
   `question` is the `prompt`, then the `help`, then the unit if there is one.
   `choices` is `answer.choices` for a choice question, and left out otherwise.
 - Handle each `ask_user` outcome as "Asking" says. `decline` or `cancel` stops
-  this stage. The no-elicitation error means you ask in the chat instead.
+  this stage. After `asked_in_chat` you end your turn: the user's next message
+  is the answer.
 - Use the node names and the inputs and outputs from the hardware stage in
   your words. For example, say "the pump" rather than "the actuator".
 - If an answer has no number where the question needs one, ask for the number.

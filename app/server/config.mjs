@@ -106,5 +106,7 @@ export function systemPrompt(root) {
 /** The MCP config of one project. `root` is the folder of its slop.toml. */
 export function mcpConfig({ root, slopBin }) {
   if (!slopBin) throw new Error('mcpConfig needs the path of a built slop binary');
-  return { mcpServers: { slop: { type: 'stdio', command: slopBin, args: ['--config', join(root, 'slop.toml'), 'mcp'] } } };
+  // SLOP_ASK=chat: the page shows an ask_user question and the user's next message is the answer. A turn
+  // starts its own slop mcp, which runs no other tool after a question. See cli/src/mcp/mod.rs.
+  return { mcpServers: { slop: { type: 'stdio', command: slopBin, args: ['--config', join(root, 'slop.toml'), 'mcp'], env: { SLOP_ASK: 'chat' } } } };
 }

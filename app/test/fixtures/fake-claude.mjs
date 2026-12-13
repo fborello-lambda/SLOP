@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Fake `claude -p --output-format stream-json`, for the tests and for smoke-chat.mjs. The lines follow
 // a real run: system init, assistant content blocks, user tool_result, result.
-// FAKE_MODE: ok (default), fail, crash, hang, or stubborn: ignore SIGTERM, start a grandchild that
+// FAKE_MODE: ok (default), fail, crash, hang, ask: call ask_user and get asked_in_chat back, as slop mcp
+// answers a client without an answer form, or stubborn: ignore SIGTERM, start a grandchild that
 // ignores it too, write its pid to FAKE_PID_OUT and hang. FAKE_MODE_FILE, if it exists, replaces
 // FAKE_MODE for each run. FAKE_ARGS_OUT: file to write argv, stdin and the working folder to.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -34,6 +35,16 @@ process.stdin.on('end', () => {
     process.exit(3);
   }
   out({ type: 'system', subtype: 'init', session_id: session, tools: [], mcp_servers: [{ name: 'slop', status: 'connected' }] });
+  if (mode === 'ask') {
+    out({ type: 'assistant', session_id: session, message: { role: 'assistant', content: [
+      { type: 'tool_use', id: 'toolu_q', name: 'mcp__slop__ask_user', input: { question: 'What must never happen?', choices: ['overflow', 'dry run', 7] } },
+    ] } });
+    out({ type: 'user', session_id: session, message: { role: 'user', content: [
+      { type: 'tool_result', tool_use_id: 'toolu_q', is_error: false, content: [{ type: 'text', text: 'ask_user: asked_in_chat\nThe question is on the user\'s screen. End your turn now.' }] },
+    ] } });
+    out({ type: 'result', subtype: 'success', is_error: false, session_id: session, result: '' });
+    return;
+  }
   process.stdout.write('not json\n');
   out({ type: 'assistant', session_id: session, message: { role: 'assistant', content: [
     { type: 'text', text: `echo: ${stdin}` },
