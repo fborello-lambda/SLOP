@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { TURN_TIMEOUT_MS } from '../config.mjs';
 import { createLineSplitter } from '../lines.mjs';
 import { checkChatText } from './message.mjs';
+import { createQuestions } from './questions.mjs';
 
 export const KILL_GRACE_MS = 2000;
 const MAX_STDOUT_LINE = 8 * 1024 * 1024;
@@ -45,6 +46,8 @@ export function createAgentSession({
 }) {
   let sessionId = randomUUID();
   let started = false;
+  // ask_user without an answer form: the question waits for the user's next message.
+  const questions = createQuestions({ mcpServer });
   let current = null; // { promise, kill(reason, graceMs), signal(sig) }
 
   function runTurn(text) {
@@ -75,6 +78,7 @@ export function createAgentSession({
       // Members of the group that ignored SIGTERM do not outlive a kill.
       if (failure) signal('SIGKILL');
       current = null;
+      questions.endTurn();
       if (error) onEvent({ type: 'error', message: error });
       const ok = !error && !failure && done?.ok === true;
       if (ok) started = true;
@@ -104,6 +108,8 @@ export function createAgentSession({
             done = ev;
           }
           onEvent(ev);
+          const asked = questions.see(ev);
+          if (asked) onEvent({ type: 'question', ...asked });
         }
       }, { maxLine: MAX_STDOUT_LINE });
       child.stdout.on('data', (d) => lines.push(d));
@@ -150,7 +156,7 @@ export function createAgentSession({
     async send(text) {
       checkChatText(text);
       if (current) throw new Error('the agent is busy with the previous message');
-      return runTurn(text);
+      return runTurn(questions.answer(text));
     },
     /** Cancels the running turn: SIGTERM now, SIGKILL after the grace period. */
     stop() {
@@ -161,6 +167,7 @@ export function createAgentSession({
       await end('the chat was reset', graceMs);
       sessionId = randomUUID();
       started = false;
+      questions.clear();
       onEvent({ type: 'reset' });
     },
     /** For shutdown. */

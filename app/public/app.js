@@ -299,7 +299,8 @@ function onAgent(e, id) {
     }
     case 'tool_call': {
       const name = e.server ? `${e.server} ${e.tool}` : e.tool;
-      const args = Object.keys(e.input ?? {}).length ? JSON.stringify(e.input) : '';
+      // The question of ask_user gets its own message, from the `question` event.
+      const args = e.tool !== 'ask_user' && Object.keys(e.input ?? {}).length ? JSON.stringify(e.input) : '';
       chat.calls.set(e.id, addChat('tool', `${name} ${args}`.trim(), id));
       break;
     }
@@ -309,6 +310,15 @@ function onAgent(e, id) {
       chat.calls.delete(e.id);
       if (li) li.append(h('p', { class: e.ok ? 'res ok' : 'res fail' }, head || (e.ok ? 'ok' : 'error')));
       else addChat('tool', head, id);
+      break;
+    }
+    case 'question': {
+      // slop mcp sent the question to the chat: the next message of the user is the answer.
+      const li = addChat('question', e.question, id);
+      li.prepend(h('p', { class: 'who' }, 'The agent asks'));
+      const choices = Array.isArray(e.choices) ? e.choices : [];
+      if (choices.length) li.append(h('p', { class: 'choices' }, choices.map((c) => h('button', { type: 'button', class: 'quiet', onclick: () => draftAnswer(c) }, c))));
+      li.append(h('p', { class: 'hint' }, choices.length ? 'Pick one or type another answer, then send it.' : 'Type your answer below and send it.'));
       break;
     }
     case 'turn_start':
@@ -336,6 +346,13 @@ function onAgent(e, id) {
   // Apply waits for the end of a turn.
   if (e.type === 'turn_start' || e.type === 'turn_end') for (const g of chat.proposals) g.draw();
   if (id === app.projectId) renderChatState();
+}
+
+// A choice goes into the message box. The user still sends it, and may change it first.
+function draftAnswer(text) {
+  const input = $('chat-input');
+  input.value = text;
+  input.focus();
 }
 
 function setupChat() {

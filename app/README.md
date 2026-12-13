@@ -66,6 +66,17 @@ The browser sends these messages over `/ws`. `project` is a project id from `/ap
 `GET /api/bench/stream` streams the same bench lines as server-sent events, for curl.
 `node app/scripts/bench-cmd.mjs "<launch link>" '{"cmd":"clear"}'` sends one bench command to a running backend.
 
+### Questions from the agent
+
+The agent asks its safety questions with the `ask_user` tool, one question per call.
+An agent CLI in print mode has no answer form, so the question goes through the chat:
+
+1. `slop mcp` answers the call with the verdict `asked_in_chat`. The backend sets `SLOP_ASK=chat` for it, so it runs no other tool in that turn. No step uses a guessed answer.
+2. The backend sends a `{ "type": "question", "question", "choices" }` event. The page shows the question, and the chat stage says "asks you".
+3. The user's next message is the answer. The backend sends it to the agent with the question in front.
+
+`pnpm --filter app test` runs this path with the built `slop` binary and a scripted agent without a model (`test/ask.test.mjs`). It is skipped when no `slop` binary is built.
+
 `node app/scripts/smoke-chat.mjs "<launch link>" "hello"` sends one message to a running backend and prints the events. A turn of a real agent spends tokens of your account.
 
 ### Apply

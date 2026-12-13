@@ -199,6 +199,46 @@ test('a failed first turn starts a new conversation, and only a good turn turns 
   assert.equal(argAfter(readJson(argsOut).args, '--resume'), argAfter(a2, '--session-id'));
 });
 
+test('a question that slop mcp sends to the chat is shown, and the next message reaches the agent as its answer', async (t) => {
+  const dir = tmp(t);
+  const argsOut = join(dir, 'args.json');
+  const modeFile = join(dir, 'mode');
+  const { session, events } = sessionWith(t, fakeClaude(), { env: { FAKE_ARGS_OUT: argsOut, FAKE_MODE_FILE: modeFile } });
+
+  writeFileSync(modeFile, 'ask');
+  assert.equal((await session.send('a tank with a pump')).ok, true);
+  assert.equal(readJson(argsOut).stdin, 'a tank with a pump');
+  const types = events.map((e) => e.type);
+  const at = types.indexOf('question');
+  assert.deepEqual(events[at], { type: 'question', question: 'What must never happen?', choices: ['overflow', 'dry run'] });
+  assert.equal(types[at - 1], 'tool_result', 'the question follows the result of its ask_user call');
+  assert.ok(at < types.indexOf('turn_end'));
+
+  // The answer is the next message. The agent gets it with the question.
+  writeFileSync(modeFile, 'ok');
+  await session.send('the tank must never overflow');
+  assert.equal(readJson(argsOut).stdin, [
+    'The user answers the question you asked with ask_user.',
+    'Question: What must never happen?',
+    'Answer of the user: the tank must never overflow',
+  ].join('\n'));
+  assert.ok(readJson(argsOut).args.includes('--resume'), 'the same conversation');
+
+  // One message answers it. The next one is a plain message again.
+  await session.send('and now check it');
+  assert.equal(readJson(argsOut).stdin, 'and now check it');
+  // An ask_user result that carries the answer (a client with a form) opens no question.
+  assert.equal(events.filter((e) => e.type === 'question').length, 1);
+
+  // A new chat forgets an open question.
+  writeFileSync(modeFile, 'ask');
+  await session.send('again');
+  await session.reset();
+  writeFileSync(modeFile, 'ok');
+  await session.send('hello');
+  assert.equal(readJson(argsOut).stdin, 'hello');
+});
+
 test('a spawn that throws still ends the turn', async (t) => {
   const bad = { name: 'bad', command: (turn) => ({ command: process.execPath, args: ['a\0b'], stdin: turn.text }), parseLine: () => [] };
   const { session, events } = sessionWith(t, bad);

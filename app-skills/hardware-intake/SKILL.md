@@ -24,7 +24,8 @@ one per `ask_user` call, and wait for each answer.
   `help`, then the unit if there is one. `choices` is `answer.choices` for a
   choice question, and left out otherwise.
 - Handle each `ask_user` outcome as "Asking" says: `decline` or `cancel` stops
-  this stage, and the no-elicitation error means you ask in the chat.
+  this stage, and after `asked_in_chat` you end your turn: the user's next
+  message is the answer.
 - Node names must match `^[a-z][a-z0-9_]{0,31}$`. If the user gives another
   name, say why and ask `nodes` again.
 - The environment questions after `env_location` ask about the harshest place.
