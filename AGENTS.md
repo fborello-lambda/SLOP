@@ -12,10 +12,11 @@ It works for any agent. Do not rely on features of one vendor.
 
 ## Status
 
-This repo starts from docs only.
-Four slices build it in parallel. See [Work in parallel](#work-in-parallel).
+Four slices build this repo in parallel. See [Work in parallel](#work-in-parallel).
 A directory that does not exist yet comes with the GitHub issue that owns it.
-The commands below show the planned interface. No command exists yet.
+The commands below show the full interface. These run today: `slop check`, `slop trace`, `slop gen`, `slop build`, `slop emu`, `slop devices` and `slop ota`.
+These are still stubs: `slop prove`, `slop hw check`, `slop replay`, `slop larp`, `slop report` and `slop mcp`.
+The landing page is live at <https://slop.from.ar>. See `landing-page/README.md`.
 `slop trace` writes the ITF trace and its LARP script.
 `slop larp` replays the script on the boards.
 If a command is missing, add it with the name shown here, in the same pull request.

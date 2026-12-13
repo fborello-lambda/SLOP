@@ -16,6 +16,9 @@ concurrency:
 env:
   VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
   VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  VERCEL_ENV: ${{ github.ref == 'refs/heads/main' && 'production' || 'preview' }}
+  VERCEL_PROD: ${{ github.ref == 'refs/heads/main' && '--prod' || '' }}
   # The app is not public yet, so the SLOP button is greyed out.
   SLOP_APP_URL: "off"
 
@@ -36,6 +39,12 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm test
-      - run: pnpm dlx vercel@68.0.0 pull --yes --environment=${{ github.ref == 'refs/heads/main' && 'production' || 'preview' }} --token=${{ secrets.VERCEL_TOKEN }}
-      - run: pnpm dlx vercel@68.0.0 build ${{ github.ref == 'refs/heads/main' && '--prod' || '' }} --token=${{ secrets.VERCEL_TOKEN }}
-      - run: pnpm dlx vercel@68.0.0 deploy --prebuilt ${{ github.ref == 'refs/heads/main' && '--prod' || '' }} --token=${{ secrets.VERCEL_TOKEN }}
+      # The Vercel project's root directory is landing-page/, so the CLI runs from the repo root.
+      # Without the secrets (a fork, or before they are set) the tests still run and the deploy skips.
+      - name: Deploy
+        if: env.VERCEL_TOKEN != ''
+        working-directory: .
+        run: |
+          pnpm dlx vercel@68.0.0 pull --yes --environment=$VERCEL_ENV --token=$VERCEL_TOKEN
+          pnpm dlx vercel@68.0.0 build $VERCEL_PROD --token=$VERCEL_TOKEN
+          pnpm dlx vercel@68.0.0 deploy --prebuilt $VERCEL_PROD --token=$VERCEL_TOKEN
