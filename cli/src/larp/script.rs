@@ -739,4 +739,129 @@ mod tests {
         v["extra"] = json!(1);
         assert!(serde_json::from_value::<Script>(v).is_err());
     }
+
+    #[test]
+    fn the_v1_script_matches_committed_fixture_and_steps() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let trace = v1();
+        let larp_path = root.join("quint/traces/v1.larp.json");
+        let committed_text = fs::read_to_string(&larp_path).unwrap();
+        let committed = Script::load(&larp_path).unwrap();
+
+        let fresh = Script::from_trace(
+            &trace,
+            &["controller", "tank", "cistern"],
+            &committed.spec,
+            &committed.spec_sha256,
+            "safe",
+        )
+        .unwrap();
+        assert_eq!(
+            fresh, committed,
+            "run `slop trace --spec quint/tank_pump/system_v1.qnt --itf quint/traces/v1.itf.json`"
+        );
+        assert_eq!(fresh.to_text().unwrap(), committed_text);
+        assert_eq!(committed.spec, "quint/tank_pump/system_v1.qnt");
+        assert_eq!(committed.spec_sha256.len(), 64);
+        assert_eq!(committed.tick_ms, 100);
+        assert_eq!(committed.steps.len(), trace.states.len() - 1);
+
+        let first = &committed.steps[0];
+        assert_eq!(
+            (first.i, first.t_ms, first.action.as_str()),
+            (1, 0, "set_plant")
+        );
+        assert_eq!(
+            first.args,
+            json!({"tank": 400, "cistern": 1000})
+                .as_object()
+                .unwrap()
+                .clone()
+        );
+        assert_eq!(
+            first.expect["controller"],
+            *json!({"state": "Off", "pump": false}).as_object().unwrap()
+        );
+        assert_eq!(first.expect["tank"]["state"], "Boot");
+
+        let faults: Vec<_> = committed
+            .steps
+            .iter()
+            .filter(|st| st.action.starts_with("fault"))
+            .collect();
+        assert_eq!(faults.len(), 3);
+        assert_eq!(
+            faults[0].args,
+            *json!({"kind": "node_down", "node": "controller"})
+                .as_object()
+                .unwrap()
+        );
+        assert_eq!(
+            faults[2].args,
+            *json!({"kind": "drop", "node": "tank"}).as_object().unwrap()
+        );
+
+        let last = committed.steps.last().unwrap();
+        assert_eq!(
+            last.expect["controller"],
+            *json!({"state": "On", "pump": true}).as_object().unwrap()
+        );
+
+        // Time only moves on ticks, one tick at a time.
+        for pair in committed.steps.windows(2) {
+            let dt = pair[1].t_ms - pair[0].t_ms;
+            assert!(
+                dt == 0 || (dt == committed.tick_ms && pair[1].action == "tick"),
+                "{pair:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn fixtures_cover_v2_delay_reorder_and_power() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/larp");
+        for (name, expected_kind, expected_node) in [
+            ("v2", "drop", "tank"),
+            ("delay", "delay", "cistern"),
+            ("reorder", "reorder", "controller"),
+            ("power", "power", "cistern"),
+        ] {
+            let itf_path = dir.join(format!("{name}.itf.json"));
+            let larp_path = dir.join(format!("{name}.larp.json"));
+            let trace = Trace::load(&itf_path).unwrap();
+            let committed_text = fs::read_to_string(&larp_path).unwrap();
+            let committed = Script::load(&larp_path).unwrap();
+            assert_eq!(committed.spec, "quint/tank_pump/system_v2.qnt");
+            assert_eq!(committed.spec_sha256.len(), 64);
+
+            let fresh = Script::from_trace(
+                &trace,
+                &["controller", "tank", "cistern"],
+                &committed.spec,
+                &committed.spec_sha256,
+                &committed.invariant,
+            )
+            .unwrap();
+            assert_eq!(fresh.to_text().unwrap(), committed_text, "{name}");
+
+            let fault = committed
+                .steps
+                .iter()
+                .find(|s| s.action == "fault_on")
+                .unwrap_or_else(|| panic!("{name} has no fault_on step"));
+            assert_eq!(fault.args["kind"], expected_kind, "{name}");
+            assert_eq!(fault.args["node"], expected_node, "{name}");
+
+            if name == "v2" {
+                let modes: Vec<&str> = committed
+                    .steps
+                    .iter()
+                    .filter_map(|s| s.expect["controller"]["state"].as_str())
+                    .collect();
+                let first_on = modes.iter().position(|&m| m == "On").unwrap();
+                let then_off = modes[first_on..].iter().position(|&m| m == "Off").unwrap();
+                assert!(then_off > 0, "v2 must turn Off after Drop(Tank) staleness");
+            }
+        }
+    }
 }
