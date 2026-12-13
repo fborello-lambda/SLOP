@@ -3,6 +3,9 @@
   "owner": {
     "name": "SLOP contributors"
   },
+  "metadata": {
+    "description": "SLOP formal verification and firmware safety pipeline for Claude Code."
+  },
   "plugins": [
     {
       "name": "slop",
