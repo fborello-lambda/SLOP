@@ -92,12 +92,20 @@ fn proved_writes_proved_and_tool_error_removes_the_record() {
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
     assert_eq!(proof_json(dir.path())["result"], "proved");
 
-    let quint = fake_quint(dir.path(), 0, "Segmentation fault", 139);
-    let out = slop(dir.path(), &quint, &["prove"]);
-    assert_eq!(out.status.code(), Some(139), "{}", text(&out));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("gave no verdict"), "{stderr}");
-    assert!(!dir.path().join("out/proof.json").exists());
+    // A tool error is no verdict (3), never "not proved" (1), whatever the
+    // child's exit code. The child's code stays in the message.
+    for (stderr, child) in [
+        ("Segmentation fault", 139),
+        ("quint_module: no field airborne", 1),
+    ] {
+        let quint = fake_quint(dir.path(), 0, stderr, child);
+        let out = slop(dir.path(), &quint, &["prove"]);
+        assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("gave no verdict"), "{stderr}");
+        assert!(stderr.contains(&format!("exit code {child}")), "{stderr}");
+        assert!(!dir.path().join("out/proof.json").exists());
+    }
 }
 
 const LEAN: &str = "quint/thermostat/p.lean";

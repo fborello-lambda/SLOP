@@ -116,11 +116,21 @@ pub fn run(args: &ProveArgs) -> Result<()> {
                 format!("not proved (beta): {invariant}. Wrote {PROOF_JSON}"),
             ))
         }
-        VeilOutcome::Failed { code } => Err(exit::child_failed(
-            code,
-            "quint verify --backend=veil gave no verdict (tool error or unsupported spec)",
-        )),
+        VeilOutcome::Failed { code } => Err(no_verdict(code)),
     }
+}
+
+/// A Veil tool error or an unsupported spec decides nothing, so it exits 3
+/// (no verdict), not 1, which means "not proved". The child's exit code stays
+/// in the message.
+fn no_verdict(code: Option<i32>) -> anyhow::Error {
+    let status = code.map_or_else(|| "no exit code".to_owned(), |c| format!("exit code {c}"));
+    exit::error(
+        Code::NoVerdict,
+        format!(
+            "quint verify --backend=veil gave no verdict (tool error or unsupported spec, {status})"
+        ),
+    )
 }
 
 /// At most one of `--proofs`, `--inductive` and `--synthesize`. Without any,
@@ -227,6 +237,18 @@ mod tests {
             spec: "quint/p.qnt".into(),
             spec_sha256: "ab".into(),
         }
+    }
+
+    #[test]
+    fn veil_tool_error_exits_no_verdict_not_fail() {
+        for child in [Some(1), Some(2), Some(42), None] {
+            let err = no_verdict(child);
+            assert_eq!(exit::code(&err), Code::NoVerdict, "{child:?}");
+            assert_eq!(exit::code(&err).as_u8(), 3);
+            assert!(err.to_string().contains("gave no verdict"), "{err}");
+        }
+        assert!(no_verdict(Some(2)).to_string().contains("exit code 2"));
+        assert!(no_verdict(None).to_string().contains("no exit code"));
     }
 
     #[test]
