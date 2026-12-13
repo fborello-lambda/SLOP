@@ -1,0 +1,22 @@
+/* ---------- top bar ---------- */
+.top { position: sticky; top: 0; z-index: 10; background: var(--paper); border-bottom: var(--thin) solid var(--rule); }
+.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 4px 24px; min-height: var(--hdr); }
+.mark { font-family: var(--draw); font-size: 1.6rem; letter-spacing: 0.08em; text-decoration: none; line-height: 1; padding: 10px 0; }
+.mark small { font-size: var(--t-xs); letter-spacing: 0.02em; color: var(--ink-2); margin-left: 14px; }
+.top nav { display: flex; align-items: center; gap: clamp(14px, 2.4vw, 30px); font-size: var(--t-sm); }
+.top nav a { text-decoration: none; padding: 12px 0; }
+.top nav .go { font-size: var(--d-sm); letter-spacing: 0.06em; background: var(--ink); color: var(--sheet); padding: 12px 16px 9px; white-space: nowrap; }
+
+@media (hover: hover) {
+  .top nav a:hover { text-decoration: underline; }
+  .top nav .go:hover { background: var(--line); color: var(--sheet); text-decoration: none; }
+}
+@media (max-width: 900px) {
+  .mark small { display: none; }
+}
+@media (max-width: 720px) {
+  .top nav a:not(.go):not(.keep) { display: none; }
+}
+@media (max-width: 380px) {
+  .top nav .go { padding-inline: 10px; }
+}

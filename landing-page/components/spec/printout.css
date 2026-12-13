@@ -1,0 +1,25 @@
+/* ---------- the recorded Quint output ---------- */
+.printout { background: var(--sheet); border: var(--thick) solid var(--line); }
+.tabs { display: flex; border-bottom: var(--thin) solid var(--line); }
+.tabs button { flex: 1; background: none; border: 0; border-right: var(--thin) solid var(--line); padding: 10px 16px 8px; text-align: left; font-size: var(--d-md); line-height: 1.2; letter-spacing: 0.04em; }
+.tabs button:last-child { border-right: 0; }
+.tabs button small { display: block; font: 400 var(--t-xs) / 1.3 var(--body); letter-spacing: 0; word-spacing: 0; color: var(--ink-2); }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--sheet); }
+.tabs button[aria-selected="true"] small { color: inherit; opacity: 0.85; }
+.tabs button:focus-visible { outline-offset: -5px; }
+.tabs button[aria-selected="true"]:focus-visible { outline-color: var(--sheet); }
+.printout pre { padding: 14px 16px 16px; height: 27.5em; font-size: var(--t-xs); line-height: 1.6; overflow: auto; white-space: pre; }
+.printout .cmd { font-weight: 700; }
+.printout .bad-t { color: var(--red); font-weight: 700; }
+.printout .ok-t { color: var(--green); font-weight: 700; }
+.printout footer { padding: 9px 16px 10px; border-top: var(--thin) solid var(--rule); font-size: var(--t-xs); color: var(--ink-2); }
+
+@media (hover: hover) {
+  .tabs button:not([aria-selected="true"]):hover { background: var(--wash); }
+}
+.tabs button:active { transform: translateY(1px); }
+
+@media (max-width: 720px) {
+  .printout pre { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 10px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 10px), transparent); }
+  .tabs button { padding-inline: 12px; }
+}

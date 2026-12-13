@@ -1,0 +1,26 @@
+/* the strip under the drawing: what just happened, and the one next step */
+.coach { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 8px 16px; border-top: var(--thin) solid var(--line); min-height: 4rem; }
+.coach .mode { font-size: var(--d-lg); letter-spacing: 0.06em; min-width: 3.7em; }
+.coach p { font-size: var(--t-sm); line-height: 1.4; }
+@media (min-width: 1381px), (max-width: 720px) { .coach p { font-size: var(--t-md); } }
+.coach p b { font-weight: 650; }
+.coach.bad .mode, .coach.bad p b { color: var(--red); }
+.coach.good .mode, .coach.good p b { color: var(--green); }
+.act { display: inline-flex; align-items: center; background: var(--ink); color: var(--sheet); border: 0; padding: 11px 18px 9px; font-size: var(--d-sm); line-height: 1.15; letter-spacing: 0.05em; min-height: 44px; white-space: nowrap; text-decoration: none; transition: background 0.15s, transform 0.1s; }
+.act:active { transform: translateY(1px); }
+.coach-hint { display: block; max-width: 13em; font-size: var(--t-xs); line-height: 1.35; color: var(--ink-2); text-align: right; }
+.coach-hint[hidden] { display: none; }
+
+@media (hover: hover) {
+  .act:hover { background: var(--line); color: var(--sheet); text-decoration: none; }
+}
+@media (max-width: 720px) {
+  .act { white-space: normal; }
+  .coach { grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; padding: 10px 12px; align-content: start; min-height: 10.5rem; }
+  .coach-acts { grid-column: 1 / -1; display: grid; }
+  .coach .act { justify-content: center; }
+  .coach-hint { max-width: none; text-align: left; }
+}
+@media (max-width: 420px) {
+  .coach { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}

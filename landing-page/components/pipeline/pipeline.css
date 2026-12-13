@@ -1,0 +1,36 @@
+/* ---------- pipeline ---------- */
+.pipe { border-top: var(--thin) solid var(--rule); padding-top: clamp(48px, 7vh, 80px); }
+.chip-key { display: flex; flex-wrap: wrap; gap: 6px 28px; font-size: var(--t-sm); color: var(--ink-2); margin-bottom: 14px; }
+.chip-key span { display: inline-flex; align-items: center; gap: 9px; }
+.steps { border-top: var(--thick) solid var(--line); }
+.steps > li { display: grid; grid-template-columns: 11rem minmax(0, 1fr) minmax(0, 21rem); gap: var(--g); align-items: baseline; padding: 18px 0; border-bottom: var(--thin) solid var(--rule); }
+.steps h3 { font-size: 1.7rem; line-height: 1; letter-spacing: 0.02em; -webkit-text-stroke: 0; }
+.steps h3 b { font-weight: 400; font-size: 2.7rem; color: var(--line); margin-right: -0.02em; }
+.steps p { font-size: var(--t-md); max-width: 34em; }
+.cmds { display: grid; gap: 7px; }
+.nw { white-space: nowrap; }
+.cmds li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 12px; font-size: var(--t-sm); }
+.chip { display: inline-block; font-size: var(--t-xs); line-height: 1; font-style: normal; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-2); border: var(--thin) solid var(--rule); padding: 4px 7px 2px; white-space: nowrap; }
+.chip.on { color: var(--sheet); background: var(--ink); border-color: var(--ink); }
+.proof { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--g); align-items: start; margin-top: clamp(40px, 6vh, 64px); }
+.demo { display: grid; gap: 14px; }
+.demo p { max-width: 36em; }
+.demo .chip { vertical-align: middle; margin-left: 4px; }
+.limits { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--g); align-items: start; margin-top: clamp(56px, 9vh, 96px); }
+.limits .band-head { margin-bottom: 0; }
+.limits h2 { font-size: clamp(1.6rem, 1rem + 1.2vw, 2.1rem); }
+.limits ul { border-top: var(--thick) solid var(--line); }
+.limits li { padding: 12px 0 11px; border-bottom: var(--thin) solid var(--rule); }
+
+@media (max-width: 1080px) {
+  .limits, .proof { grid-template-columns: minmax(0, 1fr); }
+  .steps > li { grid-template-columns: 9rem minmax(0, 1fr); }
+  .steps > li > .cmds { grid-column: 2; max-width: 26rem; }
+}
+@media (max-width: 720px) {
+  /* a section's own padding comes after .band in the cascade, so it repeats the narrow value */
+  .pipe { padding-top: 52px; }
+  .steps > li { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .steps > li > .cmds { grid-column: 1; }
+  .limits { margin-top: 48px; }
+}

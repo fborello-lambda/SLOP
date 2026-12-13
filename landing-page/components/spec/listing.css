@@ -1,0 +1,25 @@
+/* ---------- a source listing with its mark-ups ---------- */
+.listing { background: var(--sheet); border: var(--thick) solid var(--line); display: flex; flex-direction: column; }
+.listing header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 10px 16px 8px; border-bottom: var(--thin) solid var(--line); }
+.listing header b { font-size: var(--d-md); line-height: 1.1; letter-spacing: 0.04em; }
+.listing header span { font-size: var(--t-xs); color: var(--ink-2); text-align: right; }
+.listing pre { padding: 12px 0; overflow-x: auto; line-height: 1.62; font-size: var(--t-xs); tab-size: 2; }
+.listing .ln { display: grid; grid-template-columns: 3.2em minmax(0, 1fr) 30px; padding-right: 10px; min-width: max-content; }
+.listing .ln > i { font-style: normal; color: var(--ink-2); text-align: right; padding-right: 1.1em; user-select: none; }
+.listing .ln.bad { background: var(--red-wash); }
+.listing .ln.ok { background: var(--green-wash); }
+.listing .ln .mk { width: 24px; height: 21px; justify-self: end; }
+.listing .c { color: var(--ink-2); }
+.listing .kw { font-weight: 700; }
+.notes { display: grid; gap: 10px; padding: 14px 16px 16px; border-top: var(--thin) solid var(--rule); margin-top: auto; }
+.notes li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; font-size: var(--t-sm); line-height: 1.4; max-width: 38em; }
+.notes svg { width: 24px; height: 22px; margin-top: 1px; }
+
+@media (max-width: 720px) {
+  .listing header { flex-direction: column; gap: 2px; }
+  .listing header span { text-align: left; }
+  /* a narrower gutter, so main.c fits a phone, and the marks stay clear of the fade at the edge */
+  .listing .ln { grid-template-columns: 2.1em minmax(0, 1fr) 26px; padding-right: 14px; }
+  .listing .ln > i { padding-right: 0.7em; }
+  .listing pre { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 10px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 10px), transparent); }
+}

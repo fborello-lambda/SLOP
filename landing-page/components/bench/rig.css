@@ -1,0 +1,40 @@
+/* ---------- the controls under the drawing ---------- */
+.rig { display: grid; grid-template-columns: 1.25fr 1.25fr 0.8fr 0.8fr; border-top: var(--thin) solid var(--line); overflow-x: clip; }
+.rig > * { padding: 9px 16px 12px; border-left: var(--thin) solid var(--rule); min-width: 0; }
+.rig > *:first-child { border-left: 0; }
+.rig label, .rig .k { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--d-sm); letter-spacing: 0.06em; text-transform: uppercase; }
+.rig .k { display: block; }
+.rig output { font-size: var(--d-md); line-height: 1; letter-spacing: 0.02em; text-transform: none; font-variant-numeric: tabular-nums; }
+.scale { position: relative; height: 44px; margin-top: 2px; }
+.scale input[type="range"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 44px; padding: 0 0 14px; margin: 0; background: transparent; cursor: ew-resize; position: relative; z-index: 1; }
+.scale input[type="range"]::-webkit-slider-runnable-track { height: 2px; background: var(--line); }
+.scale input[type="range"]::-moz-range-track { height: 2px; background: var(--line); }
+.scale input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 22px; margin-top: -19px; background: var(--ink); border: 0; border-radius: 0; clip-path: polygon(0 0, 100% 0, 100% 58%, 50% 100%, 0 58%); }
+.scale input[type="range"]::-moz-range-thumb { width: 16px; height: 22px; background: var(--ink); border: 0; border-radius: 0; clip-path: polygon(0 0, 100% 0, 100% 58%, 50% 100%, 0 58%); transform: translateY(-9px); }
+.scale input[type="range"]:focus-visible { outline: none; }
+.scale:has(input:focus-visible) { outline: 2px solid var(--line); outline-offset: 4px; }
+.scale .ticks { position: absolute; left: 8px; right: 8px; top: 16px; height: 7px; background: repeating-linear-gradient(90deg, var(--rule) 0 1px, transparent 1px 10%); border-right: 1px solid var(--rule); }
+.scale .mark-at { position: absolute; top: 9px; left: calc(8px + (100% - 16px) * var(--p)); width: 0; height: 14px; border-left: 2px solid var(--line); }
+.scale .mark-at span { position: absolute; top: 15px; left: 0; transform: translateX(-50%); font-size: var(--t-xs); line-height: 1.2; white-space: nowrap; color: var(--ink-2); }
+.scale .mark-at.left span { transform: translateX(-12%); }
+.rigbtn { width: 100%; min-height: 44px; margin-top: 6px; background: var(--wash); border: var(--thick) solid var(--line); font-size: var(--d-sm); letter-spacing: 0.05em; text-transform: uppercase; padding: 6px 10px 4px; transition: background 0.1s, color 0.1s, transform 0.08s; touch-action: manipulation; user-select: none; }
+.rigbtn.hint { outline: 2px solid var(--line); outline-offset: 3px; }
+@media (hover: hover) {
+  .scale input[type="range"]:hover::-webkit-slider-thumb { background: var(--line); }
+  .rigbtn:hover { background: var(--sheet); }
+}
+/* after the hover rule, so a pressed button stays filled under the pointer */
+.rigbtn:active, .rigbtn.down { background: var(--ink); color: var(--sheet); transform: translateY(1px); }
+
+@media (max-width: 720px) {
+  .rig { grid-template-columns: 1fr 1fr; }
+  .rig > * { padding-inline: 12px; }
+  .rig > *:nth-child(3) { border-left: 0; }
+  .rig > *:nth-child(n + 3) { border-top: var(--thin) solid var(--rule); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; padding-block: 10px; }
+  .rig > *:nth-child(n + 3) .rigbtn { margin-top: 0; min-width: 0; }
+}
+@media (max-width: 380px) {
+  .rig > * { padding-inline: 8px; }
+  .rig > *:nth-child(n + 3) { gap: 8px; }
+  .rigbtn { padding-inline: 4px; letter-spacing: 0.02em; }
+}
