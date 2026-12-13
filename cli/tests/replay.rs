@@ -426,3 +426,36 @@ fn replay_host_resolves_a_helper_in_its_own_module() {
     assert!(out.status.success(), "{}", text(&out));
     assert!(text(&out).contains("NOT INVOLVED"), "{}", text(&out));
 }
+
+#[test]
+fn replay_host_exits_3_on_power_return_restart() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    if !require_cc() {
+        return;
+    }
+    let repo = Path::new(REPO);
+    let mut trace: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(repo.join("quint/traces/v1.itf.json")).unwrap())
+            .unwrap();
+    let states = trace["states"].as_array_mut().unwrap();
+    states.truncate(4);
+    let mut cut = states[2].clone();
+    cut["mbt::actionTaken"] = serde_json::json!("fault_on");
+    cut["faults"] = serde_json::json!({
+        "#set": [{ "tag": "Power", "value": { "tag": "Tank", "value": { "#tup": [] } } }]
+    });
+    let mut restore = states[3].clone();
+    restore["mbt::actionTaken"] = serde_json::json!("fault_off");
+    restore["faults"] = serde_json::json!({ "#set": [] });
+    states[2] = cut;
+    states[3] = restore;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("power_restart.itf.json");
+    fs::write(&path, serde_json::to_string(&trace).unwrap()).unwrap();
+
+    let out = replay(repo, &quint, &path, "tank", "quint/tank_pump/system_v2.qnt");
+    assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+}

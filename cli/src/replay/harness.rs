@@ -304,7 +304,9 @@ fn compile_c(sources: &[PathBuf], include: &Path, program: &Path) -> Result<()> 
         "slop replay host does not support MSVC yet. Use clang or gcc, or set CC"
     );
     let mut cmd = compiler.to_command();
-    cmd.arg("-std=c11").arg("-I").arg(include);
+    cmd.args(["-std=c11", "-Wall", "-Wextra", "-Werror"])
+        .arg("-I")
+        .arg(include);
     cmd.args(sources).arg("-o").arg(program);
     let output = crate::proc::output(&mut cmd)
         .with_context(|| format!("cannot run the C compiler {}", compiler.path().display()))?;
