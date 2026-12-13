@@ -22,7 +22,7 @@ pub struct Manifest {
     pub prove: Option<ProveSettings>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProveSettings {
     #[serde(default)]

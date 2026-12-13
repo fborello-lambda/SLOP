@@ -241,12 +241,10 @@ pub fn validate_spec_actions(ir: &Value, spec_name: &str) -> Result<()> {
                                 queue.push_back(target);
                             }
                         }
-                        Some(def_name) => {
-                            if module_defines_action(target, def_name) {
-                                actions.insert(def_name);
-                            }
+                        Some(def_name) if module_defines_action(target, def_name) => {
+                            actions.insert(def_name);
                         }
-                        None => {}
+                        _ => {}
                     }
                 }
             }

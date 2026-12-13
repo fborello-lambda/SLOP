@@ -48,6 +48,28 @@ pub struct SimulateOptions {
     pub verbose: bool,
 }
 
+/// How `quint verify --backend=veil` checks an invariant.
+/// `--symbolic` is bounded, so it is not a proof and is left out on purpose.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VeilMode {
+    Inductive,
+    Synthesize,
+    /// A Lean proof file, relative to the project root or absolute.
+    Proofs(PathBuf),
+}
+
+/// Outcome of one `quint verify --backend=veil` run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VeilOutcome {
+    /// Lean checked the property (exit 0).
+    Proved,
+    /// Lean ran and rejected the property: a counterexample, an unproved goal,
+    /// or proofs that Lean could not check or audit.
+    Rejected,
+    /// Veil refused the spec, could not decide, or hit a tool or setup error.
+    Failed { code: Option<i32> },
+}
+
 pub struct Quint {
     program: PathBuf,
     root: PathBuf,
@@ -145,6 +167,44 @@ impl Quint {
                 ),
             ))
         }
+    }
+
+    /// True if `quint veil status` says Lean and Veil are installed. Installs nothing.
+    pub fn veil_ready(&self) -> Result<bool> {
+        let output = self.run_captured(vec!["veil".into(), "status".into()])?;
+        Ok(output.status.success())
+    }
+
+    /// Runs `quint verify --backend=veil` in a Lean-checked mode and forwards
+    /// its output, so the user sees Lean's diagnostics.
+    pub fn verify_veil(
+        &self,
+        spec: &Path,
+        invariant: &str,
+        mode: &VeilMode,
+    ) -> Result<VeilOutcome> {
+        let mut args: Vec<OsString> = vec!["verify".into(), spec.into(), "--backend=veil".into()];
+        match mode {
+            VeilMode::Inductive => args.push(format!("--inductive-invariant={invariant}").into()),
+            VeilMode::Synthesize => {
+                args.push(format!("--synthesize-invariant={invariant}").into());
+            }
+            VeilMode::Proofs(proofs) => {
+                let mut flag = OsString::from("--proofs=");
+                flag.push(proofs);
+                args.push(flag);
+                args.push(format!("--invariant={invariant}").into());
+            }
+        }
+        log_command(&args);
+        let output = self.run_captured(args)?;
+        forward_output(&output);
+        Ok(classify_veil_output(
+            output.status.success(),
+            output.status.code(),
+            &output.stdout,
+            &output.stderr,
+        ))
     }
 
     fn run_expect_success(
@@ -432,6 +492,53 @@ pub fn has_tests(spec_text: &str) -> bool {
     })
 }
 
+/// Tells a Lean rejection (`not_proved`) apart from a Veil refusal, a missing
+/// setup or an undecided run, so `slop prove` writes `not_proved` only when
+/// Lean actually checked the property and said no.
+pub fn classify_veil_output(
+    success: bool,
+    code: Option<i32>,
+    stdout: &[u8],
+    stderr: &[u8],
+) -> VeilOutcome {
+    if success {
+        return VeilOutcome::Proved;
+    }
+    let mut combined = String::from_utf8_lossy(stdout).into_owned();
+    combined.push('\n');
+    combined.push_str(&String::from_utf8_lossy(stderr));
+
+    // Veil never reached Lean, or Lean could not decide: a tool error, not a verdict.
+    const REFUSAL_MARKERS: &[&str] = &[
+        "Veil could not check the spec",
+        "Veil could not decide",
+        "quint_module:",
+        "is not supported",
+        "not installed",
+        "does not exist",
+        "loads no spec",
+        "loads more than one spec",
+        "no frame opened",
+    ];
+    if REFUSAL_MARKERS.iter().any(|m| combined.contains(m)) {
+        return VeilOutcome::Failed { code };
+    }
+
+    // Lean ran on the property and did not accept it.
+    const REJECTION_MARKERS: &[&str] = &[
+        "Veil could not check the proofs",
+        "Veil could not audit the proofs",
+        "[violation]",
+        "the inductive invariant fails",
+        "Veil found no inductive invariant",
+        "is not proved",
+    ];
+    if REJECTION_MARKERS.iter().any(|m| combined.contains(m)) {
+        return VeilOutcome::Rejected;
+    }
+    VeilOutcome::Failed { code }
+}
+
 pub fn remove_if_present(path: &Path) -> Result<()> {
     match fs::remove_file(path) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => {
@@ -498,6 +605,44 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let err = locate(None, dir.path(), None).unwrap_err().to_string();
         assert!(err.contains("pnpm install"), "{err}");
+    }
+
+    #[test]
+    fn classifies_veil_output() {
+        let classify = |ok: bool, out: &str| classify_veil_output(ok, Some(1), out.as_bytes(), b"");
+        assert_eq!(
+            classify_veil_output(true, Some(0), b"", b""),
+            VeilOutcome::Proved
+        );
+        for phrase in [
+            "error: Veil could not check the proofs in controller_proof_v1.lean",
+            "error: Veil could not audit the proofs: sorry in pump_fresh_holds",
+            "[violation] pump_fresh",
+            "the inductive invariant fails on step",
+        ] {
+            assert_eq!(classify(false, phrase), VeilOutcome::Rejected, "{phrase}");
+        }
+        // A rejection phrase on stderr counts too.
+        assert_eq!(
+            classify_veil_output(false, Some(1), b"", b"Veil could not audit the proofs"),
+            VeilOutcome::Rejected
+        );
+        for phrase in [
+            "Veil could not check the spec: nondet over Int set",
+            "lean: not installed",
+            "Segmentation fault",
+            "",
+        ] {
+            assert_eq!(
+                classify(false, phrase),
+                VeilOutcome::Failed { code: Some(1) },
+                "{phrase}"
+            );
+        }
+        assert_eq!(
+            classify_veil_output(false, None, b"killed", b""),
+            VeilOutcome::Failed { code: None }
+        );
     }
 
     #[test]

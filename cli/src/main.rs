@@ -10,6 +10,7 @@ mod larp;
 mod ota;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod proc;
+mod prove;
 mod quint;
 
 use std::path::PathBuf;
@@ -225,7 +226,19 @@ fn run(cli: &Cli) -> Result<()> {
         Cmd::Trace { itf: Some(itf), .. } => {
             larp::script::run_itf(cli.config.as_deref(), cli.spec.as_deref(), itf)
         }
-        Cmd::Prove { .. } => Err(exit::not_implemented()),
+        Cmd::Prove {
+            invariant,
+            proofs,
+            inductive,
+            synthesize,
+        } => prove::run(&prove::ProveArgs {
+            config: cli.config.as_deref(),
+            spec: cli.spec.as_deref(),
+            invariant: invariant.as_deref(),
+            proofs: proofs.as_deref(),
+            inductive: *inductive,
+            synthesize: *synthesize,
+        }),
         Cmd::Hw { .. } => Err(exit::not_implemented()),
         Cmd::Gen { node, check } => generate::run_cli(
             cli.config.as_deref(),

@@ -15,7 +15,7 @@ It works for any agent. Do not rely on features of one vendor.
 Four slices build this repo in parallel. See [Work in parallel](#work-in-parallel).
 A directory that does not exist yet comes with the GitHub issue that owns it.
 The commands below show the full interface. These run today: `slop check`, `slop trace`, `slop gen`, `slop build`, `slop emu`, `slop devices` and `slop ota`.
-These are still stubs: `slop prove`, `slop hw check`, `slop replay`, `slop larp`, `slop report` and `slop mcp`.
+These are still stubs: `slop hw check`, `slop replay`, `slop larp`, `slop report` and `slop mcp`.
 The landing page is live at <https://slop.from.ar>. See `landing-page/README.md`.
 `slop trace` writes the ITF trace and its LARP script.
 `slop larp` replays the script on the boards.
@@ -326,7 +326,7 @@ Defined once in `cli/src/exit.rs` (`exit::Code`):
 | `0` | `Code::Ok` | Command succeeded. |
 | `1` | `Code::Fail` | Failure: invariant violation on `check`, no violation on `trace`, stale file on `gen --check`, replay/LARP fail, OTA refused/failed before `END`, or runtime/config error. |
 | `2` | `Code::Usage` | Invalid CLI arguments (reserved for `clap`). |
-| `3` | `Code::NoVerdict` | Outcome could not be decided: `slop larp` incomplete/setup error, `slop replay host` node restart, or `slop ota` state unknown after `END`. |
+| `3` | `Code::NoVerdict` | Outcome could not be decided: `slop larp` incomplete/setup error, `slop replay host` node restart, `slop ota` state unknown after `END`, or `slop prove` skipped because Lean/Veil is not installed. |
 | `<n>` | `Code::Child(n)` | Non-zero exit code forwarded from a child tool such as `quint` or `idf.py` (`0` maps to `1`). |
 
 `slop trace` passes `--seed` from `[quint]` in `slop.toml` (default `1`) and strips wall-clock metadata so repeated runs write the same ITF trace byte for byte. `--out <file>` overrides the output path. `slop trace --itf <trace>` writes only the script of a committed trace.
@@ -378,8 +378,9 @@ pnpm exec quint verify quint/tank_pump/system_v2.qnt --backend=veil --inductive-
 pnpm exec quint verify quint/tank_pump/system_v2.qnt --backend=veil --synthesize-invariant=safe
 ```
 
-- `slop prove` checks `quint veil status` first and stops if Veil/Lean is not installed yet (it never auto-installs Lean; run `pnpm exec quint veil install` after asking the machine owner). It marks every result as beta and writes `out/proof.json` (`{ backend, spec, invariant, scope, result, beta }`, where `result` is `proved` or `not_proved`) only when Lean verifies or rejects the property, not on tool or refusal errors. A result counts as proved only when Lean checks it (`--proofs`, `--inductive`, or `--synthesize`). A `--symbolic` run is bounded, so it is not a proof.
-- `slop prove` reads `[prove]` from `slop.toml` (`spec`, `invariant`, `proofs`) and falls back to the top-level `spec` and `invariant` in `slop.toml`. `--spec`, `--invariant`, `--proofs`, `--inductive`, and `--synthesize` override them for one run.
+- `slop prove` checks `quint veil status` first and stops if Veil/Lean is not installed yet (it never auto-installs Lean; run `pnpm exec quint veil install` after asking the machine owner). Then it prints `skipped: Lean/Veil not installed`, writes `out/proof.json` with `result` `skipped` and exits 3.
+- It marks every result as beta and writes `out/proof.json` atomically: `{ backend, beta, invariant, result, scope, spec, spec_sha256 }`, keys sorted. `result` is `proved` (exit 0), `not_proved` (exit 1) or `skipped` (exit 3). `spec_sha256` hashes the spec, its imports and the Lean proof file if one is used, as the spec SHA-256 does, so a proof of an older spec shows as stale. Lean output `Veil could not check the proofs` or `Veil could not audit the proofs` counts as `not_proved`. On a tool or refusal error it writes no record and removes an old one. A result counts as proved only when Lean checks it (`--proofs`, `--inductive`, or `--synthesize`). A `--symbolic` run is bounded, so it is not a proof.
+- `slop prove` reads `[prove]` from `slop.toml` (`spec`, `invariant`, `proofs`) and falls back to the top-level `spec` and `invariant` in `slop.toml`. `--spec`, `--invariant`, `--proofs`, `--inductive`, and `--synthesize` override them for one run. Use at most one of `--proofs`, `--inductive` and `--synthesize`; without any, `[prove] proofs` is used, else `--inductive`.
 - The Veil SMT encoding does not cover all of Quint. For example, it refuses a `nondet` over a set of integers and general list folds. If it refuses the spec, report the construct in the issue. Do not weaken the spec to get a proof.
 
 - Always pass `--max-steps`. The default is 20 for `quint run` and 10 for `quint verify`. No timeout can expire in so few steps. See [Time](#time).
@@ -632,7 +633,7 @@ The server signs one JSON object per board. Keys are sorted. No extra whitespace
 | `chip_id` | Base MAC from eFuse, read over USB. |
 | `quint_version`, `idf_version`, `rustc_version`, `gen_version` | Tool versions. `rustc_version` only for Rust nodes. `gen_version` is the generator version from the first line of the generated file. |
 | `invariants` | List of `{ name, result }`. |
-| `proof` | Optional. `{ backend, spec, invariant, scope, result, beta }`. `backend` is `veil`. `spec` and `scope` state what the proof covers. `result` is `proved` or `not_proved`. `beta` is `true`. |
+| `proof` | Optional. `{ backend, spec, invariant, scope, result, beta, spec_sha256 }`. `backend` is `veil`. `spec` and `scope` state what the proof covers. `result` is `proved` or `not_proved`; a `skipped` record is left out. `beta` is `true`. A `spec_sha256` that differs from the current spec and proof files marks the proof stale. |
 | `traces` | List of `{ id, result, steps, divergence }`. `result` is `pass` or `fail`. |
 | `verdict` | `pass` only if every trace passes. |
 | `key_id`, `signature` | Ed25519 signature over the canonical JSON. |
