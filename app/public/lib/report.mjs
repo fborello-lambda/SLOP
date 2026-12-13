@@ -172,6 +172,7 @@ export function parseOtaEntry(bytes) {
 export function bootSlot(partitions, entries) {
   const { factory, ota } = layout(partitions);
   const notes = [];
+  const pending = entries.some((e) => e.pending);
   for (const [i, e] of entries.entries()) {
     if (e.pending) notes.push(`otadata ${i} is PENDING_VERIFY: the app has not marked itself valid, so the next boot rolls back to the other slot.`);
   }
@@ -179,12 +180,12 @@ export function bootSlot(partitions, entries) {
   if (live.length === 0 || ota.length === 0) {
     const slot = factory ?? ota[0];
     if (!slot) return { ok: false, reason: 'The partition table has no app slot.' };
-    return { ok: true, slot, notes: [...notes, factory ? 'No valid otadata: the factory app runs.' : 'No valid otadata: ota_0 runs.'] };
+    return { ok: true, slot, pending, notes: [...notes, factory ? 'No valid otadata: the factory app runs.' : 'No valid otadata: ota_0 runs.'] };
   }
   const best = live.length === 2 ? (entries[0].seq >= entries[1].seq ? live[0] : live[1]) : live[0];
   const slot = ota[(best.seq - 1) % ota.length];
   notes.push(`otadata ${best.i} has sequence ${best.seq}, so ${slot.name} runs.`);
-  return { ok: true, slot, notes };
+  return { ok: true, slot, pending, notes };
 }
 
 // ---------- the verdict ----------
@@ -194,13 +195,24 @@ export function bootSlot(partitions, entries) {
  * `board` is { chip, mac, slot, md5, notes } as the page read it. Any part may be missing: the check is then
  * "unknown". Green needs every check to pass. Red is any check that failed. Otherwise the report is unverified.
  */
-export function judge({ report, signature, board }) {
+export function judge({ report, signature, board, node }) {
   const checks = [];
   const add = (id, state, text) => checks.push({ id, state, text });
   add('signature', signature.state, signature.reason);
 
+  if (node !== undefined && report.node !== node) {
+    add('node', 'bad', `This is the report of node ${report.node ?? 'none'}, but ${node} was selected.`);
+  }
+
+  // `slop report verify` recomputes the verdict from the traces. So does this page.
+  const traces = Array.isArray(report.traces) ? report.traces : [];
+  const expected = traces.length > 0 && traces.every((t) => t?.result === 'pass') ? 'pass' : 'fail';
   const verdict = report.verdict;
-  add('verdict', verdict === 'pass' ? 'ok' : 'bad', verdict === 'pass' ? 'The report says pass: every trace passed.' : `The report itself says ${verdict ?? 'no verdict'}.`);
+  if (verdict !== expected) {
+    add('verdict', 'bad', `The report says ${verdict ?? 'no verdict'}, but its traces give ${expected}.`);
+  } else {
+    add('verdict', verdict === 'pass' ? 'ok' : 'bad', verdict === 'pass' ? 'The report says pass: every trace passed.' : 'The report itself says fail.');
+  }
 
   if (board?.chipProblem) add('target', 'bad', board.chipProblem);
 
@@ -232,6 +244,12 @@ export function judge({ report, signature, board }) {
     add('md5', got === want && want ? 'ok' : 'bad', got === want && want
       ? `MD5 ${got} of the firmware on the board matches the report.`
       : `MD5 ${got} on the board differs from the report ${want || 'none'}. This is not the tested firmware.`);
+  }
+
+  if (board?.pending) {
+    // The bootloader aborts a PENDING_VERIFY app at the next boot and starts the other slot. The page
+    // predicts that slot, and its own reset is what rolls back. So the board is not at rest: no green.
+    add('validated', 'unknown', 'The running app has not marked itself valid yet, so the next boot rolls back to the other slot. Let the new app run until it is valid, then check again.');
   }
 
   const color = checks.some((c) => c.state === 'bad') ? 'red' : checks.every((c) => c.state === 'ok') ? 'green' : 'unverified';

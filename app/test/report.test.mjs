@@ -12,6 +12,7 @@ import {
   parseOtaEntry, parsePartitionTable, parseReport,
 } from '../public/lib/report.mjs';
 import { createReportApi, keyDir, publicKey } from '../server/report.mjs';
+import { checkNode } from '../public/ui/reporter.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPORT = readFileSync(join(here, 'fixtures/report/report.json'), 'utf8');
@@ -272,4 +273,151 @@ test('a symlinked out/ folder cannot show another file as a report', async () =>
     rmSync(dir, { recursive: true, force: true });
     rmSync(other, { recursive: true, force: true });
   }
+});
+
+// ---------- the verdict names its node, and checks the traces ----------
+
+test('a report of another node, or a verdict its traces contradict, is red', () => {
+  const wrongNode = judge({ report, signature: sigOk, board: board(), node: 'cistern' });
+  assert.equal(wrongNode.color, 'red');
+  assert.match(wrongNode.checks.find((c) => c.id === 'node').text, /report of node heater, but cistern was selected/);
+  assert.equal(judge({ report, signature: sigOk, board: board(), node: report.node }).color, 'green');
+  // `slop report verify` recomputes the verdict. So does the page.
+  const lying = { ...report, traces: [{ id: 'v1', result: 'fail', steps: 3, divergence: 2 }], verdict: 'pass' };
+  const r = judge({ report: lying, signature: sigOk, board: board() });
+  assert.equal(r.color, 'red');
+  assert.match(r.checks.find((c) => c.id === 'verdict').text, /traces give fail/);
+  assert.equal(judge({ report: { ...report, traces: [], verdict: 'pass' }, signature: sigOk, board: board() }).color, 'red', 'no traces is not a pass');
+});
+
+test('an app that has not validated itself is never green', () => {
+  const r = judge({ report, signature: sigOk, board: board({ pending: true }) });
+  assert.equal(r.color, 'unverified');
+  assert.match(r.checks.find((c) => c.id === 'validated').text, /rolls back/);
+  assert.equal(bootSlot(parts(), [otaEntry(1, 2), otaEntry(2, 1)]).pending, true);
+  assert.equal(bootSlot(parts(), [otaEntry(1, 2), otaEntry(2, 2)]).pending, false);
+  // A tie goes to entry 0, as in bootloader_common_select_otadata.
+  assert.equal(bootSlot(parts(), [otaEntry(5), otaEntry(5)]).slot.name, 'ota_0');
+});
+
+// ---------- the real flow, with a board that is not there ----------
+
+// A flash image of the tank board: the partition table, two otadata sectors and an MD5 per slot.
+function rawOta(seq, state = 2) {
+  const out = new Uint8Array(32).fill(0xff);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, seq, true);
+  view.setUint32(24, state, true);
+  view.setUint32(28, seq === 0xffffffff ? 0xffffffff : crc32(new Uint8Array(new Uint32Array([seq]).buffer), 0xffffffff), true);
+  return out;
+}
+function fakeBoard({ mac = 'aa:bb:cc:dd:ee:01', chip = 'ESP32-C3', ota = [rawOta(1), rawOta(0xffffffff, 0xffffffff)], md5 = {}, failRead = false, noPort = false } = {}) {
+  const calls = { after: [], disconnect: 0, md5: [], reads: [] };
+  const flash = new Map([[0x8000, table()], [0xf000, ota[0]], [0x10000, ota[1]]]);
+  class ESPLoader {
+    constructor() {
+      this.chip = { CHIP_NAME: chip, readMac: async () => mac };
+    }
+    async main() {}
+    async readFlash(addr, size) {
+      calls.reads.push([addr, size]);
+      if (failRead) throw new Error('the stub stopped answering');
+      const bytes = flash.get(addr);
+      if (!bytes || bytes.length < size) throw new Error(`nothing at 0x${addr.toString(16)}`);
+      return bytes.slice(0, size);
+    }
+    async flashMd5sum(addr, size) {
+      calls.md5.push([addr, size]);
+      return md5[addr] ?? '0'.repeat(32);
+    }
+    async after(mode) {
+      calls.after.push(mode);
+    }
+  }
+  class Transport {
+    async disconnect() {
+      calls.disconnect++;
+    }
+  }
+  const serial = () => ({
+    requestPort: async () => {
+      if (noPort) throw Object.assign(new Error('no port'), { name: 'NotFoundError' });
+      return {};
+    },
+  });
+  return { calls, esptool: async () => ({ ESPLoader, Transport }), serial };
+}
+const OLD = report.firmware_md5;
+const node = { node: 'heater', target: 'esp32c3' };
+const run = (b, over = {}) => checkNode({
+  node,
+  fetchNode: async () => ({ report: REPORT, publicKey: PUB }),
+  withBoard: true,
+  say: () => {},
+  esptool: b.esptool,
+  serial: b.serial,
+  ...over,
+});
+
+test('a board with a matching report shows green', async () => {
+  const b = fakeBoard({ md5: { 0x20000: OLD } });
+  const r = await run(b);
+  assert.equal(r.color, 'green', JSON.stringify(r.checks));
+  // It read the table and both otadata sectors, hashed exactly firmware_size bytes of ota_0, and gave the board back.
+  assert.deepEqual(b.calls.reads, [[0x8000, 0xc00], [0xf000, 32], [0x10000, 32]]);
+  assert.deepEqual(b.calls.md5, [[0x20000, report.firmware_size]]);
+  assert.deepEqual(b.calls.after, ['hard_reset']);
+  assert.equal(b.calls.disconnect, 1);
+});
+
+test('the same board after an untested update shows red', async () => {
+  // slop ota wrote a new app to ota_1 and the app marked itself valid: sequence 2 boots ota_1.
+  const b = fakeBoard({ ota: [rawOta(1), rawOta(2)], md5: { 0x20000: OLD, 0x200000: 'f'.repeat(32) } });
+  const r = await run(b);
+  assert.equal(r.color, 'red');
+  assert.deepEqual(b.calls.md5, [[0x200000, report.firmware_size]], 'it hashed the slot that boots, not the old one');
+  assert.equal(r.checks.find((c) => c.id === 'md5').state, 'bad');
+  assert.equal(r.checks.find((c) => c.id === 'chip').state, 'ok');
+});
+
+test('a new app that is still pending verification is not green', async () => {
+  // The new app is in ota_1 but has not marked itself valid. The bootloader will roll back to ota_0.
+  const b = fakeBoard({ ota: [rawOta(1), rawOta(2, 1)], md5: { 0x20000: OLD } });
+  const r = await run(b);
+  assert.equal(r.checks.find((c) => c.id === 'md5').state, 'ok', 'the old firmware in ota_0 matches');
+  assert.equal(r.color, 'unverified');
+});
+
+test('another board, or another chip, is red', async () => {
+  assert.equal((await run(fakeBoard({ mac: '11:22:33:44:55:66', md5: { 0x20000: OLD } }))).color, 'red');
+  const other = await run(fakeBoard({ chip: 'ESP32-S3', md5: { 0x20000: OLD } }));
+  assert.equal(other.color, 'red');
+  assert.equal(other.checks.find((c) => c.id === 'target').state, 'bad');
+});
+
+test('a read that fails gives the board back and is not a verdict', async () => {
+  const b = fakeBoard({ failRead: true });
+  await assert.rejects(run(b), /stub stopped answering/);
+  assert.deepEqual(b.calls.after, ['hard_reset'], 'the board runs its app again');
+  assert.equal(b.calls.disconnect, 1);
+  assert.deepEqual(b.calls.md5, []);
+});
+
+test('no port picked reads nothing', async () => {
+  const b = fakeBoard({ noPort: true });
+  await assert.rejects(run(b), { name: 'NotFoundError' });
+  assert.deepEqual(b.calls.reads, []);
+});
+
+test('the signature alone never gives green, and a forged report is red even when the board matches it', async () => {
+  const signedOnly = await run(fakeBoard(), { withBoard: false });
+  assert.equal(signedOnly.color, 'unverified');
+  assert.equal(signedOnly.checks.find((c) => c.id === 'signature').state, 'ok');
+  const forged = JSON.stringify({ ...JSON.parse(REPORT), firmware_md5: 'a'.repeat(32) });
+  const b = fakeBoard({ md5: { 0x20000: 'a'.repeat(32) } });
+  const r = await run(b, { fetchNode: async () => ({ report: forged, publicKey: PUB }) });
+  // The forged report names the MD5 that the board has, but its signature is broken.
+  assert.equal(r.checks.find((c) => c.id === 'md5').state, 'ok');
+  assert.equal(r.checks.find((c) => c.id === 'signature').state, 'bad');
+  assert.equal(r.color, 'red');
 });

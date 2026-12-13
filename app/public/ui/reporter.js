@@ -47,15 +47,21 @@ export function createReporter({ fetchNode }) {
       busy = true;
       sig.disabled = true;
       go.disabled = true;
+      picker.disabled = true;
       reset();
       try {
-        draw(await check({ node, fetchNode, withBoard, say }));
+        const result = await checkNode({ node, fetchNode, withBoard, say });
+        // The verdict names its node, so it can never be read as the verdict of another one.
+        say(`Checked node ${node.node}.`);
+        draw(result);
+        verdict.textContent = `${node.node}: ${verdict.textContent}`;
       } catch (err) {
         say(`Stopped: ${err?.name === 'NotFoundError' ? 'No port picked.' : err.message}`);
         verdict.className = 'flash-verdict unverified';
         verdict.textContent = `UNVERIFIED. ${err?.name === 'NotFoundError' ? 'No port picked.' : err.message}`;
       } finally {
         busy = false;
+        picker.disabled = false;
         sig.disabled = !node?.report;
         go.disabled = Boolean(problem) || !node?.report;
       }
@@ -65,6 +71,7 @@ export function createReporter({ fetchNode }) {
     sig.addEventListener('click', run(false));
     go.addEventListener('click', run(true));
 
+    // The select is built before the buttons use it. It is locked while a board is read.
     const picker = h('select', { id: 'report-node', 'aria-label': 'Node to check' },
       ...nodes.map((n) => h('option', { value: n.node, selected: n.node === picked }, `${n.node} (${n.target ?? 'no target'})${n.report ? '' : ' - no report'}`)));
     picker.addEventListener('change', () => {
@@ -74,7 +81,7 @@ export function createReporter({ fetchNode }) {
 
     root = h('div', { class: 'flasher' },
       problem ? h('p', { class: 'caution' }, problem) : null,
-      h('p', { class: 'note' }, 'A report is green only when its signature is valid and the board runs the firmware that it tested. Connecting resets the board. The page reads the flash and writes nothing.'),
+      h('p', { class: 'note' }, 'A report is green only when its signature is valid and the board runs the firmware that it tested. Connecting resets the board and the page writes nothing to the flash. A reset can make the bootloader roll back an app that never marked itself valid. The key comes from this machine, so this proves that the report and the firmware were not changed since signing here. It proves nothing about who signed.'),
       nodes.length
         ? h('div', { class: 'bar' }, h('label', { for: 'report-node' }, 'Node'), picker, sig, go)
         : h('p', { class: 'empty' }, 'slop.toml lists no node.'),
@@ -90,23 +97,30 @@ export function createReporter({ fetchNode }) {
 }
 
 /** The signature, then (with a board) the chip, the booting slot and its MD5. Returns the verdict of `judge`. */
-async function check({ node, fetchNode, withBoard, say }) {
+export async function checkNode({
+  node, fetchNode, withBoard, say,
+  // The browser pieces, so a test can give a board that is not there.
+  esptool = () => import('/vendor/esptool.js'),
+  serial = () => navigator.serial,
+}) {
   const got = await fetchNode(node.node);
   if (!got.report) throw new Error(`No report for ${node.node}.`);
   const parsed = parseReport(got.report);
   if (!parsed.ok) throw new Error(parsed.reason);
   const signature = await checkSignature(parsed, got.publicKey);
   say(signature.reason);
-  if (!withBoard) return judge({ report: parsed.payload, signature, board: null });
+  if (!withBoard) return judge({ report: parsed.payload, signature, board: null, node: node.node });
 
   let transport = null;
+  let loader = null;
+  let reset = false;
   try {
-    const { ESPLoader, Transport } = await import('/vendor/esptool.js');
+    const { ESPLoader, Transport } = await esptool();
     say('Pick the port of the board in the browser dialog.');
-    const port = await navigator.serial.requestPort();
+    const port = await serial().requestPort();
     transport = new Transport(port, false);
     const terminal = { clean() {}, writeLine: (s) => say(s), write: () => {} };
-    const loader = new ESPLoader({ transport, baudrate: 460800, romBaudrate: 115200, terminal, debugLogging: false });
+    loader = new ESPLoader({ transport, baudrate: 460800, romBaudrate: 115200, terminal, debugLogging: false });
     say('Connecting. This resets the board.');
     await loader.main();
     const chip = loader.chip.CHIP_NAME;
@@ -140,6 +154,7 @@ async function check({ node, fetchNode, withBoard, say }) {
       } else {
         board.slot = boot.slot;
         board.notes = boot.notes;
+        board.pending = boot.pending;
         say(`${boot.slot.name} at 0x${boot.slot.offset.toString(16)} boots.`);
         if (boot.slot.size >= parsed.payload.firmware_size) {
           say(`Hashing ${parsed.payload.firmware_size} bytes. The flasher stub computes the MD5, not the app.`);
@@ -150,12 +165,15 @@ async function check({ node, fetchNode, withBoard, say }) {
     }
     try {
       await loader.after('hard_reset');
+      reset = true;
       say('Board reset. It runs its app again.');
     } catch (err) {
       say(`The reset failed (${err.message}). Press the reset button of the board.`);
     }
-    return judge({ report: parsed.payload, signature, board });
+    return judge({ report: parsed.payload, signature, board, node: node.node });
   } finally {
+    // A failed read leaves the board in the flasher stub. Give it back to its app.
+    if (loader && !reset) await loader.after('hard_reset').catch(() => {});
     try {
       await transport?.disconnect();
     } catch {
