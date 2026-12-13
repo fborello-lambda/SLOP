@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createApplyService, runSlopCheck } from '../server/apply.mjs';
@@ -310,12 +310,26 @@ test('runSlopCheck runs `slop check` of the project and reports its exit code', 
   assert.equal(missing.ok, null);
   assert.match(missing.text, /could not start slop check/);
 
-  // A check that hangs ends at the timeout, with its child, and gives no verdict.
-  const pidFile = join(base, 'pid');
-  const hung = await runSlopCheck({ slopBin: fake('hang', `sleep 60 &\necho $! > ${pidFile}\nwait`), dir, timeoutMs: 300 }).promise;
+  // A check that hangs ends at the timeout and gives no verdict. The timer starts at the spawn, so
+  // this part asks for nothing from the script: a slow shell start cannot change the result.
+  const hung = await runSlopCheck({ slopBin: fake('hang', 'sleep 60'), dir, timeoutMs: 300 }).promise;
   assert.equal(hung.ok, null);
   assert.match(hung.text, /timed out after 0 s\. It gave no verdict/);
+  // Ending a check ends its child too. The test waits until the script has written the pid of its
+  // child, so it does not race the shell start, and only then ends the check.
+  const pidFile = join(base, 'pid');
+  const group = runSlopCheck({ slopBin: fake('hang-child', `sleep 60 &\necho $! > ${pidFile}\nwait`), dir });
+  for (let i = 0; i < 500 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(existsSync(pidFile), 'the script started its child');
+  // `echo` creates the file before it writes: wait for the digits.
+  for (let i = 0; i < 500 && !/^\d+\s*$/.test(readFileSync(pidFile, 'utf8')); i++) await new Promise((r) => setTimeout(r, 20));
   const pid = Number(readFileSync(pidFile, 'utf8'));
+  assert.ok(pid > 0, 'the pid was written');
+  group.stop('the test ends the check');
+  // If the child outlived the check it would hold the pipes open and the promise would never settle.
+  const ended = await Promise.race([group.promise, new Promise((r) => setTimeout(() => r('hung'), 5000))]);
+  assert.notEqual(ended, 'hung', 'ending the check also ends its child, so the check settles');
+  assert.deepEqual(ended, { ok: null, code: null, text: 'the test ends the check. It gave no verdict.' });
   const alive = () => {
     try {
       process.kill(pid, 0);
