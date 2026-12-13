@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
 
@@ -22,6 +23,8 @@ static CANCELLED: AtomicBool = AtomicBool::new(false);
 /// Process group ids of the running children. The lock also orders a spawn
 /// against [`cancel`], so no child starts after a cancel.
 static CHILDREN: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+/// Held by [`terminate`] from its first signal to its last.
+static SETTLING: Mutex<()> = Mutex::new(());
 
 const CANCELLED_MESSAGE: &str = "the step was cancelled";
 
@@ -43,6 +46,33 @@ pub fn cancel() {
     CANCELLED.store(true, Ordering::SeqCst);
     for &pid in children.iter() {
         kill_group(pid);
+    }
+}
+
+/// Like [`cancel`], but asks first: sends SIGTERM to every process group, waits
+/// up to `grace` for the groups to end, then sends SIGKILL to those still there.
+/// A [`status`] or [`output`] call that it stops returns only after the SIGKILL
+/// step, so the caller never exits while a grandchild still runs.
+pub fn terminate(grace: Duration) {
+    let _settling = settling();
+    let groups: Vec<u32> = {
+        let children = lock();
+        CANCELLED.store(true, Ordering::SeqCst);
+        children.clone()
+    };
+    for &pid in &groups {
+        signal_group(pid, Sig::Term);
+    }
+    let deadline = Instant::now() + grace;
+    while Instant::now() < deadline && groups.iter().any(|&pid| group_alive(pid)) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // A group id stays taken while any process of the group lives, so a group
+    // that is still there is ours.
+    for &pid in &groups {
+        if group_alive(pid) {
+            signal_group(pid, Sig::Kill);
+        }
     }
 }
 
@@ -161,7 +191,10 @@ fn finish(child: &mut Child) -> io::Result<ExitStatus> {
     wait_unreaped(child);
     lock().retain(|&pid| pid != child.id());
     let status = child.wait();
-    if CANCELLED.load(Ordering::SeqCst) {
+    // A child that succeeded before the cancel came keeps its success.
+    if CANCELLED.load(Ordering::SeqCst) && !status.as_ref().is_ok_and(ExitStatus::success) {
+        // Wait until a running [`terminate`] has sent its SIGKILL.
+        drop(settling());
         return Err(cancelled());
     }
     status
@@ -199,18 +232,53 @@ fn lock() -> std::sync::MutexGuard<'static, Vec<u32>> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-#[cfg(unix)]
+/// Held while [`terminate`] runs.
+fn settling() -> std::sync::MutexGuard<'static, ()> {
+    SETTLING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 fn kill_group(pid: u32) {
+    signal_group(pid, Sig::Kill);
+}
+
+#[derive(Clone, Copy)]
+enum Sig {
+    Term,
+    Kill,
+}
+
+#[cfg(unix)]
+fn signal_group(pid: u32, sig: Sig) {
     use rustix::process::{Pid, Signal, kill_process_group};
     let Some(pid) = i32::try_from(pid).ok().and_then(Pid::from_raw) else {
         return;
     };
+    let signal = match sig {
+        Sig::Term => Signal::TERM,
+        Sig::Kill => Signal::KILL,
+    };
     // The group may be gone already. Nothing else to do then.
-    let _ = kill_process_group(pid, Signal::KILL);
+    let _ = kill_process_group(pid, signal);
 }
 
 #[cfg(not(unix))]
-fn kill_group(_pid: u32) {}
+fn signal_group(_pid: u32, _sig: Sig) {}
+
+#[cfg(unix)]
+fn group_alive(pid: u32) -> bool {
+    use rustix::process::{Pid, test_kill_process_group};
+    i32::try_from(pid)
+        .ok()
+        .and_then(Pid::from_raw)
+        .is_some_and(|pid| test_kill_process_group(pid).is_ok())
+}
+
+#[cfg(not(unix))]
+fn group_alive(_pid: u32) -> bool {
+    false
+}
 
 #[cfg(test)]
 mod tests {

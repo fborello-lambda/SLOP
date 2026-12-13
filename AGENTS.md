@@ -396,6 +396,9 @@ cd firmware/tank && cargo build --release
 `slop build tank` also writes the merged image that esptool-js flashes at `0x0`.
 It refuses stale generated logic and needs the ESP-IDF shell from `export.sh`.
 It builds in place and never cleans, so a rebuild after a logic change takes seconds.
+It refuses a second build of the same project while one runs: the lock is `<project>/build/slop-build.lock` and holds the PID. A lock whose PID is gone is removed.
+It streams the `idf.py` output to stderr line by line, and also writes it to the build log.
+`idf.py` gets `SLOP_BUILD_TIMEOUT` seconds, default 1800. On timeout `slop` kills its whole process group and exits 3. The JSON failure then has stage `build` and no `exit_code`.
 It builds into `out/<node>.tmp/` and replaces `out/<node>/` only when every check passes, so a failure keeps the last good output.
 `out/<node>/manifest.json` lists the offset, size, SHA-256 and MD5 of each image, the target and the ESP-IDF version.
 It also has `spec_sha256` (the system spec and its imports, as in the report) and `logic_sha256` (the node's generated logic files, the plant files for the bench: SHA-256 of the `sha256sum` listing, sorted by path). A manifest whose hashes differ from the current files is stale.
