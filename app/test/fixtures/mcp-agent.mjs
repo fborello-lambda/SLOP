@@ -4,7 +4,7 @@
 // `slop mcp`) as a client without an answer form, and prints what the server answers.
 //
 // First turn: it calls ask_user with AGENT_QUESTION, then check. A later turn, whose message is marked
-// as an answer, only repeats the message it got.
+// as an answer, repeats the message it got and calls build for a node that does not exist.
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -19,10 +19,8 @@ process.stdin.on('end', async () => {
   const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
   const done = () => out({ type: 'result', subtype: 'success', is_error: false, session_id: session, result: '' });
   out({ type: 'system', subtype: 'init', session_id: session, tools: [], mcp_servers: [{ name: 'slop', status: 'connected' }] });
-  if (stdin.includes('Answer of the user:')) {
-    out({ type: 'assistant', session_id: session, message: { role: 'assistant', content: [{ type: 'text', text: `got: ${stdin}` }] } });
-    return done();
-  }
+  const answered = stdin.includes('Answer of the user:');
+  if (answered) out({ type: 'assistant', session_id: session, message: { role: 'assistant', content: [{ type: 'text', text: `got: ${stdin}` }] } });
 
   const server = JSON.parse(readFileSync(at('--mcp-config'), 'utf8')).mcpServers.slop;
   const child = spawn(server.command, server.args, { env: { ...process.env, ...server.env }, stdio: ['pipe', 'pipe', 'inherit'] });
@@ -50,7 +48,7 @@ process.stdin.on('end', async () => {
   // No `elicitation` capability: this client cannot show a form, like an agent CLI in print mode.
   await rpc('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'scripted-agent', version: '0' } });
   send({ method: 'notifications/initialized' });
-  const calls = [['ask_user', { question: process.env.AGENT_QUESTION, choices: ['yes', 'no'] }], ['check', {}]];
+  const calls = answered ? [['build', { node: 'no-such-node' }]] : [['ask_user', { question: process.env.AGENT_QUESTION, choices: ['yes', 'no'] }], ['check', {}]];
   for (const [i, [name, input]] of calls.entries()) {
     const use = `toolu_${i}`;
     out({ type: 'assistant', session_id: session, message: { role: 'assistant', content: [{ type: 'tool_use', id: use, name: `mcp__slop__${name}`, input }] } });

@@ -384,10 +384,19 @@ fn after_a_question_in_the_app_chat_no_other_tool_runs() {
     assert_eq!(verdict_of(&result), "asked_in_chat");
     client.finish();
 
-    // With a form the answer comes back in the result, so nothing is refused.
+    // A client with a form gets no form: the app shows the question. An agent
+    // CLI that declines a form by itself must not answer for the user.
     let mut client = Client::start_with(project.path(), &fake, &envs, true);
     let result = client.call("ask_user", json!({ "question": "How high is the tank?" }));
-    assert_eq!(verdict_of(&result), "answered");
+    assert_eq!(verdict_of(&result), "asked_in_chat");
+    assert_eq!(client.elicitations, 0);
+    let result = client.call("check", json!({}));
+    assert_eq!(verdict_of(&result), "waiting", "{result}");
+    assert!(!marker.exists(), "a step ran after the question");
+    client.finish();
+
+    // The next turn has a new server. Its tools run.
+    let mut client = Client::start_with(project.path(), &fake, &envs, false);
     let result = client.call("check", json!({}));
     assert_ne!(verdict_of(&result), "waiting", "{result}");
     assert!(marker.exists());
@@ -555,6 +564,15 @@ fn a_cancelled_step_dies_and_the_next_step_runs() {
 
     let mut client = Client::start(project.path(), &fake);
     let pid = start_hanging_check(&mut client, &pid_file, 77);
+
+    // A tool that waits for the running step can time out. It does not run,
+    // and the running step goes on.
+    let result = client.call("trace", json!({ "timeout_s": 1 }));
+    assert!(is_error(&result), "{result}");
+    assert_eq!(verdict_of(&result), "timeout", "{result}");
+    assert!(text_of(&result).contains("did not run"), "{result}");
+    assert!(is_alive(&pid));
+
     client.send(&json!({
         "jsonrpc": "2.0",
         "method": "notifications/cancelled",

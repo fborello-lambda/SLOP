@@ -17,7 +17,7 @@ const app = {
   project: null, // /api/project of the chosen project, or null without a slop.toml
   disk: null, // /api/stages
   loadError: null, // why the project data could not be read
-  chats: new Map(), // project id -> { log, results, calls, busy, spec, proposals }
+  chats: new Map(), // project id -> { log, results, calls, asked, busy, spec, proposals }
   selected: 'chat', // the stage chosen in the rail
   shown: 'diagram', // the stage in the panel. On a wide screen the chat sits next to it.
   logicNode: null,
@@ -27,7 +27,7 @@ const app = {
 // `spec` is the spec of the project's slop.toml, once the page has read it. `proposals` holds the file
 // cards of the chat, one group per message of the agent.
 function chatOf(id = app.projectId) {
-  if (!app.chats.has(id)) app.chats.set(id, { log: h('ol', { class: 'chat-log', 'aria-live': 'polite' }), results: initialResults(), calls: new Map(), busy: false, spec: null, proposals: [] });
+  if (!app.chats.has(id)) app.chats.set(id, { log: h('ol', { class: 'chat-log', 'aria-live': 'polite' }), results: initialResults(), calls: new Map(), asked: new Set(), busy: false, spec: null, proposals: [] });
   return app.chats.get(id);
 }
 
@@ -90,6 +90,8 @@ async function refreshStatus() {
       chat.busy = p.busy;
       for (const g of chat.proposals) g.draw();
     }
+    // A question that came while this page was away still waits: the next message answers it.
+    for (const p of projects) for (const q of p.questions ?? []) onServer({ type: 'agent', project: p.id, event: { type: 'question', ...q } });
     renderChatState();
     $('project-box').hidden = projects.length < 2;
     $('project').replaceChildren(...projects.map((p) => h('option', { value: p.id, selected: p.id === app.projectId ? true : null }, p.id === '.' ? 'this repo' : p.id)));
@@ -314,6 +316,8 @@ function onAgent(e, id) {
     }
     case 'question': {
       // slop mcp sent the question to the chat: the next message of the user is the answer.
+      if (chat.asked.has(e.question)) break; // the status and the event may both bring it
+      chat.asked.add(e.question);
       const li = addChat('question', e.question, id);
       li.prepend(h('p', { class: 'who' }, 'The agent asks'));
       const choices = Array.isArray(e.choices) ? e.choices : [];
@@ -323,6 +327,7 @@ function onAgent(e, id) {
     }
     case 'turn_start':
       chat.busy = true;
+      chat.asked.clear(); // the message of this turn answered them
       break;
     case 'turn_end':
       chat.busy = false;
@@ -337,6 +342,7 @@ function onAgent(e, id) {
       chat.log.replaceChildren();
       chat.calls.clear();
       chat.proposals = [];
+      chat.asked.clear();
       chat.busy = false;
       addChat('system', 'A new chat. The agent has forgotten the last one.', id);
       break;

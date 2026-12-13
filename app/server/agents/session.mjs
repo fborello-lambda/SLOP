@@ -70,6 +70,11 @@ export function createAgentSession({
         // the group is already gone
       }
     };
+    // The agent never ran, so the answer in this turn's message reached nobody: the questions wait again.
+    const notStarted = () => {
+      if (settled || child?.pid) return;
+      for (const q of questions.undoAnswer()) onEvent({ type: 'question', ...q });
+    };
     const finish = (error) => {
       if (settled) return;
       settled = true;
@@ -118,7 +123,10 @@ export function createAgentSession({
       child.stdin.end(stdin);
       timer = setTimeout(() => kill({ message: `agent turn timed out after ${turnTimeoutMs} ms` }), turnTimeoutMs);
       timer.unref();
-      child.once('error', (err) => finish(`could not start ${command}: ${err.message}`));
+      child.once('error', (err) => {
+        notStarted();
+        finish(`could not start ${command}: ${err.message}`);
+      });
       child.once('close', (code, sig) => {
         lines.flush();
         if (failure) return finish(failure.message);
@@ -131,6 +139,7 @@ export function createAgentSession({
       });
     } catch (err) {
       signal('SIGKILL'); // the child may run already
+      notStarted();
       finish(`could not start the agent: ${err.message}`);
     }
     return promise;
@@ -152,6 +161,10 @@ export function createAgentSession({
     },
     get busy() {
       return current !== null;
+    },
+    /** The questions of the agent that wait for the user's next message: [{ question, choices }]. */
+    get questions() {
+      return questions.open;
     },
     async send(text) {
       checkChatText(text);

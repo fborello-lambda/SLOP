@@ -65,9 +65,14 @@ test('a safety question shows in the chat through slop mcp, and the answer reach
   // In the same turn no step runs on a guessed answer.
   assert.match(results[1].text, /^check: waiting\n.*did not run/);
   assert.equal(results[1].ok, false);
+  // A page that opens now learns the question from the status.
+  assert.deepEqual(pool.questions('.'), [{ question, choices: ['yes', 'no'] }]);
 
   events.length = 0;
   assert.equal((await turn('it must never overflow')).ok, true, JSON.stringify(events));
   const got = events.find((e) => e.type === 'text').text;
   assert.ok(got.includes(`Question: ${question}\nAnswer of the user: it must never overflow`), got);
+  // The turn of the answer has a new slop mcp: its tools run again.
+  assert.match(events.find((e) => e.type === 'tool_result').text, /^build: error\n.*no node `no-such-node`/);
+  assert.deepEqual(pool.questions('.'), []);
 });

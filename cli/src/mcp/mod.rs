@@ -12,9 +12,11 @@
 //! client without a form (an agent CLI in print mode) gets the verdict
 //! `asked_in_chat`: the question goes to the user through the chat, and the
 //! answer is the user's next message. The SLOP app sets `SLOP_ASK=chat`. It
-//! shows the question itself and starts a new server for every turn, so with
-//! that value every other tool is refused until the server ends. An agent can
-//! then not go on with a guessed answer.
+//! shows the question itself and starts a new server for every turn. With that
+//! value a question always goes through the chat, also for a client with a
+//! form, and every other tool is refused from then until the server ends. An
+//! agent can then not go on with a guessed answer. Do not set `SLOP_ASK=chat`
+//! for a server that lives through more than one turn.
 //!
 //! # Adding a tool
 //!
@@ -241,6 +243,9 @@ enum Outcome<T> {
     Done(Result<T>),
     TimedOut(u64),
     Cancelled,
+    /// The time ran out, or the client cancelled, while the step waited for
+    /// the step before it. It did not start.
+    NotStarted(&'static str, String),
 }
 
 /// Kills the children of a step if the tool call ends early, for example when
@@ -371,6 +376,7 @@ impl Server {
                 "cancelled by the client. Its processes were killed. Files it writes may be \
                  half-written: run the tool again",
             ),
+            Outcome::NotStarted(name, why) => Verdict::failed(name, why),
         };
         report(base, verdict, &log)
     }
@@ -387,7 +393,22 @@ impl Server {
             .clamp(1, MAX_TIMEOUT_S);
         // The guard moves into the blocking thread, so the next step waits until
         // this one has really stopped, even after a timeout.
-        let guard = self.lock.clone().lock_owned().await;
+        let deadline = tokio::time::sleep(Duration::from_secs(timeout_s));
+        tokio::pin!(deadline);
+        let guard = tokio::select! {
+            guard = self.lock.clone().lock_owned() => guard,
+            () = &mut deadline => {
+                let why = format!(
+                    "timed out after {timeout_s} s while it waited for the tool before it. \
+                     This tool did not run and wrote no file"
+                );
+                return (Outcome::NotStarted("timeout", why), String::new());
+            }
+            () = cancel.cancelled() => {
+                let why = "cancelled by the client before it ran. It wrote no file".to_string();
+                return (Outcome::NotStarted("cancelled", why), String::new());
+            }
+        };
         crate::proc::begin();
         #[cfg(unix)]
         let capturer = self.capturer.clone();
@@ -411,7 +432,7 @@ impl Server {
                     Err(e) => (Outcome::Done(Err(anyhow::anyhow!("the step panicked: {e}"))), String::new()),
                 };
             }
-            () = tokio::time::sleep(Duration::from_secs(timeout_s)) => Outcome::TimedOut(timeout_s),
+            () = &mut deadline => Outcome::TimedOut(timeout_s),
             () = cancel.cancelled() => Outcome::Cancelled,
         };
         crate::proc::cancel();
@@ -571,6 +592,11 @@ impl Server {
         if p.question.trim().is_empty() {
             let e = anyhow::anyhow!("the question is empty");
             return Ok(report(base, Verdict::error(&e), ""));
+        }
+        // The app shows the question in its chat. An agent CLI that offers a
+        // form and declines it by itself must not answer for the user.
+        if self.chat_turns {
+            return Ok(report(base, self.ask_in_chat(), ""));
         }
         // `action` is what the user did with the form. `no_content` is an
         // accept that carried no answer.
@@ -736,7 +762,8 @@ impl Server {
 const NO_REPORT: &str = "`slop report` is not built";
 
 impl Server {
-    /// The answer of `ask_user` for a client without an elicitation form.
+    /// The answer of `ask_user` when the question goes through the chat: the
+    /// client has no elicitation form, or the app asked for the chat.
     fn ask_in_chat(&self) -> Verdict {
         let how = if self.chat_turns {
             // The app shows the question from this tool call. From here on the
