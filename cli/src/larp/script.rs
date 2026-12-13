@@ -21,6 +21,7 @@ use crate::config::Project;
 use crate::exit;
 use crate::larp::itf::{self, Trace};
 use crate::quint::{self, Quint};
+use crate::replay::itf::nondet_pick;
 
 const QUINT_BIN: &str = if cfg!(windows) { "quint.cmd" } else { "quint" };
 const INSTALL_HINT: &str = "Run `pnpm install` at the repo root, or set QUINT to the quint binary";
@@ -618,17 +619,14 @@ impl Script {
 fn plant_args(state: &Map<String, Value>) -> Result<Map<String, Value>> {
     let mut args = Map::new();
     for name in ["tank", "cistern"] {
-        args.insert(
-            name.into(),
-            json!(itf::int(crate::replay::itf::nondet_pick(state, name)?)?),
-        );
+        args.insert(name.into(), json!(itf::int(nondet_pick(state, name)?)?));
     }
     Ok(args)
 }
 
 /// `NodeDown(Tank)` gives `{"kind": "node_down", "node": "tank"}`, the fields of `@C fault`.
 fn fault_args(state: &Map<String, Value>) -> Result<Map<String, Value>> {
-    let fault = crate::replay::itf::nondet_pick(state, "fault")?;
+    let fault = nondet_pick(state, "fault")?;
     let mut args = Map::new();
     args.insert("kind".into(), json!(snake(itf::tag(fault)?)));
     let payload = itf::field(fault, "value")?;
