@@ -1,0 +1,54 @@
+    // ---- harness driver: one scenario, one pass per iteration (250 ms of real time, because
+    // the upstream body sleeps and Ssr::tick reads the wall clock) ----
+    let mut plant = Plant { temp: 80.0 };
+    let mut fault = false;
+    let mut fault_pass: i32 = -1;
+    let mut event_pass: i32 = -1;
+    let mut pin_at_event = false;
+    let mut writes_at_event = 0u32;
+    let mut max_temp = plant.temp;
+    let total: i32 = match scn {
+        "fault_pin_high" | "fault_pin_low" | "healthy_heat" => 380,
+        "sim_hot" | "control_hot" => 120,
+        _ => 60,
+    };
+    let every = if total > 100 { 40 } else { 8 };
+    // GPIO5 follows a 2 s wall-clock PWM, so its level at the instant of a fault is not a
+    // function of the pass number. The driver injects the fault at the first pass >= 8 where
+    // GPIO5 has the wanted level, and reports that level.
+    let want_high = scn != "fault_pin_low";
+    println!("scenario={scn}");
+    println!("pass  plant_C  gpio5  phase     sensor_error");
+    for pass in 0..total {
+        if pass == 0 {
+            // Mid preheat ramp: profile target 150 C, oven 80 C, so the PID asks for heat. The ramp
+            // is advanced with the upstream public ProfileRunner API, with no wall-clock cost.
+            runner.start();
+            for _ in 0..320 { runner.update(80.0, 0.25); }
+        }
+        let injects_fault = matches!(scn, "fault_pin_high" | "fault_pin_low" | "stop_fault");
+        if injects_fault && fault_pass < 0 && pass >= 8 && pin() == want_high {
+            fault = true;
+            fault_pass = pass;
+            if scn != "stop_fault" {
+                event_pass = pass; pin_at_event = pin(); writes_at_event = PIN_WRITES.load(Ordering::SeqCst);
+            }
+        }
+        // /stop one second after the fault, or at pass 12 with a healthy sensor (control).
+        let stop_now = (scn == "stop_fault" && fault_pass >= 0 && pass == fault_pass + 4)
+            || (scn == "stop_ok" && pass == 12);
+        if stop_now {
+            *cmd.lock().unwrap() = Some(Cmd::Stop);
+            event_pass = pass; pin_at_event = pin(); writes_at_event = PIN_WRITES.load(Ordering::SeqCst);
+        }
+        // The operator toggles /simulate when the oven is already at reflow temperature.
+        if scn == "control_hot" && pass == 8 {
+            plant.temp = 220.0;
+            event_pass = pass; pin_at_event = pin(); writes_at_event = PIN_WRITES.load(Ordering::SeqCst);
+        }
+        if scn == "sim_hot" && pass == 8 {
+            plant.temp = 220.0;
+            *cmd.lock().unwrap() = Some(Cmd::ToggleSimulate);
+            event_pass = pass; pin_at_event = pin(); writes_at_event = PIN_WRITES.load(Ordering::SeqCst);
+        }
+        SPI_WORD.store(if fault { word_fault() } else { word_ok(plant.temp) }, Ordering::SeqCst);
