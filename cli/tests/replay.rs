@@ -282,3 +282,147 @@ fn replay_host_rejects_bad_input_with_clear_errors() {
         text(&out)
     );
 }
+
+/// A trace of the thermostat v2 spec that holds the invariant, from `quint run`.
+fn ok_trace(project: &Path, quint: &Path) -> std::path::PathBuf {
+    let out = project.join("ok.itf.json");
+    let run = Command::new(quint)
+        .args([
+            "run",
+            "quint/thermostat/system_v2.qnt",
+            "--invariant=safe",
+            "--max-steps=15",
+            "--max-samples=1",
+            "--seed=1",
+            "--mbt",
+            "--out-itf=ok.itf.json",
+        ])
+        .current_dir(project)
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    out
+}
+
+#[test]
+fn replay_host_says_which_outputs_it_cannot_compare() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    if !require_cc() {
+        return;
+    }
+    let project = tempfile::tempdir().unwrap();
+    copy_dir(Path::new(FIXTURE), project.path());
+    let trace = ok_trace(project.path(), &quint);
+
+    // Rename the trace variable that holds the output `heat`.
+    let renamed = fs::read_to_string(&trace)
+        .unwrap()
+        .replace("\"heat\"", "\"h\"");
+    fs::write(&trace, renamed).unwrap();
+    let out = replay(
+        project.path(),
+        &quint,
+        &trace,
+        "heater",
+        "quint/thermostat/system_v2.qnt",
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(
+        text(&out).contains("not compared: output heat has no variable in the trace"),
+        "{}",
+        text(&out)
+    );
+}
+
+#[test]
+fn replay_host_never_guesses_an_input_that_decides_the_verdict() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    if !require_cc() {
+        return;
+    }
+    let project = tempfile::tempdir().unwrap();
+    copy_dir(Path::new(FIXTURE), project.path());
+    // The heater no longer stores the reading, so `temp` is not in its state.
+    let heater = project.path().join("quint/thermostat/heater_v2.qnt");
+    let source = fs::read_to_string(&heater)
+        .unwrap()
+        .replace(
+            "type State = { mode: Mode, temp: int }",
+            "type State = { mode: Mode, n: int }",
+        )
+        .replace(
+            "pure val init: State = { mode: Off, temp: 20 }",
+            "pure val init: State = { mode: Off, n: 0 }",
+        )
+        .replace(
+            "val temp = if (i.has_temp) i.temp else s.temp",
+            "val temp = i.temp",
+        )
+        .replace(
+            "{ state: { mode: mode, temp: temp }",
+            "{ state: { mode: mode, n: 0 }",
+        );
+    fs::write(&heater, source).unwrap();
+    let trace = ok_trace(project.path(), &quint);
+
+    let out = replay(
+        project.path(),
+        &quint,
+        &trace,
+        "heater",
+        "quint/thermostat/system_v2.qnt",
+    );
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(
+        text(&out).contains("depends on the input(s) temp"),
+        "{}",
+        text(&out)
+    );
+}
+
+#[test]
+fn replay_host_resolves_a_helper_in_its_own_module() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    if !require_cc() {
+        return;
+    }
+    let project = tempfile::tempdir().unwrap();
+    let repo = Path::new(REPO);
+    copy_dir(
+        &repo.join("quint/tank_pump"),
+        &project.path().join("quint/tank_pump"),
+    );
+    fs::create_dir_all(project.path().join("quint/traces")).unwrap();
+    fs::copy(
+        repo.join("quint/traces/v1.itf.json"),
+        project.path().join("quint/traces/v1.itf.json"),
+    )
+    .unwrap();
+    fs::copy(repo.join("slop.toml"), project.path().join("slop.toml")).unwrap();
+    // A helper with the name of a system helper, in a module the tank does not use.
+    let controller = project.path().join("quint/tank_pump/controller_v2.qnt");
+    let mut source = fs::read_to_string(&controller).unwrap();
+    let end = source.rfind('}').unwrap();
+    source.insert_str(end, "  pure def tick_with(x: int): int = x\n");
+    fs::write(&controller, source).unwrap();
+
+    let out = replay(
+        project.path(),
+        &quint,
+        &project.path().join("quint/traces/v1.itf.json"),
+        "tank",
+        "quint/tank_pump/system_v2.qnt",
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("NOT INVOLVED"), "{}", text(&out));
+}

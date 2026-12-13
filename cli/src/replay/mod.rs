@@ -135,6 +135,12 @@ pub fn host(project: &Project, quint: &Quint, spec: &Path, trace: &Path, node: &
             None => "no violation".to_string(),
         }
     );
+    if !logic.unmatched.is_empty() {
+        println!(
+            "not compared: output {} has no variable in the trace",
+            logic.unmatched.join(", ")
+        );
+    }
     if let Some((k, fields)) = &logic.divergence {
         print_difference(&trace, *k, fields);
     }
@@ -307,6 +313,8 @@ struct Replayed {
     /// The generated logic, without its banner, to compare two specs.
     code: Vec<String>,
     divergence: Option<(usize, Diff)>,
+    /// Output fields with no variable in the trace: not compared.
+    unmatched: Vec<String>,
 }
 
 fn replay(
@@ -353,26 +361,36 @@ fn replay(
         })
         .collect::<Result<Vec<_>>>()?;
 
-    // The node at every trace state, and the inputs of every trace step.
+    // The node at every trace state.
     let mut expected = Vec::new();
-    let mut counts = Vec::new();
-    let mut inputs = Vec::new();
     for (k, state) in trace.states.iter().enumerate() {
-        let read = || -> Result<_> {
-            let node_state = values(itf::var(state, &binding.state_var)?, &harness.state)?;
-            let out = outputs
-                .iter()
-                .map(|&(i, var)| value(itf::var(state, var)?, &harness.output[i]))
-                .collect::<Result<Vec<_>>>()?;
-            Ok(Snapshot {
-                state: node_state,
-                out,
-            })
-        };
-        expected.push(read().with_context(|| format!("cannot read trace state {k}"))?);
-        if k > 0 {
+        let node_state = values(itf::var(state, &binding.state_var)?, &harness.state)
+            .with_context(|| format!("cannot read trace state {k}"))?;
+        let out = outputs
+            .iter()
+            .map(|&(i, var)| value(itf::var(state, var)?, &harness.output[i]))
+            .collect::<Result<Vec<_>>>()
+            .with_context(|| format!("cannot read trace state {k}"))?;
+        expected.push(Snapshot {
+            state: node_state,
+            out,
+        });
+    }
+
+    // Run once per value of the inputs that the trace and the spec do not
+    // give. If the verdict changes with them, replay cannot judge the node.
+    let mut divergence: Option<Option<(usize, Diff)>> = None;
+    for fill in 0..binding.fills() {
+        let mut counts = Vec::new();
+        let mut inputs = Vec::new();
+        for k in 1..trace.states.len() {
             let step = binding
-                .inputs(trace.action(k), &trace.states[k - 1], state)
+                .inputs(
+                    trace.action(k),
+                    &trace.states[k - 1],
+                    &trace.states[k],
+                    fill,
+                )
                 .with_context(|| {
                     format!("cannot derive the inputs of node `{node}` at step {k}")
                 })?;
@@ -381,11 +399,25 @@ fn replay(
                 inputs.push(order(input, &harness.input)?);
             }
         }
+        let run = harness.run(&inputs)?;
+        let found = first_difference(&harness, &outputs, &expected, &counts, run);
+        match &divergence {
+            None => divergence = Some(found),
+            Some(first) if *first == found => {}
+            Some(_) => bail!(
+                "the verdict for node `{node}` depends on the input(s) {}, which neither the \
+                 trace nor the system spec gives. Replay cannot judge this node",
+                binding.unknown.join(", ")
+            ),
+        }
     }
-
-    let run = harness.run(&inputs)?;
-    let divergence = first_difference(&harness, &outputs, &expected, &counts, run);
-    Ok(Replayed { code, divergence })
+    let divergence = divergence.unwrap_or(None);
+    let unmatched = binding.unmatched.clone();
+    Ok(Replayed {
+        code,
+        divergence,
+        unmatched,
+    })
 }
 
 fn print_difference(trace: &Trace, k: usize, fields: &Diff) {
