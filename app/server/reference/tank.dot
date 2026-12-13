@@ -1,0 +1,10 @@
+digraph "tank" {
+  graph [id="tank", label="tank", labelloc=t, rankdir=LR];
+  node [shape=box, style=rounded];
+  edge [fontsize=10];
+  init [id="tank-init", shape=point, label=""];
+  s0 [id="tank-state-0", label="Boot"];
+  s1 [id="tank-state-1", label="Run"];
+  init -> s0 [id="tank-init-edge"];
+  s0 -> s1 [id="tank-edge-0-1", label="always\l"];
+}
