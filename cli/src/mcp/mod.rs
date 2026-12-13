@@ -54,7 +54,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::config::Project;
 use crate::quint::{self, Outcome as Simulation, Quint, TRACE_DIR};
-use crate::{RunArgs, build, generate, larp};
+use crate::{RunArgs, build, exit, generate, larp, replay, report as signed_report};
 
 /// Default time limit of one tool call. `build` of a clean project takes the longest.
 const DEFAULT_TIMEOUT_S: u64 = 900;
@@ -193,7 +193,6 @@ struct BuildParams {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
-#[allow(dead_code, reason = "the input of a stub tool, kept for its schema")]
 struct ReplayParams {
     /// ITF trace, relative to the project root, for example quint/traces/system_v1.itf.json
     trace: String,
@@ -223,7 +222,6 @@ struct LarpParams {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
-#[allow(dead_code, reason = "the input of a stub tool, kept for its schema")]
 struct NodeParams {
     /// A node from slop.toml
     node: String,
@@ -712,16 +710,45 @@ impl Server {
 
     #[tool(
         description = "Replay an ITF trace on the generated logic of one node, built for this \
-        computer (`slop replay host`). Not available yet: `slop replay host` is not built."
+        computer (`slop replay host`). Writes no project file. Verdict: pass; fail, no_verdict, \
+        error, timeout or cancelled with isError."
     )]
     async fn replay_host(
         &self,
-        Parameters(_p): Parameters<ReplayParams>,
+        Parameters(p): Parameters<ReplayParams>,
+        cancel: CancellationToken,
     ) -> Result<CallToolResult, ErrorData> {
-        Ok(unavailable(
-            "replay_host",
-            "`slop replay host` is not built",
-        ))
+        let call = self.call(p.spec.as_deref());
+        let mut base = base("replay_host", &call);
+        base["node"] = json!(p.node);
+        base["trace"] = json!(p.trace);
+        let config = self.config.clone();
+        let step = call.and_then(|Call { project, spec }| {
+            ensure_node(&project, &p.node)?;
+            let trace_path = inside(&project.root, &p.trace, "trace")?;
+            let node = p.node.clone();
+            Ok(move || {
+                replay::run_cli(
+                    config.as_deref(),
+                    spec.as_deref(),
+                    &trace_path,
+                    &node,
+                    false,
+                )
+            })
+        });
+        Ok(self
+            .tool(base, p.timeout_s, cancel, step, |result| match result {
+                Ok(()) => Verdict::ok("pass"),
+                Err(e) if exit::code(&e) == exit::Code::NoVerdict => {
+                    Verdict::failed("no_verdict", format!("{e:#}"))
+                }
+                Err(e) if e.downcast_ref::<replay::Fails>().is_some() => {
+                    Verdict::failed("fail", format!("{e:#}"))
+                }
+                Err(e) => Verdict::error(&e),
+            })
+            .await)
     }
 
     #[tool(
@@ -747,28 +774,82 @@ impl Server {
     }
 
     #[tool(
-        description = "Sign the report of one board. Not available yet: `slop report` is not built."
+        description = "Sign the Ed25519 test report of one board (`slop report sign --node`). \
+        Writes out/<node>/report.json. Requires an out-of-repo signing key (SLOP_KEY_DIR or \
+        ~/.config/slop/) and out/<node>/manifest.json from `build`."
     )]
     async fn report_sign(
         &self,
-        Parameters(_p): Parameters<NodeParams>,
+        Parameters(p): Parameters<NodeParams>,
+        cancel: CancellationToken,
     ) -> Result<CallToolResult, ErrorData> {
-        Ok(unavailable("report_sign", NO_REPORT))
+        let call = self.call(None);
+        let mut base = base("report_sign", &call);
+        base["node"] = json!(p.node);
+        let config = self.config.clone();
+        let node_for_out = p.node.clone();
+        let step = call.and_then(|Call { project, .. }| {
+            ensure_node(&project, &p.node)?;
+            let node = p.node.clone();
+            Ok(move || {
+                signed_report::run_sign(
+                    config.as_deref(),
+                    &signed_report::SignArgs {
+                        node: &node,
+                        key: None,
+                        out: None,
+                        chip_id: None,
+                        traces: &[],
+                    },
+                )
+            })
+        });
+        Ok(self
+            .tool(base, None, cancel, step, move |result| match result {
+                Ok(()) => Verdict::ok("signed").with(
+                    "writes",
+                    json!([{ "path": format!("out/{node_for_out}/report.json"), "changed": true }]),
+                ),
+                Err(e) => Verdict::error(&e),
+            })
+            .await)
     }
 
     #[tool(
-        description = "Verify the signed report of one board. Not available yet: `slop report` \
-        is not built."
+        description = "Verify the signed Ed25519 report of one board (`slop report verify \
+        --node`). Checks the Ed25519 signature, schema, and verdict consistency. Writes no file."
     )]
     async fn report_verify(
         &self,
-        Parameters(_p): Parameters<NodeParams>,
+        Parameters(p): Parameters<NodeParams>,
+        cancel: CancellationToken,
     ) -> Result<CallToolResult, ErrorData> {
-        Ok(unavailable("report_verify", NO_REPORT))
+        let call = self.call(None);
+        let mut base = base("report_verify", &call);
+        base["node"] = json!(p.node);
+        let config = self.config.clone();
+        let step = call.and_then(|Call { project, .. }| {
+            ensure_node(&project, &p.node)?;
+            let node = p.node.clone();
+            Ok(move || {
+                signed_report::run_verify(
+                    config.as_deref(),
+                    &signed_report::VerifyArgs {
+                        file: None,
+                        node: Some(&node),
+                        pubkey: None,
+                    },
+                )
+            })
+        });
+        Ok(self
+            .tool(base, None, cancel, step, |result| match result {
+                Ok(()) => Verdict::ok("valid"),
+                Err(e) => Verdict::failed("invalid", format!("{e:#}")),
+            })
+            .await)
     }
 }
-
-const NO_REPORT: &str = "`slop report` is not built";
 
 impl Server {
     /// The answer of `ask_user` when the question goes through the chat: the
@@ -859,6 +940,22 @@ fn inside(root: &Path, given: &str, what: &str) -> Result<PathBuf> {
     }
     ensure!(path.is_file(), "the {what} path {given} is not a file");
     Ok(path)
+}
+
+/// Fails unless `name` is a node in slop.toml (not `bench`).
+fn ensure_node(project: &Project, name: &str) -> Result<()> {
+    let nodes: Vec<&str> = project
+        .manifest
+        .nodes
+        .iter()
+        .map(|n| n.name.as_str())
+        .collect();
+    ensure!(
+        nodes.contains(&name),
+        "no node `{name}` in slop.toml. Nodes: {}",
+        nodes.join(", ")
+    );
+    Ok(())
 }
 
 /// Fails unless `name` is a node in slop.toml or `bench`.
