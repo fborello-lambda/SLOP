@@ -38,7 +38,7 @@ struct Names {
 impl Names {
     fn new(prefix: &'static str, module: &Module) -> Self {
         let upper = prefix.to_uppercase();
-        let enums = module
+        let enums: Vec<String> = module
             .enums
             .iter()
             .map(|e| format!("{prefix}_{}_t", snake(&e.name)))
@@ -59,6 +59,12 @@ impl Names {
                     .collect()
             })
             .collect();
+        let mut used: BTreeSet<String> = enums.iter().cloned().collect();
+        for record in &module.records {
+            if let Some(name) = &record.name {
+                used.insert(format!("{prefix}_{}_t", snake(name)));
+            }
+        }
         let mut anonymous = 0;
         let records = module
             .records
@@ -66,10 +72,10 @@ impl Names {
             .enumerate()
             .map(|(i, r)| match &r.name {
                 Some(name) => format!("{prefix}_{}_t", snake(name)),
-                None if i == module.result => format!("{prefix}_result_t"),
+                None if i == module.result => reserve_name(format!("{prefix}_result_t"), &mut used),
                 None => {
                     anonymous += 1;
-                    format!("{prefix}_record{anonymous}_t")
+                    reserve_name(format!("{prefix}_record{anonymous}_t"), &mut used)
                 }
             })
             .collect();
@@ -88,6 +94,22 @@ impl Names {
             Ty::Record(r) => &self.records[r],
         }
     }
+}
+
+/// `logic_result_t`, or the first free `logic_result_<n>_t`, so a spec type
+/// named `Result` cannot redefine an internal type.
+fn reserve_name(base: String, used: &mut BTreeSet<String>) -> String {
+    if used.insert(base.clone()) {
+        return base;
+    }
+    let stem = base.strip_suffix("_t").unwrap_or(&base);
+    for n in 2.. {
+        let candidate = format!("{stem}_{n}_t");
+        if used.insert(candidate.clone()) {
+            return candidate;
+        }
+    }
+    unreachable!("the integer suffix space is not exhausted")
 }
 
 impl C {

@@ -92,6 +92,34 @@ fn tank_pump_generated_c_is_up_to_date_and_compiles() {
 }
 
 #[test]
+fn gen_gives_the_internal_result_type_a_free_c_name() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    let project = tempfile::tempdir().unwrap();
+    copy_dir(Path::new(FIXTURE), project.path());
+    let heater = project.path().join("quint/thermostat/heater_v2.qnt");
+    let text_src = fs::read_to_string(&heater).unwrap().replace(
+        "type Output = { heat: bool }",
+        "type Output = { heat: bool }\n  type Result = { value: int }",
+    );
+    fs::write(&heater, text_src).unwrap();
+
+    let out = slop(project.path(), &quint, &["gen", "--node", "heater"]);
+    assert!(out.status.success(), "{}", text(&out));
+
+    let logic_dir = project.path().join("firmware/heater/components/logic");
+    let logic_c = logic_dir.join("logic.c");
+    let obj_dir = tempfile::tempdir().unwrap();
+    compile(
+        std::slice::from_ref(&logic_c),
+        &logic_dir,
+        &obj_dir.path().join("logic.o"),
+        false,
+    );
+}
+
+#[test]
 fn gen_rejects_constructs_outside_the_firmware_subset() {
     let Some(quint) = require_quint() else {
         return;
@@ -110,6 +138,12 @@ fn gen_rejects_constructs_outside_the_firmware_subset() {
             "name that C reserves",
         ),
         (
+            "reserved stdint macro",
+            "temp: int",
+            "INT8_MAX: int",
+            "name that C reserves",
+        ),
+        (
             "missing mode",
             "mode: Mode, temp: int",
             "state_mode: Mode, temp: int",
@@ -121,6 +155,12 @@ fn gen_rejects_constructs_outside_the_firmware_subset() {
             "ts_ms: int,",
             "must have a field `now_ms: int`",
         ),
+        (
+            "duplicate match arm",
+            "        | Fault => Off\n",
+            "        | Fault => Off\n        | Off => Off\n",
+            "appears in more than one arm",
+        ),
     ];
 
     for (label, from, to, expected_error) in cases {
@@ -130,17 +170,22 @@ fn gen_rejects_constructs_outside_the_firmware_subset() {
         let text_src = fs::read_to_string(&heater).unwrap().replace(from, to);
         fs::write(&heater, text_src).unwrap();
         // Keep system_v2.qnt typechecking so the error comes from `model.rs`, not Quint.
-        if *label == "reserved C field" {
+        if matches!(*label, "reserved C field" | "reserved stdint macro") {
+            let field = if *label == "reserved C field" {
+                "default"
+            } else {
+                "INT8_MAX"
+            };
             let sys = project.path().join("quint/thermostat/system_v2.qnt");
             let mut s = fs::read_to_string(&sys).unwrap();
-            s = s.replace("temp: reading", "default: reading");
+            s = s.replace("temp: reading", &format!("{field}: reading"));
             fs::write(&sys, s).unwrap();
             let h = fs::read_to_string(&heater)
                 .unwrap()
-                .replace("i.temp", "i.default")
-                .replace("s.temp", "s.default")
-                .replace("temp: 20", "default: 20")
-                .replace("temp: temp", "default: temp");
+                .replace("i.temp", &format!("i.{field}"))
+                .replace("s.temp", &format!("s.{field}"))
+                .replace("temp: 20", &format!("{field}: 20"))
+                .replace("temp: temp", &format!("{field}: temp"));
             fs::write(&heater, h).unwrap();
         } else if *label == "missing mode" {
             let h = fs::read_to_string(&heater)

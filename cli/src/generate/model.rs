@@ -206,6 +206,30 @@ const RESERVED: &[&str] = &[
     "INT32_MAX", "INT32_MIN", "INT64_MAX", "INT64_MIN", "UINT8_MAX",
 ];
 
+/// True for a C keyword or a standard macro that a record field must not use.
+/// The `<stdint.h>` limit macros have many widths, so match the family instead
+/// of listing only the names the demo uses.
+fn is_reserved_c_name(name: &str) -> bool {
+    if RESERVED.contains(&name) {
+        return true;
+    }
+    let limit = name
+        .strip_suffix("_MAX")
+        .or_else(|| name.strip_suffix("_MIN"));
+    let Some(limit) = limit else {
+        return false;
+    };
+    let family = limit
+        .strip_prefix("UINT")
+        .or_else(|| limit.strip_prefix("INT"));
+    family.is_some_and(|kind| {
+        !kind.is_empty()
+            && kind
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+    })
+}
+
 /// Reads module `name` from the IR of `quint parse`.
 /// `node` asks for what every node module needs on top of a plant module:
 /// `now_ms: int` in `Input` and a `mode` field of a sum type in `State`.
@@ -484,7 +508,7 @@ impl<'a> Reader<'a> {
                 let mut fields = Vec::new();
                 for field in row_fields(node) {
                     let field_name = field["fieldName"].as_str().unwrap_or_default();
-                    if RESERVED.contains(&field_name) {
+                    if is_reserved_c_name(field_name) {
                         return self.fail(
                             node,
                             format!("field `{field_name}` has a name that C reserves. Rename it"),
@@ -875,7 +899,7 @@ impl<'a> Reader<'a> {
                     ));
                 }
                 for (field, _) in &fields {
-                    if RESERVED.contains(&field.as_str()) {
+                    if is_reserved_c_name(field.as_str()) {
                         return self.fail(
                             node,
                             format!("field `{field}` has a name that C reserves. Rename it"),
@@ -1032,6 +1056,14 @@ impl<'a> Reader<'a> {
                 }
             };
             let body = self.expr(&lambda["expr"], env)?;
+            if let Some(v) = variant
+                && arms.iter().any(|(seen, _)| *seen == Some(v))
+            {
+                return self.fail(
+                    lambda,
+                    format!("`{label}` appears in more than one arm. A `match` needs one arm each"),
+                );
+            }
             if let Some((_, first)) = arms.first()
                 && first.ty != body.ty
             {
