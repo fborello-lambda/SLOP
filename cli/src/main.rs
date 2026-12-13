@@ -12,6 +12,7 @@ mod ota;
 mod proc;
 mod prove;
 mod quint;
+mod replay;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -262,7 +263,11 @@ fn run(cli: &Cli) -> Result<()> {
             *timeout,
         ),
         Cmd::Devices { json } => devices::run(cli.config.as_deref(), *json),
-        Cmd::Replay { .. } => Err(exit::not_implemented()),
+        Cmd::Replay { command } => match command {
+            ReplayCmd::Host { trace, node } => {
+                replay::run_cli(cli.config.as_deref(), cli.spec.as_deref(), trace, node)
+            }
+        },
         Cmd::Larp { .. } => Err(exit::not_implemented()),
         Cmd::Ota {
             node,

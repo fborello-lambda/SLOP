@@ -1,0 +1,21 @@
+# A non-demo system whose node is named `controller`. Its spec has no
+# `set_plant`, `fault_on` or `fault_off`, so it has no LARP binding (issue 96).
+spec = "quint/thermostat/system.qnt"
+invariant = "safe"
+
+[[node]]
+name = "controller"
+id = 1
+target = "esp32c3"
+lang = "c"
+project = "firmware/controller"
+
+[bench]
+id = 2
+module = "room"
+target = "esp32s3"
+project = "firmware/bench"
+
+[quint]
+max_samples = 10000
+max_steps = 40
