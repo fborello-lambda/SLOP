@@ -14,8 +14,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-  VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+  # Not secret: they name the Vercel team and project. Only the token is a secret.
+  VERCEL_ORG_ID: team_WntGcRlnAdCJBjm5qYecfIpH
+  VERCEL_PROJECT_ID: prj_AfHy42L49urTBZGKCKOIVlZr3Oxw
   VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
   VERCEL_ENV: ${{ github.ref == 'refs/heads/main' && 'production' || 'preview' }}
   VERCEL_PROD: ${{ github.ref == 'refs/heads/main' && '--prod' || '' }}
