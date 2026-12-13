@@ -128,6 +128,7 @@ struct Route {
 
 struct Def<'a> {
     module: String,
+    name: String,
     params: Vec<String>,
     body: &'a JsonValue,
 }
@@ -173,6 +174,7 @@ fn routes(ir: &JsonValue, manifest: &Manifest) -> BTreeSet<Route> {
             let index = defs.len();
             defs.push(Def {
                 module: module_name.to_string(),
+                name: name.to_string(),
                 params,
                 body,
             });
@@ -180,9 +182,38 @@ fn routes(ir: &JsonValue, manifest: &Manifest) -> BTreeSet<Route> {
         }
     }
 
+    // Qualified imports give calls such as `A::mk` a module alias. Index
+    // those names so a same-named local definition cannot capture the call.
+    for module in modules {
+        let module_name = module["name"].as_str().unwrap_or_default();
+        for decl in module["declarations"].as_array().into_iter().flatten() {
+            if decl["kind"] != "import" {
+                continue;
+            }
+            let (Some(alias), Some(target)) =
+                (decl["qualifiedName"].as_str(), decl["protoName"].as_str())
+            else {
+                continue;
+            };
+            for (index, def) in defs.iter().enumerate() {
+                if def.module == target {
+                    by_name
+                        .entry(format!("{module_name}::{alias}::{}", def.name))
+                        .or_default()
+                        .push(index);
+                }
+            }
+        }
+    }
+
     let main_name = main["name"].as_str().unwrap_or_default();
     for decl in main["declarations"].as_array().into_iter().flatten() {
         if let Some(expr) = decl.get("expr") {
+            // Parameterized helpers only make sense with their arguments.
+            // They are reached from calls, with a bound environment.
+            if expr["kind"] == "lambda" {
+                continue;
+            }
             walk_routes(
                 &defs,
                 &by_name,
@@ -225,7 +256,8 @@ fn walk_routes(
                     .map(Vec::as_slice)
                     .unwrap_or_default();
                 if opcode == "Rec" {
-                    if let Some(route) = route_from_rec(args, env, manifest) {
+                    if let Some(route) = route_from_rec(defs, by_name, module, args, env, manifest)
+                    {
                         found.insert(route);
                     }
                 } else if let Some(index) = resolve_def(defs, by_name, module, opcode) {
@@ -233,7 +265,7 @@ fn walk_routes(
                     if !stack.contains(&index) {
                         let mut call_env = BTreeMap::new();
                         for (param, arg) in def.params.iter().zip(args) {
-                            if let Some(value) = atom(arg, env) {
+                            if let Some(value) = atom(defs, by_name, module, arg, env) {
                                 call_env.insert(param.clone(), value);
                             }
                         }
@@ -251,6 +283,21 @@ fn walk_routes(
                         stack.pop();
                     }
                 }
+            }
+            // A `val` binding scopes over the rest of its `let`. Track the
+            // constant names it binds, so `val sensor = SENSOR` feeds routes.
+            if object.get("kind").and_then(JsonValue::as_str) == Some("let")
+                && let Some(name) = object["opdef"]["name"].as_str()
+                && let Some(value) = object["opdef"].get("expr")
+                && let Some(body) = object.get("expr")
+            {
+                walk_routes(defs, by_name, manifest, module, value, env, stack, found);
+                let mut scoped = env.clone();
+                if let Some(value) = atom(defs, by_name, module, value, env) {
+                    scoped.insert(name.to_string(), value);
+                }
+                walk_routes(defs, by_name, manifest, module, body, &scoped, stack, found);
+                return;
             }
             // A pure val that holds a frame is referenced by name, not called.
             if object.get("kind").and_then(JsonValue::as_str) == Some("name")
@@ -287,8 +334,11 @@ fn resolve_def(
     module: &str,
     opcode: &str,
 ) -> Option<usize> {
-    let name = opcode.rsplit("::").next().unwrap_or(opcode);
-    let candidates = by_name.get(name)?;
+    if opcode.contains("::") {
+        let qualified = format!("{module}::{opcode}");
+        return by_name.get(&qualified)?.first().copied();
+    }
+    let candidates = by_name.get(opcode)?;
     candidates
         .iter()
         .find(|index| defs[**index].module == module)
@@ -297,6 +347,9 @@ fn resolve_def(
 }
 
 fn route_from_rec(
+    defs: &[Def<'_>],
+    by_name: &BTreeMap<String, Vec<usize>>,
+    module: &str,
     args: &[JsonValue],
     env: &BTreeMap<String, String>,
     manifest: &Manifest,
@@ -308,19 +361,59 @@ fn route_from_rec(
             fields.insert(name, &pair[1]);
         }
     }
-    let from = endpoint(atom(fields.get("src").copied()?, env)?, manifest)?;
-    let to = endpoint(atom(fields.get("dst").copied()?, env)?, manifest)?;
-    let msg = message(atom(fields.get("typ").copied()?, env)?);
+    let from = endpoint(
+        atom(defs, by_name, module, fields.get("src").copied()?, env)?,
+        manifest,
+    )?;
+    let to = endpoint(
+        atom(defs, by_name, module, fields.get("dst").copied()?, env)?,
+        manifest,
+    )?;
+    let msg = message(atom(
+        defs,
+        by_name,
+        module,
+        fields.get("typ").copied()?,
+        env,
+    )?);
     Some(Route { from, msg, to })
 }
 
 /// The value of a constant name, or the constant bound to a parameter.
-fn atom(expr: &JsonValue, env: &BTreeMap<String, String>) -> Option<String> {
+fn atom(
+    defs: &[Def<'_>],
+    by_name: &BTreeMap<String, Vec<usize>>,
+    module: &str,
+    expr: &JsonValue,
+    env: &BTreeMap<String, String>,
+) -> Option<String> {
+    atom_at_depth(defs, by_name, module, expr, env, 0)
+}
+
+fn atom_at_depth(
+    defs: &[Def<'_>],
+    by_name: &BTreeMap<String, Vec<usize>>,
+    module: &str,
+    expr: &JsonValue,
+    env: &BTreeMap<String, String>,
+    depth: usize,
+) -> Option<String> {
     if expr["kind"] != "name" {
         return None;
     }
     let name = expr["name"].as_str()?;
-    Some(env.get(name).cloned().unwrap_or_else(|| name.to_string()))
+    if let Some(value) = env.get(name) {
+        return Some(value.clone());
+    }
+    if depth < 8
+        && let Some(index) = resolve_def(defs, by_name, module, name)
+    {
+        let def = &defs[index];
+        if def.params.is_empty() && def.body["kind"] == "name" {
+            return atom_at_depth(defs, by_name, &def.module, def.body, env, depth + 1);
+        }
+    }
+    Some(name.to_string())
 }
 
 /// A `Node` variant such as `Tank` or `Controller`, as a name in slop.toml.

@@ -158,7 +158,11 @@ fn system_diagram_reads_a_route_from_a_frame_value_in_the_spec() {
         "  type Node = Heater | Bench\n  \
          type Msg = Ping | Pong\n  \
          type Frame = { src: Node, dst: Node, typ: Msg, value: int }\n  \
-         pure val PING: Frame = { src: Heater, dst: Bench, typ: Ping, value: 0 }\n\
+         pure val SENSOR: Node = Heater\n  \
+         pure def mk(src: Node, typ: Msg): Frame =\n    \
+           val sensor = src\n    \
+           { src: sensor, dst: Bench, typ: typ, value: 0 }\n  \
+         pure val PING: Frame = mk(SENSOR, Ping)\n\
          }\n",
     );
     fs::write(&system_path, changed).unwrap();
@@ -167,6 +171,10 @@ fn system_diagram_reads_a_route_from_a_frame_value_in_the_spec() {
     assert!(out.status.success(), "{}", text(&out));
     let dot = fs::read_to_string(project.path().join("out/gen/system.dot")).unwrap();
     assert!(dot.contains("PING"), "{dot}");
+    assert!(
+        !dot.contains("TYP"),
+        "parameter name became a route:\n{dot}"
+    );
     assert!(!dot.contains("PUMP"), "{dot}");
 }
 
