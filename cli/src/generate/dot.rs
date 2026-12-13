@@ -557,7 +557,6 @@ fn shouting_snake(name: &str) -> String {
 /// through the bench, so every edge has the bench at one end.
 pub fn system(manifest: &Manifest, module: &str, ir: &JsonValue, banner: &str) -> String {
     let routes = routes(ir, manifest);
-    let bench = &manifest.bench;
     let mut out = String::new();
     let _ = writeln!(out, "{banner}");
     let _ = writeln!(out, "digraph \"system\" {{");
@@ -568,45 +567,37 @@ pub fn system(manifest: &Manifest, module: &str, ir: &JsonValue, banner: &str) -
     );
     let _ = writeln!(out, "  node [shape=box];");
     let _ = writeln!(out, "  edge [fontsize=10];");
-    let _ = writeln!(out, "  subgraph cluster_bench {{");
-    let _ = writeln!(
-        out,
-        "    graph [id=\"bench\", label={}];",
-        quote(&format!("bench, id {}, {}", bench.id, bench.target))
-    );
-    let _ = writeln!(
-        out,
-        "    hub [id=\"node-bench\", label=\"ESP-NOW hub\\nfaults\"];"
-    );
-    let _ = writeln!(
-        out,
-        "    plant [id=\"plant\", label=\"{}\"];",
-        lines(&[
-            "plant model".to_string(),
-            format!("module {}", bench.module)
-        ])
-    );
-    let _ = writeln!(
-        out,
-        "    hub -> plant [id=\"bench-relays\", label=\"relays\"];"
-    );
-    let _ = writeln!(
-        out,
-        "    plant -> hub [id=\"plant-state\", label=\"true state\"];"
-    );
-    let _ = writeln!(out, "  }}");
+    if let Some(bench) = &manifest.bench {
+        let _ = writeln!(out, "  subgraph cluster_bench {{");
+        let _ = writeln!(
+            out,
+            "    graph [id=\"bench\", label={}];",
+            quote(&format!("bench, id {}, {}", bench.id, bench.target))
+        );
+        let _ = writeln!(
+            out,
+            "    hub [id=\"node-bench\", label=\"ESP-NOW hub\\nfaults\"];"
+        );
+        let _ = writeln!(
+            out,
+            "    plant [id=\"plant\", label=\"{}\"];",
+            lines(&[
+                "plant model".to_string(),
+                format!("module {}", bench.module)
+            ])
+        );
+        let _ = writeln!(
+            out,
+            "    hub -> plant [id=\"bench-relays\", label=\"relays\"];"
+        );
+        let _ = writeln!(
+            out,
+            "    plant -> hub [id=\"plant-state\", label=\"true state\"];"
+        );
+        let _ = writeln!(out, "  }}");
+    }
     for node in &manifest.nodes {
         let name = node.name.as_str();
-        let mut up = BTreeSet::from([Msg::hello(), Msg::state()]);
-        let mut down = BTreeSet::from([Msg::hello()]);
-        for route in &routes {
-            if route.from == name {
-                up.insert(route.msg.clone());
-            }
-            if route.to == name {
-                down.insert(route.msg.clone());
-            }
-        }
         let lang = match node.lang {
             Lang::C => "c",
             Lang::Rust => "rust",
@@ -621,20 +612,52 @@ pub fn system(manifest: &Manifest, module: &str, ir: &JsonValue, banner: &str) -
                 format!("id {}, {}, {lang}", node.id, node.target)
             ])
         );
-        let _ = writeln!(
-            out,
-            "  n{} -> hub [id={}, label=\"{}\"];",
-            node.id,
-            quote(&format!("msg-{name}-bench")),
-            messages(&up)
-        );
-        let _ = writeln!(
-            out,
-            "  hub -> n{} [id={}, label=\"{}\"];",
-            node.id,
-            quote(&format!("msg-bench-{name}")),
-            messages(&down)
-        );
+        if manifest.bench.is_some() {
+            let mut up = BTreeSet::from([Msg::hello(), Msg::state()]);
+            let mut down = BTreeSet::from([Msg::hello()]);
+            for route in &routes {
+                if route.from == name {
+                    up.insert(route.msg.clone());
+                }
+                if route.to == name {
+                    down.insert(route.msg.clone());
+                }
+            }
+            let _ = writeln!(
+                out,
+                "  n{} -> hub [id={}, label=\"{}\"];",
+                node.id,
+                quote(&format!("msg-{name}-bench")),
+                messages(&up)
+            );
+            let _ = writeln!(
+                out,
+                "  hub -> n{} [id={}, label=\"{}\"];",
+                node.id,
+                quote(&format!("msg-bench-{name}")),
+                messages(&down)
+            );
+        }
+    }
+    if manifest.bench.is_none() {
+        let id_of = |name: &str| manifest.nodes.iter().find(|n| n.name == name).map(|n| n.id);
+        let mut direct: BTreeMap<(&str, &str), BTreeSet<Msg>> = BTreeMap::new();
+        for route in &routes {
+            direct
+                .entry((route.from.as_str(), route.to.as_str()))
+                .or_default()
+                .insert(route.msg.clone());
+        }
+        for ((from, to), msgs) in direct {
+            if let (Some(a), Some(b)) = (id_of(from), id_of(to)) {
+                let _ = writeln!(
+                    out,
+                    "  n{a} -> n{b} [id={}, label=\"{}\"];",
+                    quote(&format!("msg-{from}-{to}")),
+                    messages(&msgs)
+                );
+            }
+        }
     }
     out.push_str("}\n");
     out
