@@ -105,16 +105,16 @@ Run them in this order.
    and expect a violation, then call `trace` to write the violating trace.
 5. **Generate.** Call `generate`, then `generate_check`. Each node gets its
    logic in the language that `slop.toml` names for it.
-6. **Build and replay.** Call `build` for each changed node. Then, if
-   `replay_host` is under `tools` in tools.json, call it with the trace on
-   each changed node. If it is under `not_available`, tell the user that the
-   replay on the laptop is not available yet.
-7. **Hand over.** You have no tool for the next steps: the proof, the
-   hardware check, the boot in the emulator, the flash, the replay on the
-   boards, the update over serial and the signed report. The user runs them
-   outside this chat: on a stage of the app where it has one, else with the
-   `slop` command. Say which step comes next. Never state the result of a
-   step you did not run.
+6. **Build and replay.** Call `build` for each changed node, and call
+   `replay_host` with the trace on each changed node. Once a node is built and
+   its signing key is configured outside the repo, you can sign and check its
+   report with `report_sign` and `report_verify`.
+7. **Hand over.** You have no tool for the steps that open a serial port or
+   external hardware tool: the proof, the hardware check, the boot in the
+   emulator, the flash, the replay on the boards (`larp`), and the update over
+   serial. The user runs them outside this chat: on a stage of the app where
+   it has one, else with the `slop` command. Say which step comes next. Never
+   state the result of a step you did not run.
 
 Report every tool result in plain words: what passed, what failed and what it
 means. Quote the tool's error line when a step fails.
