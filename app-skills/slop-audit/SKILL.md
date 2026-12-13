@@ -78,9 +78,8 @@ In `slop.toml`:
 - Set `lang = "c"` on every node. A C++ or Rust firmware can link the C
   logic: `logic.h` has `extern "C"` guards.
 - `target` accepts only `esp32s3` and `esp32c3`. If the audited firmware
-  runs on one of them, use that chip. Then the fixed firmware can boot in the
-  Espressif emulator. For any other chip, use `esp32s3` and tell the user
-  that it is a placeholder.
+  runs on one of them, use that chip. For any other chip, use `esp32s3` and
+  tell the user that it is a placeholder.
 - Set each node `project` to a folder of its own, for example `slop/<node>`.
 - Add the `[bench]` table with `module`, `target` and `project`, for example
   `slop/bench`. `generate` writes the plant model there.
@@ -182,15 +181,18 @@ The maintainers do not know SLOP, so keep it short and plain:
 
 - Put the bug, the file and line, and the steps to reproduce first.
 - Write the steps as a user of the device would do them, not as spec actions.
-- Put the model check in its fold. Paste only the lines of the `check`
-  output that show the violation, and only the trace fields that matter.
+- Put the model check in its fold. The `check` tool returns only the
+  verdict. Ask the user to run `slop check --verbose` on the v1 spec and to
+  paste its end. Keep only the violation lines and the trace fields that
+  matter.
 - Keep the "Generated logic" fold only when you offer the generated code as
   the fix. Otherwise remove it.
 - Keep the "Emulator" fold only when the firmware runs on an ESP32-S3 or an
-  ESP32-C3 and the user booted the fixed firmware with `slop emu`. You have
-  no emulator tool, so ask the user for the ready line.
-- End with the stamp line. Take the `slop` version and the spec sha256 from
-  the first line of the generated logic file.
+  ESP32-C3. You have no emulator tool. Ask the user to build the fixed
+  firmware with the repo's own build, boot its image in `esp-emu` and paste
+  the ready line. Remove the fold if it does not boot or nobody ran it.
+- End with the stamp line. Copy the `slop` version (`<ver>+<hash>`) as it is
+  from the first line of the generated logic file.
 - Use no SLOP terms outside the folds: no v1, v2, node, plant or LARP.
 
 Show the draft to the user.

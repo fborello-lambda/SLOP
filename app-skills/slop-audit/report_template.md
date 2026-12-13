@@ -1,6 +1,6 @@
 Title: <component>: <what goes wrong, in plain words>
 
-**<One sentence: the fault, the output it leaves on, and the physical effect.>**
+**<One sentence: the fault, the output that stays on, and the physical effect.>**
 
 At `<commit>`, in `<file>:<line>`:
 
@@ -29,7 +29,7 @@ Rule checked: <the invariant in plain words>.
 <the invariant line from the spec>
 ```
 
-The current logic breaks the rule (`slop check`, <samples> samples x <steps> steps, seed <seed>):
+The current logic breaks the rule (Quint simulation, <samples> samples x <steps> steps, seed <seed>):
 
 ```text
 <the last state of the trace, trimmed to the fields that matter>
@@ -41,15 +41,9 @@ With the fix, the same check holds.
 
 </details>
 
-<details><summary>Emulator</summary>
-
-The firmware targets the <ESP32-S3 or ESP32-C3>. The fixed firmware boots in the Espressif emulator (`esp-emu` <version>): <the ready line>.
-
-</details>
-
 <details><summary>Generated logic</summary>
 
-`slop gen` wrote `logic.c` and `logic.h` from the fixed spec. The firmware keeps its drivers, reads its inputs, calls `logic_step` and writes the output.
+SLOP generated `logic.c` and `logic.h` from the fixed spec. The firmware keeps its drivers, reads its inputs, calls `logic_step` and writes the output.
 
 ```text
 <the first line of logic.c>
@@ -57,6 +51,12 @@ The firmware targets the <ESP32-S3 or ESP32-C3>. The fixed firmware boots in the
 
 </details>
 
+<details><summary>Emulator</summary>
+
+The firmware targets the <ESP32-S3 or ESP32-C3>. With the fix, its image boots in the Espressif emulator (`esp-emu` <version>): <the ready line>. This shows only that it boots. The emulator runs no sensor and no fault.
+
+</details>
+
 ---
 
-<sub>Found with [SLOP](https://github.com/fborello-lambda/SLOP) · `slop <version>` · [Quint](https://github.com/informalsystems/quint) <version> · spec sha256 `<first 12 hex>` · <date>. This is a check of a model of the code, not a proof of the firmware.</sub>
+<sub>Found with [SLOP](https://github.com/fborello-lambda/SLOP) · `slop <version>` · [Quint](https://github.com/informalsystems/quint) 0.35.0 · <date>. This is a check of a model of the code, not a proof of the firmware.</sub>
