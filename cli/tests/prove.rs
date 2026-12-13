@@ -51,7 +51,7 @@ fn skipped_when_veil_is_not_installed() {
     let msg = text(&out);
     assert_eq!(out.status.code(), Some(3), "{msg}");
     assert!(
-        msg.contains("skipped: Lean/Veil not installed")
+        msg.contains("skipped: Lean/Veil not available")
             && msg.contains("pnpm exec quint veil install"),
         "{msg}"
     );
@@ -94,6 +94,94 @@ fn proved_writes_proved_and_tool_error_removes_the_record() {
 
     let quint = fake_quint(dir.path(), 0, "Segmentation fault", 139);
     let out = slop(dir.path(), &quint, &["prove"]);
+    assert_eq!(out.status.code(), Some(139), "{}", text(&out));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("gave no verdict"), "{stderr}");
+    assert!(!dir.path().join("out/proof.json").exists());
+}
+
+const LEAN: &str = "quint/thermostat/p.lean";
+
+/// Adds a Lean file and a `[prove]` table to the fixture's `slop.toml`.
+fn with_prove_settings(dir: &Path, prove: &str) {
+    fs::write(dir.join(LEAN), "theorem t : True := trivial\n").unwrap();
+    let toml = dir.join("slop.toml");
+    let mut text = fs::read_to_string(&toml).unwrap();
+    text.push_str("\n[prove]\n");
+    text.push_str(prove);
+    fs::write(toml, text).unwrap();
+}
+
+#[test]
+fn proofs_flag_passes_the_lean_file() {
+    let dir = project();
+    fs::write(dir.path().join(LEAN), "theorem t : True := trivial\n").unwrap();
+    let quint = fake_quint(dir.path(), 0, "ok", 0);
+    let out = slop(dir.path(), &quint, &["prove", "--proofs", LEAN]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+    let log = fs::read_to_string(dir.path().join("quint.log")).unwrap();
+    assert!(
+        log.contains(&format!("--proofs={LEAN} --invariant=safe")),
+        "{log}"
+    );
+}
+
+#[test]
+fn prove_settings_come_from_slop_toml() {
+    let dir = project();
+    with_prove_settings(
+        dir.path(),
+        &format!(
+            "spec = \"quint/thermostat/system_v1.qnt\"\ninvariant = \"safe\"\nproofs = \"{LEAN}\"\n"
+        ),
+    );
+    let quint = fake_quint(dir.path(), 0, "ok", 0);
+    let out = slop(dir.path(), &quint, &["prove"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+    let log = fs::read_to_string(dir.path().join("quint.log")).unwrap();
+    assert!(
+        log.contains("verify quint/thermostat/system_v1.qnt"),
+        "{log}"
+    );
+    assert!(log.contains(&format!("--proofs={LEAN}")), "{log}");
+    assert_eq!(
+        proof_json(dir.path())["spec"],
+        "quint/thermostat/system_v1.qnt"
+    );
+}
+
+#[test]
+fn toml_proofs_never_pair_with_another_spec() {
+    let dir = project();
+    with_prove_settings(dir.path(), &format!("proofs = \"{LEAN}\"\n"));
+    let quint = fake_quint(dir.path(), 0, "ok", 0);
+    let v1 = "quint/thermostat/system_v1.qnt";
+    let out = slop(dir.path(), &quint, &["prove", "--spec", v1]);
+    let msg = text(&out);
+    assert_eq!(out.status.code(), Some(2), "{msg}");
+    assert!(
+        msg.contains("--proofs") && msg.contains("--inductive"),
+        "{msg}"
+    );
+    let log = fs::read_to_string(dir.path().join("quint.log")).unwrap_or_default();
+    assert!(!log.contains("verify"), "must not run verify:\n{log}");
+
+    // An explicit mode is fine.
+    let out = slop(dir.path(), &quint, &["prove", "--spec", v1, "--inductive"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+}
+
+#[test]
+fn early_error_removes_a_stale_record() {
+    let dir = project();
+    fs::create_dir_all(dir.path().join("out")).unwrap();
+    fs::write(
+        dir.path().join("out/proof.json"),
+        "{\"result\":\"proved\"}\n",
+    )
+    .unwrap();
+    let quint = fake_quint(dir.path(), 0, "ok", 0);
+    let out = slop(dir.path(), &quint, &["prove", "--proofs", "missing.lean"]);
     assert_ne!(out.status.code(), Some(0), "{}", text(&out));
     assert!(!dir.path().join("out/proof.json").exists());
 }

@@ -60,7 +60,22 @@ pub fn run(args: &ProveArgs) -> Result<()> {
         .map(str::to_owned)
         .or(settings.invariant.clone())
         .unwrap_or_else(|| project.manifest.invariant.clone());
-    let mode = resolve_mode(&project, args, settings.proofs.as_deref())?;
+    let toml_proofs = match (&settings.proofs, args.spec) {
+        // `[prove] proofs` belongs to `[prove] spec` only: a Lean file for
+        // another spec could make a false "proved".
+        (Some(proofs), Some(_)) => {
+            let paired = settings.spec.as_ref().map(|p| project.root.join(p));
+            (spec == project.spec(paired.as_deref())?).then_some(proofs.as_path())
+        }
+        (proofs, _) => proofs.as_deref(),
+    };
+    let mode = resolve_mode(args, settings.proofs.is_some(), toml_proofs)?;
+    // From here on any error must not leave an old record that looks like this run's.
+    crate::quint::remove_if_present(&project.root.join(PROOF_JSON))?;
+    let mode = match mode {
+        VeilMode::Proofs(path) => VeilMode::Proofs(relative_file(&project.root, &path)?),
+        other => other,
+    };
     let proofs = match &mode {
         VeilMode::Proofs(path) => Some(path.as_path()),
         _ => None,
@@ -82,8 +97,8 @@ pub fn run(args: &ProveArgs) -> Result<()> {
         write_record(&project.root, &record(ProofResult::Skipped))?;
         return Err(exit::error(
             Code::NoVerdict,
-            "skipped: Lean/Veil not installed, run `pnpm exec quint veil install` \
-             (asks a person first)",
+            "skipped: Lean/Veil not available, run `pnpm exec quint veil install` \
+             (ask the machine owner first)",
         ));
     }
 
@@ -101,22 +116,20 @@ pub fn run(args: &ProveArgs) -> Result<()> {
                 format!("not proved (beta): {invariant}. Wrote {PROOF_JSON}"),
             ))
         }
-        VeilOutcome::Failed { code } => {
-            // No verdict: an old record must not look like the result of this run.
-            crate::quint::remove_if_present(&project.root.join(PROOF_JSON))?;
-            Err(exit::child_failed(
-                code,
-                "quint verify --backend=veil gave no verdict (tool error or unsupported spec)",
-            ))
-        }
+        VeilOutcome::Failed { code } => Err(exit::child_failed(
+            code,
+            "quint verify --backend=veil gave no verdict (tool error or unsupported spec)",
+        )),
     }
 }
 
 /// At most one of `--proofs`, `--inductive` and `--synthesize`. Without any,
-/// `[prove] proofs` is used, and without that the inductive check.
+/// `[prove] proofs` is used, and without that the inductive check. A `--spec`
+/// other than `[prove] spec` needs an explicit mode when `[prove] proofs` is set.
+/// The proof path is returned as given.
 fn resolve_mode(
-    project: &Project,
     args: &ProveArgs,
+    has_toml_proofs: bool,
     toml_proofs: Option<&Path>,
 ) -> Result<VeilMode> {
     let chosen = [args.proofs.is_some(), args.inductive, args.synthesize]
@@ -136,7 +149,12 @@ fn resolve_mode(
         return Ok(VeilMode::Synthesize);
     }
     match args.proofs.or(toml_proofs) {
-        Some(path) => Ok(VeilMode::Proofs(relative_file(&project.root, path)?)),
+        Some(path) => Ok(VeilMode::Proofs(path.to_path_buf())),
+        None if has_toml_proofs => Err(exit::error(
+            Code::Usage,
+            "[prove] proofs belongs to [prove] spec, not to this --spec: \
+             pass --proofs <file> or --inductive",
+        )),
         None => Ok(VeilMode::Inductive),
     }
 }

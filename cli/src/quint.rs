@@ -508,23 +508,11 @@ pub fn classify_veil_output(
     combined.push('\n');
     combined.push_str(&String::from_utf8_lossy(stderr));
 
-    // Veil never reached Lean, or Lean could not decide: a tool error, not a verdict.
-    const REFUSAL_MARKERS: &[&str] = &[
-        "Veil could not check the spec",
-        "Veil could not decide",
-        "quint_module:",
-        "is not supported",
-        "not installed",
-        "does not exist",
-        "loads no spec",
-        "loads more than one spec",
-        "no frame opened",
-    ];
-    if REFUSAL_MARKERS.iter().any(|m| combined.contains(m)) {
-        return VeilOutcome::Failed { code };
-    }
+    // The markers are not yet checked against a real Veil run (quint 0.35.0,
+    // Lean not installed here). Check them on the first Lean run.
 
-    // Lean ran on the property and did not accept it.
+    // Lean ran on the property and did not accept it. Checked first, so a
+    // rejection never turns into a tool error.
     const REJECTION_MARKERS: &[&str] = &[
         "Veil could not check the proofs",
         "Veil could not audit the proofs",
@@ -535,6 +523,23 @@ pub fn classify_veil_output(
     ];
     if REJECTION_MARKERS.iter().any(|m| combined.contains(m)) {
         return VeilOutcome::Rejected;
+    }
+
+    // Veil never reached Lean, or Lean could not decide: a tool error, not a
+    // verdict. Any other failure is one too; the list names the known cases.
+    const REFUSAL_MARKERS: &[&str] = &[
+        "Veil could not check the spec",
+        "Veil could not decide",
+        "quint_module:",
+        "Unknown argument", // this quint has no `veil` support
+        "the proof file",   // missing --proofs file
+        "not installed",
+        "loads no spec",
+        "loads more than one spec",
+        "no frame opened",
+    ];
+    if REFUSAL_MARKERS.iter().any(|m| combined.contains(m)) {
+        return VeilOutcome::Failed { code };
     }
     VeilOutcome::Failed { code }
 }
@@ -639,6 +644,18 @@ mod tests {
                 "{phrase}"
             );
         }
+        // A rejection wins over any refusal text in the same output.
+        assert_eq!(
+            classify(
+                false,
+                "Veil could not check the proofs\nmodule m does not exist"
+            ),
+            VeilOutcome::Rejected
+        );
+        assert_eq!(
+            classify(false, "the proof file p.lean does not exist"),
+            VeilOutcome::Failed { code: Some(1) }
+        );
         assert_eq!(
             classify_veil_output(false, None, b"killed", b""),
             VeilOutcome::Failed { code: None }
