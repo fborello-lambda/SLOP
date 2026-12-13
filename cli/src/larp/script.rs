@@ -80,24 +80,24 @@ pub fn run_trace(
     let spec = project.spec(spec_override)?;
     let quint = Quint::find(&project.root)?;
     let settings = args.settings(project.manifest.quint);
-    let out = match out {
+    let resolved_out = match out {
         Some(path) => Some(resolve_cli_out(&project.root, path)?),
         None => None,
     };
     let (ir, map_json) = match parse_spec(&project.root, &spec) {
         Ok(pair) => pair,
         Err(err) => {
-            quint::run_trace(config, spec_override, args, out.as_deref())?;
+            quint::run_trace(config, spec_override, args, out)?;
             eprintln!("slop: no LARP script for this trace: {err:#}");
             return Ok(());
         }
     };
 
-    if let Some(path) = &out {
+    if let Some(path) = &resolved_out {
         let _ = path_for(path)?;
     }
 
-    let itf = quint::trace(&project, &quint, &spec, settings, out.as_deref())?;
+    let itf = quint::trace(&project, &quint, &spec, settings, resolved_out.as_deref())?;
     match write_parsed(&project, &spec, &itf, Some((ir, map_json))) {
         Ok((script_path, unbound)) => {
             if unbound.is_empty() {

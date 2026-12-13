@@ -136,6 +136,7 @@ pub fn run_cli(
         .with_context(|| format!("cannot read LARP script {}", script_path.display()))?;
     let script: Script = serde_json::from_str(&script_text)
         .with_context(|| format!("invalid LARP script {}", script_path.display()))?;
+    check_unbound_actions(&script)?;
 
     if bench_port != "fake" {
         verify_bench_port(&project, &bench_port)?;
@@ -214,20 +215,7 @@ pub fn run_with_link(
             "LARP script has no steps",
         ));
     }
-    if !script.unbound_actions.is_empty() {
-        let shown: Vec<String> = script
-            .unbound_actions
-            .iter()
-            .map(|u| format!("`{}` (step {})", u.action, u.i))
-            .collect();
-        return Err(exit::error(
-            exit::Code::NoVerdict,
-            format!(
-                "LARP script contains unbound action(s) with no bench @C command: {}",
-                shown.join(", ")
-            ),
-        ));
-    }
+    check_unbound_actions(script)?;
     if script.tick_ms <= 0 {
         return Err(exit::error(
             exit::Code::NoVerdict,
@@ -268,6 +256,24 @@ pub fn run_with_link(
     }
     let _ = logger.flush();
     result
+}
+
+fn check_unbound_actions(script: &Script) -> Result<()> {
+    if !script.unbound_actions.is_empty() {
+        let shown: Vec<String> = script
+            .unbound_actions
+            .iter()
+            .map(|u| format!("`{}` (step {})", u.action, u.i))
+            .collect();
+        return Err(exit::error(
+            exit::Code::NoVerdict,
+            format!(
+                "LARP script contains unbound action(s) with no bench @C command: {}",
+                shown.join(", ")
+            ),
+        ));
+    }
+    Ok(())
 }
 
 struct SessionState {
@@ -1357,5 +1363,18 @@ mod tests {
         ]);
         let err = compute_set_plant_time(&sensors, &misaligned, 100).unwrap_err();
         assert_eq!(exit::code(&err), exit::Code::NoVerdict);
+    }
+
+    #[test]
+    fn script_with_unbound_actions_returns_no_verdict() {
+        let mut script = demo_script();
+        script.unbound_actions.push(script::UnboundAction {
+            i: 2,
+            action: "sensor_break".into(),
+        });
+        let err = check_unbound_actions(&script).unwrap_err();
+        assert_eq!(exit::code(&err), exit::Code::NoVerdict);
+        assert!(err.to_string().contains("sensor_break"));
+        assert!(err.to_string().contains("step 2"));
     }
 }
