@@ -42,6 +42,12 @@ for pkg in app landing-page; do
   fi
 done
 
+if has '^(app-skills/|cli/src/mcp/)'; then
+  if [ ! -x node_modules/.bin/quint ]; then skip "app-skills: run pnpm install"
+  else node --test app-skills/validate.test.mjs || bad "app-skills"
+  fi
+fi
+
 if has '^(quint/|slop\.toml$)'; then
   slop=$(find_slop)
   if [ ! -f slop.toml ]; then skip "slop check: no slop.toml yet"
