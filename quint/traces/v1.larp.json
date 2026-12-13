@@ -1,0 +1,5870 @@
+{
+  "spec": "quint/tank_pump/system_v1.qnt",
+  "spec_sha256": "0b9fecae267585804e4a42c057f28eb748b43a34cf8cfb6dad86503883640a69",
+  "invariant": "safe",
+  "tick_ms": 100,
+  "steps": [
+    {
+      "i": 1,
+      "t_ms": 0,
+      "action": "set_plant",
+      "args": {
+        "cistern": 1000,
+        "tank": 400
+      },
+      "expect": {
+        "cistern": {
+          "state": "Boot"
+        },
+        "controller": {
+          "pump": false,
+          "state": "Off"
+        },
+        "tank": {
+          "state": "Boot"
+        }
+      }
+    },
+    {
+      "i": 2,
+      "t_ms": 100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 3,
+      "t_ms": 200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 4,
+      "t_ms": 300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 5,
+      "t_ms": 400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 6,
+      "t_ms": 500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 7,
+      "t_ms": 600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 8,
+      "t_ms": 700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 9,
+      "t_ms": 800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 10,
+      "t_ms": 900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 11,
+      "t_ms": 1000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 12,
+      "t_ms": 1000,
+      "action": "fault_on",
+      "args": {
+        "kind": "node_down",
+        "node": "controller"
+      },
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 13,
+      "t_ms": 1100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 14,
+      "t_ms": 1200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 15,
+      "t_ms": 1300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 16,
+      "t_ms": 1400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 17,
+      "t_ms": 1500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 18,
+      "t_ms": 1600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 19,
+      "t_ms": 1700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 20,
+      "t_ms": 1800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 21,
+      "t_ms": 1900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 22,
+      "t_ms": 2000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 23,
+      "t_ms": 2100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 24,
+      "t_ms": 2200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 25,
+      "t_ms": 2300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 26,
+      "t_ms": 2400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 27,
+      "t_ms": 2500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 28,
+      "t_ms": 2600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 29,
+      "t_ms": 2700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 30,
+      "t_ms": 2800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 31,
+      "t_ms": 2900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 32,
+      "t_ms": 3000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 33,
+      "t_ms": 3100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 34,
+      "t_ms": 3200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 35,
+      "t_ms": 3300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 36,
+      "t_ms": 3400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 37,
+      "t_ms": 3500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 38,
+      "t_ms": 3600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 39,
+      "t_ms": 3700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 40,
+      "t_ms": 3800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 41,
+      "t_ms": 3900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 42,
+      "t_ms": 4000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 43,
+      "t_ms": 4100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 44,
+      "t_ms": 4200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 45,
+      "t_ms": 4300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 46,
+      "t_ms": 4400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 47,
+      "t_ms": 4500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 48,
+      "t_ms": 4600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 49,
+      "t_ms": 4700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 50,
+      "t_ms": 4800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 51,
+      "t_ms": 4900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 52,
+      "t_ms": 5000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 53,
+      "t_ms": 5100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 54,
+      "t_ms": 5200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 55,
+      "t_ms": 5300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 56,
+      "t_ms": 5400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 57,
+      "t_ms": 5500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 58,
+      "t_ms": 5600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 59,
+      "t_ms": 5700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 60,
+      "t_ms": 5800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 61,
+      "t_ms": 5900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 62,
+      "t_ms": 6000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 63,
+      "t_ms": 6100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 64,
+      "t_ms": 6200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 65,
+      "t_ms": 6300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 66,
+      "t_ms": 6400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 67,
+      "t_ms": 6500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 68,
+      "t_ms": 6600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 69,
+      "t_ms": 6700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 70,
+      "t_ms": 6800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 71,
+      "t_ms": 6900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 72,
+      "t_ms": 7000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 73,
+      "t_ms": 7100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 74,
+      "t_ms": 7200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 75,
+      "t_ms": 7300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 76,
+      "t_ms": 7400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 77,
+      "t_ms": 7500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 78,
+      "t_ms": 7600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 79,
+      "t_ms": 7700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 80,
+      "t_ms": 7800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 81,
+      "t_ms": 7900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 82,
+      "t_ms": 8000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 83,
+      "t_ms": 8100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 84,
+      "t_ms": 8200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 85,
+      "t_ms": 8300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 86,
+      "t_ms": 8400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 87,
+      "t_ms": 8500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 88,
+      "t_ms": 8600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 89,
+      "t_ms": 8700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 90,
+      "t_ms": 8800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 91,
+      "t_ms": 8900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 92,
+      "t_ms": 9000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 93,
+      "t_ms": 9000,
+      "action": "fault_off",
+      "args": {
+        "kind": "node_down",
+        "node": "controller"
+      },
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 94,
+      "t_ms": 9100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 95,
+      "t_ms": 9200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 96,
+      "t_ms": 9300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 97,
+      "t_ms": 9400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 98,
+      "t_ms": 9500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 99,
+      "t_ms": 9600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 100,
+      "t_ms": 9700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 101,
+      "t_ms": 9800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 102,
+      "t_ms": 9900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 103,
+      "t_ms": 10000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 104,
+      "t_ms": 10100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 105,
+      "t_ms": 10200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 106,
+      "t_ms": 10300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 107,
+      "t_ms": 10400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 108,
+      "t_ms": 10500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 109,
+      "t_ms": 10600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 110,
+      "t_ms": 10700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 111,
+      "t_ms": 10800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 112,
+      "t_ms": 10900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 113,
+      "t_ms": 11000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 114,
+      "t_ms": 11100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 115,
+      "t_ms": 11200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 116,
+      "t_ms": 11300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 117,
+      "t_ms": 11400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 118,
+      "t_ms": 11500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 119,
+      "t_ms": 11600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 120,
+      "t_ms": 11700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 121,
+      "t_ms": 11800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 122,
+      "t_ms": 11900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 123,
+      "t_ms": 12000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 124,
+      "t_ms": 12100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 125,
+      "t_ms": 12200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 126,
+      "t_ms": 12300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 127,
+      "t_ms": 12400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 128,
+      "t_ms": 12500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 129,
+      "t_ms": 12600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 130,
+      "t_ms": 12700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 131,
+      "t_ms": 12800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 132,
+      "t_ms": 12900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 133,
+      "t_ms": 13000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 134,
+      "t_ms": 13100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 135,
+      "t_ms": 13200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 136,
+      "t_ms": 13300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 137,
+      "t_ms": 13400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 138,
+      "t_ms": 13500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 139,
+      "t_ms": 13600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 140,
+      "t_ms": 13700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 141,
+      "t_ms": 13800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 142,
+      "t_ms": 13900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 143,
+      "t_ms": 14000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 144,
+      "t_ms": 14100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 145,
+      "t_ms": 14200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 146,
+      "t_ms": 14300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 147,
+      "t_ms": 14400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 148,
+      "t_ms": 14500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 149,
+      "t_ms": 14600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 150,
+      "t_ms": 14700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 151,
+      "t_ms": 14800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 152,
+      "t_ms": 14900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 153,
+      "t_ms": 15000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 154,
+      "t_ms": 15100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 155,
+      "t_ms": 15200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 156,
+      "t_ms": 15300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 157,
+      "t_ms": 15400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 158,
+      "t_ms": 15500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 159,
+      "t_ms": 15600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 160,
+      "t_ms": 15700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 161,
+      "t_ms": 15800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 162,
+      "t_ms": 15900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 163,
+      "t_ms": 16000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 164,
+      "t_ms": 16100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 165,
+      "t_ms": 16200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 166,
+      "t_ms": 16300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 167,
+      "t_ms": 16400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 168,
+      "t_ms": 16500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 169,
+      "t_ms": 16600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 170,
+      "t_ms": 16700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 171,
+      "t_ms": 16800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 172,
+      "t_ms": 16900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 173,
+      "t_ms": 17000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 174,
+      "t_ms": 17100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 175,
+      "t_ms": 17200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 176,
+      "t_ms": 17300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 177,
+      "t_ms": 17400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 178,
+      "t_ms": 17500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 179,
+      "t_ms": 17600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 180,
+      "t_ms": 17700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 181,
+      "t_ms": 17800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 182,
+      "t_ms": 17900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 183,
+      "t_ms": 18000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 184,
+      "t_ms": 18100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 185,
+      "t_ms": 18200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 186,
+      "t_ms": 18300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 187,
+      "t_ms": 18400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 188,
+      "t_ms": 18500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 189,
+      "t_ms": 18600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 190,
+      "t_ms": 18700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 191,
+      "t_ms": 18800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 192,
+      "t_ms": 18900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 193,
+      "t_ms": 19000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 194,
+      "t_ms": 19000,
+      "action": "fault_on",
+      "args": {
+        "kind": "drop",
+        "node": "tank"
+      },
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 195,
+      "t_ms": 19100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 196,
+      "t_ms": 19200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 197,
+      "t_ms": 19300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 198,
+      "t_ms": 19400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 199,
+      "t_ms": 19500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 200,
+      "t_ms": 19600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 201,
+      "t_ms": 19700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 202,
+      "t_ms": 19800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 203,
+      "t_ms": 19900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 204,
+      "t_ms": 20000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 205,
+      "t_ms": 20100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 206,
+      "t_ms": 20200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 207,
+      "t_ms": 20300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 208,
+      "t_ms": 20400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 209,
+      "t_ms": 20500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 210,
+      "t_ms": 20600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 211,
+      "t_ms": 20700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 212,
+      "t_ms": 20800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 213,
+      "t_ms": 20900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 214,
+      "t_ms": 21000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 215,
+      "t_ms": 21100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 216,
+      "t_ms": 21200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 217,
+      "t_ms": 21300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 218,
+      "t_ms": 21400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 219,
+      "t_ms": 21500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 220,
+      "t_ms": 21600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 221,
+      "t_ms": 21700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 222,
+      "t_ms": 21800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 223,
+      "t_ms": 21900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 224,
+      "t_ms": 22000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 225,
+      "t_ms": 22100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 226,
+      "t_ms": 22200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 227,
+      "t_ms": 22300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 228,
+      "t_ms": 22400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 229,
+      "t_ms": 22500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 230,
+      "t_ms": 22600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 231,
+      "t_ms": 22700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 232,
+      "t_ms": 22800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 233,
+      "t_ms": 22900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 234,
+      "t_ms": 23000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 235,
+      "t_ms": 23100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 236,
+      "t_ms": 23200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 237,
+      "t_ms": 23300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 238,
+      "t_ms": 23400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 239,
+      "t_ms": 23500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 240,
+      "t_ms": 23600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 241,
+      "t_ms": 23700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 242,
+      "t_ms": 23800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 243,
+      "t_ms": 23900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 244,
+      "t_ms": 24000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 245,
+      "t_ms": 24100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 246,
+      "t_ms": 24200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 247,
+      "t_ms": 24300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 248,
+      "t_ms": 24400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 249,
+      "t_ms": 24500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 250,
+      "t_ms": 24600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 251,
+      "t_ms": 24700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 252,
+      "t_ms": 24800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 253,
+      "t_ms": 24900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 254,
+      "t_ms": 25000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 255,
+      "t_ms": 25100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 256,
+      "t_ms": 25200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 257,
+      "t_ms": 25300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 258,
+      "t_ms": 25400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 259,
+      "t_ms": 25500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 260,
+      "t_ms": 25600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 261,
+      "t_ms": 25700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 262,
+      "t_ms": 25800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 263,
+      "t_ms": 25900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 264,
+      "t_ms": 26000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 265,
+      "t_ms": 26100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 266,
+      "t_ms": 26200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 267,
+      "t_ms": 26300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 268,
+      "t_ms": 26400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 269,
+      "t_ms": 26500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 270,
+      "t_ms": 26600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 271,
+      "t_ms": 26700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 272,
+      "t_ms": 26800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 273,
+      "t_ms": 26900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 274,
+      "t_ms": 27000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 275,
+      "t_ms": 27100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 276,
+      "t_ms": 27200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 277,
+      "t_ms": 27300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 278,
+      "t_ms": 27400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 279,
+      "t_ms": 27500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 280,
+      "t_ms": 27600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 281,
+      "t_ms": 27700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 282,
+      "t_ms": 27800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 283,
+      "t_ms": 27900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 284,
+      "t_ms": 28000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 285,
+      "t_ms": 28100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 286,
+      "t_ms": 28200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 287,
+      "t_ms": 28300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 288,
+      "t_ms": 28400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 289,
+      "t_ms": 28500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 290,
+      "t_ms": 28600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 291,
+      "t_ms": 28700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 292,
+      "t_ms": 28800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 293,
+      "t_ms": 28900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 294,
+      "t_ms": 29000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 295,
+      "t_ms": 29100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 296,
+      "t_ms": 29200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 297,
+      "t_ms": 29300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 298,
+      "t_ms": 29400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 299,
+      "t_ms": 29500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 300,
+      "t_ms": 29600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 301,
+      "t_ms": 29700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 302,
+      "t_ms": 29800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 303,
+      "t_ms": 29900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 304,
+      "t_ms": 30000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 305,
+      "t_ms": 30100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 306,
+      "t_ms": 30200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 307,
+      "t_ms": 30300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 308,
+      "t_ms": 30400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 309,
+      "t_ms": 30500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 310,
+      "t_ms": 30600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 311,
+      "t_ms": 30700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 312,
+      "t_ms": 30800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 313,
+      "t_ms": 30900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 314,
+      "t_ms": 31000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 315,
+      "t_ms": 31100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 316,
+      "t_ms": 31200,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 317,
+      "t_ms": 31300,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 318,
+      "t_ms": 31400,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 319,
+      "t_ms": 31500,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 320,
+      "t_ms": 31600,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 321,
+      "t_ms": 31700,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 322,
+      "t_ms": 31800,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 323,
+      "t_ms": 31900,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 324,
+      "t_ms": 32000,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    },
+    {
+      "i": 325,
+      "t_ms": 32100,
+      "action": "tick",
+      "args": {},
+      "expect": {
+        "cistern": {
+          "state": "Run"
+        },
+        "controller": {
+          "pump": true,
+          "state": "On"
+        },
+        "tank": {
+          "state": "Run"
+        }
+      }
+    }
+  ]
+}
