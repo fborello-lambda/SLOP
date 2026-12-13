@@ -149,6 +149,13 @@ The test is about how the sensors, the network and the controller interact:
 - KiCad rule checks find rule errors. They do not find a wrong circuit idea.
 - A signed report is evidence. It is not a certification.
 
+## Claude Code plugin and MCP
+
+Use SLOP from Claude Code or any MCP-compatible agent in another repository
+without running the web app. See
+[docs/claude-code-plugin.md](docs/claude-code-plugin.md) for install and
+quickstart instructions (`claude plugin marketplace add fborello-lambda/SLOP`).
+
 ## Contributing
 
 Tasks live in GitHub issues, in four slices that agents build in parallel.
