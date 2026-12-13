@@ -1,0 +1,12 @@
+digraph "controller" {
+  graph [id="controller", label="controller", labelloc=t, rankdir=LR];
+  node [shape=box, style=rounded];
+  edge [fontsize=10];
+  init [id="controller-init", shape=point, label=""];
+  s0 [id="controller-state-0", label="Off"];
+  s1 [id="controller-state-1", label="On"];
+  init -> s0 [id="controller-init-edge"];
+  s0 -> s1 [id="controller-edge-0-1", label="r.has_tank\land i.now_ms - r.tank_at_ms <= FRESH_MS\land r.has_cistern\land i.now_ms - r.cistern_at_ms <= FRESH_MS\land r.tank < TANK_ON\land r.cistern > CISTERN_MIN\l"];
+  s1 -> s0 [id="controller-edge-1-0", label="not(r.has_tank)\lor i.now_ms - r.tank_at_ms > FRESH_MS\lor not(r.has_cistern)\lor i.now_ms - r.cistern_at_ms > FRESH_MS\lor r.tank >= TANK_OFF\lor r.cistern <= CISTERN_MIN\l"];
+  constants [id="controller-constants", shape=note, style="", label="FRESH_MS = 3000\lTANK_ON = 500\lTANK_OFF = 750\lCISTERN_MIN = 150\l"];
+}
