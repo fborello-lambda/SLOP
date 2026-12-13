@@ -27,7 +27,7 @@ export function Close({ appUrl }: { appUrl: string }) {
             <CopyButton text={COMMANDS_TEXT} target="today-commands" />
           </div>
           <pre id="today-commands" tabIndex={0} role="region" aria-label="Commands to run the checker on the demo">{COMMANDS_TEXT}</pre>
-          <p className="muted">Needs Rust 1.94, Node 24 and pnpm. It checks the tank demo&apos;s first spec and should report that <code>safe</code> is violated. <a href={REPO_URL}>Read the source on GitHub.</a></p>
+          <p className="muted">Needs Rust 1.94, Node 24 and pnpm. {CHECK.runs ? "It checks" : "Once the checker lands, it will check"} the tank demo&apos;s first spec and must report that <code>safe</code> is violated. <a href={REPO_URL}>Read the source on GitHub.</a></p>
         </div>
       </div>
     </section>

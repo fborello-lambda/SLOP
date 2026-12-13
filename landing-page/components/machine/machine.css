@@ -68,3 +68,8 @@
   .compare::before { inset: -5px; }
   .legend { gap: 6px 20px; padding-inline: 12px; }
 }
+/* small phones: the state names' second line and the sheet caption are set larger, so they stay near 12 px */
+@media (max-width: 380px) {
+  .stage .narrow .m-sub { font-size: 17.5px; }
+  .stage .narrow .m-cap { font-size: 18px; }
+}

@@ -30,10 +30,8 @@ export const COMMANDS: Command[] = [
   { stage: "Observe", cmd: "slop larp <trace>", flag: "--bench <port>", runs: false, module: "cli/src/larp" },
   { stage: "Prove", cmd: "slop report sign", flag: "--node <node>", runs: false, module: "cli/src/report.rs" },
   { stage: "Prove", cmd: "slop report verify", runs: false, module: "cli/src/report.rs" },
-  { stage: "Prove", cmd: "slop ota <node>", flag: "--port <port>", runs: false, module: "cli/src/ota.rs" },
+  { stage: "Prove", cmd: "slop ota <node>", flag: "--port <port> <app.bin>", runs: false, module: "cli/src/ota.rs" },
 ];
 
 /** The text of the chip next to a command. */
 export const chip = (c: Command): string => [c.runs ? "runs today" : "planned", c.note].filter(Boolean).join(", ");
-
-export const runs = (cmd: string): boolean => COMMANDS.some((c) => c.cmd === cmd && c.runs);

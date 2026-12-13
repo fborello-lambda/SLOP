@@ -15,6 +15,7 @@
 .proof { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--g); align-items: start; margin-top: clamp(40px, 6vh, 64px); }
 .demo { display: grid; gap: 14px; }
 .demo p { max-width: 36em; }
+.demo .chip { vertical-align: middle; margin-left: 4px; }
 .limits { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--g); align-items: start; margin-top: clamp(56px, 9vh, 96px); }
 .limits .band-head { margin-bottom: 0; }
 .limits h2 { font-size: clamp(1.6rem, 1rem + 1.2vw, 2.1rem); }

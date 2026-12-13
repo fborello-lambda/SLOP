@@ -1,4 +1,4 @@
-// The address the app server prints (HOST and PORT in app/server/config.mjs).
+// The default address of the app server (#36).
 // Keep the host as printed: the app's session cookie belongs to that host, not to "localhost".
 
 export const DEFAULT_APP_URL = "http://127.0.0.1:5173/";

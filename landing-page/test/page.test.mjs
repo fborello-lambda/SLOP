@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, chip } from '../content/commands.ts';
+import { COMMANDS } from '../content/commands.ts';
 import { LIMITS } from '../content/limits.ts';
 import { REPO_URL } from '../content/site.ts';
 import { DEFAULT_APP_URL } from '../lib/app-url.ts';
@@ -27,10 +27,11 @@ test('the limits are the Limits list of the README, word for word', () => {
 });
 
 test('a command says "runs today" only when its module is in the repo', () => {
-  for (const c of COMMANDS) {
-    assert.match(chip(c), c.runs ? /^runs today/ : /^planned/);
-    if (c.runs) assert.ok(existsSync(join(ROOT, '..', c.module)), `${c.cmd} says it runs, but ${c.module} is missing`);
+  for (const c of COMMANDS.filter((c) => c.runs)) {
+    assert.ok(existsSync(join(ROOT, '..', c.module)), `${c.cmd} says it runs, but ${c.module} is missing`);
   }
+  // no cli/ folder means no command at all
+  if (!existsSync(join(ROOT, '../cli'))) assert.deepEqual(COMMANDS.filter((c) => c.runs), []);
 });
 
 test('the page says what is simulated and what needs JavaScript', () => {

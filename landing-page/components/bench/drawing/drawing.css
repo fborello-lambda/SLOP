@@ -83,4 +83,5 @@
   .drawing { padding-inline: 0; }
   .narrow .t-head, .narrow .t-net { font-size: 18px; letter-spacing: 0.02em; }
   .narrow .t-val { font-size: 23px; }
+  .narrow .nt { font-size: 18.5px; }
 }

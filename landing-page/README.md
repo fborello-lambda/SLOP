@@ -19,7 +19,7 @@ pnpm --filter landing-page typecheck   # writes the Next.js route types, then ru
 
 `SLOP_APP_URL` sets where the SLOP button goes. It is read when the page is built. The default is `http://127.0.0.1:5173/`, the address the app server prints. A value that is not an `http` or `https` URL stops the build.
 
-The button carries no token. The app keeps its session in a cookie for the host `127.0.0.1`, set when you open the one-time link that `pnpm --filter app dev` prints. After that the button opens the app with no extra step. Do not change the host to `localhost`: the cookie would not apply.
+The button carries no token. The app server (#36) keeps its session in a cookie for the host `127.0.0.1`, set when you open the one-time link that `pnpm --filter app dev` prints. After that the button opens the app with no extra step. Do not change the host to `localhost`: the cookie would not apply.
 
 The exported page expects to sit at the root of its host. To serve it under a path, set `basePath` in `next.config.mjs`.
 
