@@ -416,6 +416,7 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 pnpm --filter app dev
 pnpm --filter landing-page dev
 pnpm test
+node app-skills/validate.mjs    # the app skills: question files, tool names against slop mcp, Quint excerpts
 ```
 
 ## Add a new system
@@ -765,7 +766,7 @@ This repo has no GitHub Actions and no other cloud CI. Do not add a workflow fil
 Git hooks in `.githooks/` are the CI. `pnpm install` turns them on with `git config core.hooksPath .githooks`.
 
 - `pre-commit` checks the staged files in a few seconds: no secret or key, `cargo fmt --check` for Rust, `quint typecheck` for Quint, a syntax check for JavaScript and Python, and `slop gen --check` when a spec, the manifest, the generator or a generated file changes.
-- `pre-push` runs the tests of the parts that changed against `origin/main`: `cargo clippy` and `cargo test` for Rust, `pnpm --filter <package> test` for `app` and `landing-page`, and `slop check` when a spec or the manifest changes.
+- `pre-push` runs the tests of the parts that changed against `origin/main`: `cargo clippy` and `cargo test` for Rust, `pnpm --filter <package> test` for `app` and `landing-page`, `node --test app-skills/validate.test.mjs` when the app skills or the MCP server change, and `slop check` when a spec or the manifest changes.
 - The hooks print which `slop` binary they run. Rebuild it after a rebase.
 - A missing tool prints `skip:` and the reason. A hook never passes or fails silently.
 - Keep tests lean. Run the minimal useful check first: build, then the fast tests of the part you changed. Add a test only when it guards a hard rule or a v0 interface.
