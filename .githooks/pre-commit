@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Fast checks on the staged files. This repo has no cloud CI: see AGENTS.md.
+set -u
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+fail=0
+skip() { echo "skip: $*"; }
+bad() { echo "FAIL: $*"; fail=1; }
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -n "$staged" ] || exit 0
+has() { printf '%s\n' "$staged" | grep -Eq "$1"; }
+files() { printf '%s\n' "$staged" | grep -E "$1"; }
+
+find_slop() {
+  for p in target/debug/slop target/release/slop; do
+    [ -x "$p" ] && { echo "$p"; return; }
+  done
+  command -v slop
+}
+
+secrets=$(files '(^|/)(\.env(\..*)?|.*\.pem|.*\.key)$' | grep -v '\.example$')
+[ -z "$secrets" ] || bad "a staged file looks like a secret: $(echo $secrets)"
+if git diff --cached -U0 | grep -Eq '^\+.*-----BEGIN [A-Z ]*PRIVATE KEY-----'; then
+  bad "a staged change adds a private key"
+fi
+if has '^\.github/workflows/'; then
+  bad "no cloud CI in this repo: remove the staged workflow file"
+fi
+
+if has '\.rs$|(^|/)Cargo\.toml$'; then
+  if [ ! -f Cargo.toml ]; then skip "cargo fmt: no Cargo.toml yet"
+  elif ! command -v cargo >/dev/null; then skip "cargo fmt: cargo not found"
+  else cargo fmt --check || bad "cargo fmt --check (run cargo fmt)"
+  fi
+fi
+
+if has '\.qnt$'; then
+  if [ ! -x node_modules/.bin/quint ]; then skip "quint typecheck: run pnpm install"
+  else
+    for f in $(files '\.qnt$'); do
+      node_modules/.bin/quint typecheck "$f" >/dev/null || bad "quint typecheck $f"
+    done
+  fi
+fi
+
+if has '\.(mjs|cjs|js)$'; then
+  if ! command -v node >/dev/null; then skip "node --check: node not found"
+  else
+    for f in $(files '\.(mjs|cjs|js)$'); do
+      node --check "$f" || bad "node --check $f"
+    done
+  fi
+fi
+
+if has '\.py$'; then
+  if ! command -v python3 >/dev/null; then skip "python syntax: python3 not found"
+  else
+    for f in $(files '\.py$'); do
+      python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f" \
+        || bad "python syntax $f"
+    done
+  fi
+fi
+
+if has '^(quint/|slop\.toml$|cli/src/generate/|firmware/.*/components/(logic|plant)/)'; then
+  slop=$(find_slop)
+  if [ ! -f slop.toml ]; then skip "slop gen --check: no slop.toml yet"
+  elif [ -z "$slop" ]; then skip "slop gen --check: build slop first (cargo build)"
+  else "$slop" gen --check || bad "slop gen --check (run slop gen and stage the result)"
+  fi
+fi
+
+[ "$fail" -eq 0 ] || { echo "pre-commit failed. Fix it, or use --no-verify on a draft only."; exit 1; }
