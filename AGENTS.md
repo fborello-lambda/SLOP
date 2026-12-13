@@ -46,6 +46,7 @@ A missing command or stub exits non-zero with `not implemented yet`.
 8. Never commit a secret. This includes the signing key and Wi-Fi credentials.
 9. Do not install tools system-wide without the maintainer's approval. Prefer project dependencies.
 10. Pipeline code calls the `slop` CLI or the MCP tools. It never calls one agent vendor's SDK directly.
+11. Every audit result on another repo, refuted and model-only ones included, gets one SLOP stamp v1 in the format of [fborello-lambda/SLOP#98](https://github.com/fborello-lambda/SLOP/issues/98). Post it there as one comment per target before anything goes upstream, and edit that comment to update it. Only a `CONFIRMED` stamp, or a `LATENT` one worded as a defensive fix, goes upstream, after an independent refuter in a clean context and a person's OK. The upstream post credits SLOP with a link to this repo, includes the stamp and does not lead with the Quint model.
 
 ## Repo layout
 
