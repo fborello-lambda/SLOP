@@ -5,6 +5,7 @@ mod devices;
 mod emu;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod exit;
+mod larp;
 mod ota;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod proc;
@@ -214,13 +215,15 @@ fn run(cli: &Cli) -> Result<()> {
             run,
             itf: None,
             out,
-        } => quint::run_trace(
+        } => larp::script::run_trace(
             cli.config.as_deref(),
             cli.spec.as_deref(),
             run,
             out.as_deref(),
         ),
-        Cmd::Trace { itf: Some(_), .. } => Err(exit::not_implemented()),
+        Cmd::Trace { itf: Some(itf), .. } => {
+            larp::script::run_itf(cli.config.as_deref(), cli.spec.as_deref(), itf)
+        }
         Cmd::Prove { .. } => Err(exit::not_implemented()),
         Cmd::Hw { .. } => Err(exit::not_implemented()),
         Cmd::Gen { .. } => Err(exit::not_implemented()),
