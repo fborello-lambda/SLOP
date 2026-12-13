@@ -1,0 +1,66 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DEFAULT_HOST, DEFAULT_PORT, TURN_TIMEOUT_MS, findSlopBin, mcpConfig, readConfig } from '../server/config.mjs';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const EXE = process.platform === 'win32' ? 'slop.exe' : 'slop';
+
+function tempRoot(t) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'slop-app-cfg-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function program(file) {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, '#!/bin/sh\n');
+  chmodSync(file, 0o755);
+  return file;
+}
+
+test('readConfig defaults to 127.0.0.1:5173 and the claude agent', () => {
+  const c = readConfig({ env: {}, root: ROOT });
+  assert.deepEqual([c.host, c.port, c.agent, c.slopBin, c.turnTimeoutMs], ['127.0.0.1', 5173, 'claude', null, TURN_TIMEOUT_MS]);
+  assert.equal(c.publicDir, join(ROOT, 'app/public'));
+  const c2 = readConfig({ env: { PORT: '8080', HOST: '::1', SLOP_AGENT: 'other', SLOP_BIN: '/b', SLOP_AGENT_BIN: '/c', SLOP_AGENT_MODEL: 'm', SLOP_TURN_TIMEOUT_MS: '60000' }, root: ROOT });
+  assert.deepEqual([c2.port, c2.host, c2.agent, c2.slopBin, c2.agentBin, c2.agentModel, c2.turnTimeoutMs], [8080, '::1', 'other', '/b', '/c', 'm', 60000]);
+  for (const PORT of ['70000', 'abc', '-1', '1.5']) assert.throws(() => readConfig({ env: { PORT }, root: ROOT }), /PORT must be/);
+  for (const v of ['5s', '999']) assert.throws(() => readConfig({ env: { SLOP_TURN_TIMEOUT_MS: v }, root: ROOT }), /SLOP_TURN_TIMEOUT_MS must be/);
+});
+
+test('the landing-page button opens the default address of the server', () => {
+  const src = readFileSync(join(ROOT, 'landing-page/lib/app-url.ts'), 'utf8');
+  const button = /DEFAULT_APP_URL = "([^"]+)"/.exec(src)[1];
+  assert.equal(button, `http://${DEFAULT_HOST}:${DEFAULT_PORT}/`);
+});
+
+test('findSlopBin takes SLOP_BIN, then the cargo target folders, then PATH', (t) => {
+  const root = tempRoot(t);
+  const onPath = program(join(root, 'bin', EXE));
+  const env = { PATH: join(root, 'bin') };
+  assert.equal(findSlopBin({ root, env }), onPath);
+  const release = program(join(root, 'target/release', EXE));
+  assert.equal(findSlopBin({ root, env }), release);
+  const debug = program(join(root, 'target/debug', EXE));
+  assert.equal(findSlopBin({ root, env }), debug);
+  const own = program(join(root, 'own', EXE));
+  assert.equal(findSlopBin({ root, env: { ...env, SLOP_BIN: own } }), own);
+  assert.equal(findSlopBin({ root, env: { ...env, SLOP_BIN: `own/${EXE}` } }), own, 'a relative SLOP_BIN is relative to the repo');
+});
+
+test('a missing slop binary is a clear error, never a cargo run', (t) => {
+  const root = tempRoot(t);
+  assert.throws(() => findSlopBin({ root, env: { PATH: '' } }), /slop binary not found: run `cargo build -p slop`, or set SLOP_BIN/);
+  assert.throws(() => findSlopBin({ root, env: { SLOP_BIN: '/nowhere/slop' } }), /SLOP_BIN is "\/nowhere\/slop", but no program is there/);
+  assert.throws(() => mcpConfig({ root, slopBin: null }), /needs the path of a built slop binary/);
+});
+
+test('mcpConfig runs the built slop on the project manifest, as an arg array', () => {
+  assert.deepEqual(mcpConfig({ root: '/r', slopBin: '/bin/slop' }), {
+    mcpServers: { slop: { type: 'stdio', command: '/bin/slop', args: ['--config', join('/r', 'slop.toml'), 'mcp'] } },
+  });
+});
