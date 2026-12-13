@@ -1,0 +1,19 @@
+{
+  "name": "app",
+  "private": true,
+  "type": "module",
+  "description": "SLOP web app: a browser UI for chat, diagrams, code, the bench log and flashing, and a backend that runs an agent CLI with the slop mcp tools.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node -e \"console.error('not implemented yet: #36'); process.exit(1)\""
+  },
+  "dependencies": {
+    "@viz-js/viz": "3.32.0",
+    "esptool-js": "0.7.1",
+    "serialport": "13.0.0",
+    "smol-toml": "1.9.1",
+    "ws": "8.23.2"
+  }
+}
