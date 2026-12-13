@@ -9,7 +9,7 @@ server and all skills in `app-skills/` with zero manual JSON editing), or connec
 1. **Install the `slop` CLI** (Rust 1.94+):
 
    ```sh
-   cargo install --git https://github.com/fborello-lambda/SLOP --path cli
+   cargo install --git https://github.com/fborello-lambda/SLOP slop
    ```
 
    Or from a local clone of this repo:
@@ -62,9 +62,10 @@ In any repository that has a `slop.toml` manifest (or while auditing an external
 firmware repo using the `slop-audit` skill):
 
 1. Open Claude Code in that repository (`cd /path/to/your-repo && claude`).
-2. `slop mcp` automatically discovers the nearest `slop.toml` from your current
-   working directory (or pass `--config <path>` if you invoke `slop mcp`
-   directly).
+2. `slop mcp` requires a `slop.toml` in the working directory or an ancestor
+   directory at startup (or pass `--config <path>` when invoking `slop mcp`
+   directly). For an audit repo without one yet, create a minimal `slop.toml`
+   first using the `slop-audit` skill before starting MCP tools.
 3. Ask the agent to check a spec (`check`), produce a counterexample trace
    (`trace`), generate C/Rust logic (`generate` / `generate_check`), or replay a
    trace on the host (`replay_host`).
