@@ -45,6 +45,7 @@ Refuted results get a stamp too.
 Rule 11 in [AGENTS.md](AGENTS.md#hard-rules) says what may go upstream.
 
 Stars and PR states below are live badges. The numbers in the card above are from 2026-12-13.
+The fixes still open upstream are listed [at the end](#more-fixes-upstream-still-open).
 
 ### Merged upstream
 
@@ -53,40 +54,6 @@ Stars and PR states below are live badges. The numbers in the card above are fro
 | [ESPHome](https://github.com/esphome/esphome), home automation | ![stars](https://img.shields.io/github/stars/esphome/esphome?style=flat-square&label=%E2%98%85&color=243881) | Thermostat: leaving the drying action never started the compressor off time | [![#24277](https://img.shields.io/github/pulls/detail/state/esphome/esphome/24277?style=flat-square&label=%2324277)](https://github.com/esphome/esphome/pull/24277) |
 | [FluidNC](https://github.com/bdring/FluidNC), CNC controller | ![stars](https://img.shields.io/github/stars/bdring/FluidNC?style=flat-square&label=%E2%98%85&color=243881) | The safety door check after a soft reset | [![#1977](https://img.shields.io/github/pulls/detail/state/bdring/FluidNC/1977?style=flat-square&label=%231977)](https://github.com/bdring/FluidNC/pull/1977) |
 | [kiln-controller](https://github.com/jbruce12000/kiln-controller), kilns | ![stars](https://img.shields.io/github/stars/jbruce12000/kiln-controller?style=flat-square&label=%E2%98%85&color=243881) | Autotune kept the elements on with a stale temperature reading | [![#321](https://img.shields.io/github/pulls/detail/state/jbruce12000/kiln-controller/321?style=flat-square&label=%23321)](https://github.com/jbruce12000/kiln-controller/pull/321) |
-
-### Open upstream
-
-| Project | Stars | What we checked | Fix |
-| --- | --- | --- | --- |
-| [ESP-IDF](https://github.com/espressif/esp-idf), Espressif SDK | ![stars](https://img.shields.io/github/stars/espressif/esp-idf?style=flat-square&label=%E2%98%85&color=243881) | ESP-TEE rollback after a power cut during boot | [![#19649](https://img.shields.io/github/pulls/detail/state/espressif/esp-idf/19649?style=flat-square&label=%2319649)](https://github.com/espressif/esp-idf/pull/19649) |
-| [Marlin](https://github.com/MarlinFirmware/Marlin), 3D printers | ![stars](https://img.shields.io/github/stars/MarlinFirmware/Marlin?style=flat-square&label=%E2%98%85&color=243881) | Hotend heating watch when AUTOTEMP sets a new target | [![#29022](https://img.shields.io/github/pulls/detail/state/MarlinFirmware/Marlin/29022?style=flat-square&label=%2329022)](https://github.com/MarlinFirmware/Marlin/pull/29022) |
-| [ArduPilot](https://github.com/ArduPilot/ardupilot), drones | ![stars](https://img.shields.io/github/stars/ArduPilot/ardupilot?style=flat-square&label=%E2%98%85&color=243881) | Copter battery failsafe landing on a fence breach | [![#35655](https://img.shields.io/github/pulls/detail/state/ArduPilot/ardupilot/35655?style=flat-square&label=%2335655)](https://github.com/ArduPilot/ardupilot/pull/35655) |
-| [F Prime](https://github.com/nasa/fprime), NASA flight software | ![stars](https://img.shields.io/github/stars/nasa/fprime?style=flat-square&label=%E2%98%85&color=243881) | Missed deadlines in the active phaser | [![#6554](https://img.shields.io/github/pulls/detail/state/nasa/fprime/6554?style=flat-square&label=%236554)](https://github.com/nasa/fprime/pull/6554) |
-| [INAV](https://github.com/iNavFlight/inav), drones and planes | ![stars](https://img.shields.io/github/stars/iNavFlight/inav?style=flat-square&label=%E2%98%85&color=243881) | RC-loss failsafe while soaring with the motor stopped | [![#12329](https://img.shields.io/github/pulls/detail/state/iNavFlight/inav/12329?style=flat-square&label=%2312329)](https://github.com/iNavFlight/inav/pull/12329) |
-| [MCUboot](https://github.com/mcu-tools/mcuboot), bootloader | ![stars](https://img.shields.io/github/stars/mcu-tools/mcuboot?style=flat-square&label=%E2%98%85&color=243881) | Boot after an interrupted swap with unreadable headers | [![#3049](https://img.shields.io/github/pulls/detail/state/mcu-tools/mcuboot/3049?style=flat-square&label=%233049)](https://github.com/mcu-tools/mcuboot/pull/3049) |
-| [CANopenNode](https://github.com/CANopenNode/CANopenNode), CAN stack | ![stars](https://img.shields.io/github/stars/CANopenNode/CANopenNode?style=flat-square&label=%E2%98%85&color=243881) | Heartbeat monitoring and RPDO timeouts | [![#675](https://img.shields.io/github/pulls/detail/state/CANopenNode/CANopenNode/675?style=flat-square&label=%23675)](https://github.com/CANopenNode/CANopenNode/pull/675) [![#676](https://img.shields.io/github/pulls/detail/state/CANopenNode/CANopenNode/676?style=flat-square&label=%23676)](https://github.com/CANopenNode/CANopenNode/pull/676) [![#677](https://img.shields.io/github/pulls/detail/state/CANopenNode/CANopenNode/677?style=flat-square&label=%23677)](https://github.com/CANopenNode/CANopenNode/pull/677) |
-| [Crazyflie](https://github.com/bitcraze/crazyflie-firmware), nano drone | ![stars](https://img.shields.io/github/stars/bitcraze/crazyflie-firmware?style=flat-square&label=%E2%98%85&color=243881) | Emergency stop while the supervisor is in Landed | [![#1768](https://img.shields.io/github/pulls/detail/state/bitcraze/crazyflie-firmware/1768?style=flat-square&label=%231768)](https://github.com/bitcraze/crazyflie-firmware/pull/1768) |
-| [oref0](https://github.com/openaps/oref0), insulin dosing | ![stars](https://img.shields.io/github/stars/openaps/oref0?style=flat-square&label=%E2%98%85&color=243881) | Temp basal age when glucose data is stale | [![#1492](https://img.shields.io/github/pulls/detail/state/openaps/oref0/1492?style=flat-square&label=%231492)](https://github.com/openaps/oref0/pull/1492) |
-| [reflow-oven](https://github.com/laenzlinger/reflow-oven), reflow oven | ![stars](https://img.shields.io/github/stars/laenzlinger/reflow-oven?style=flat-square&label=%E2%98%85&color=243881) | The SSR output after a thermocouple read error | [![#2](https://img.shields.io/github/pulls/detail/state/laenzlinger/reflow-oven/2?style=flat-square&label=%232)](https://github.com/laenzlinger/reflow-oven/pull/2) |
-
-<details>
-<summary>Issues filed upstream (13)</summary>
-
-- [espressif/esp-idf#19648](https://github.com/espressif/esp-idf/issues/19648)
-- [nasa/fprime#6553](https://github.com/nasa/fprime/issues/6553)
-- [vedderb/bldc#1009](https://github.com/vedderb/bldc/issues/1009)
-- [mcu-tools/mcuboot#3048](https://github.com/mcu-tools/mcuboot/issues/3048)
-- [CANopenNode/CANopenNode#672](https://github.com/CANopenNode/CANopenNode/issues/672), [#673](https://github.com/CANopenNode/CANopenNode/issues/673), [#674](https://github.com/CANopenNode/CANopenNode/issues/674)
-- [mz-automation/libiec61850#635](https://github.com/mz-automation/libiec61850/issues/635)
-- [openaps/oref0#1491](https://github.com/openaps/oref0/issues/1491)
-- [nightscout/Trio#1879](https://github.com/nightscout/Trio/issues/1879)
-- [jbruce12000/kiln-controller#320](https://github.com/jbruce12000/kiln-controller/issues/320), fixed by [#321](https://github.com/jbruce12000/kiln-controller/pull/321)
-- [laenzlinger/reflow-oven#1](https://github.com/laenzlinger/reflow-oven/issues/1)
-- [jniebuhr/gaggimate#1106](https://github.com/jniebuhr/gaggimate/issues/1106), closed: our own refuter rejected the claim
-
-</details>
-
-One result was wrong. The gaggimate report went upstream before the refuter ran, and the refuter then showed the claimed input cannot happen. Its issue and PR are closed.
 
 ## Pipeline
 
@@ -219,6 +186,40 @@ Use SLOP from Claude Code or any MCP-compatible agent in another repository
 without running the web app. See
 [docs/claude-code-plugin.md](docs/claude-code-plugin.md) for install and
 quickstart instructions (`claude plugin marketplace add fborello-lambda/SLOP`).
+
+## More fixes upstream, still open
+
+| Project | Stars | What we checked | Fix |
+| --- | --- | --- | --- |
+| [ESP-IDF](https://github.com/espressif/esp-idf), Espressif SDK | ![stars](https://img.shields.io/github/stars/espressif/esp-idf?style=flat-square&label=%E2%98%85&color=243881) | ESP-TEE rollback after a power cut during boot | [![#19649](https://img.shields.io/github/pulls/detail/state/espressif/esp-idf/19649?style=flat-square&label=%2319649)](https://github.com/espressif/esp-idf/pull/19649) |
+| [Marlin](https://github.com/MarlinFirmware/Marlin), 3D printers | ![stars](https://img.shields.io/github/stars/MarlinFirmware/Marlin?style=flat-square&label=%E2%98%85&color=243881) | Hotend heating watch when AUTOTEMP sets a new target | [![#29022](https://img.shields.io/github/pulls/detail/state/MarlinFirmware/Marlin/29022?style=flat-square&label=%2329022)](https://github.com/MarlinFirmware/Marlin/pull/29022) |
+| [ArduPilot](https://github.com/ArduPilot/ardupilot), drones | ![stars](https://img.shields.io/github/stars/ArduPilot/ardupilot?style=flat-square&label=%E2%98%85&color=243881) | Copter battery failsafe landing on a fence breach | [![#35655](https://img.shields.io/github/pulls/detail/state/ArduPilot/ardupilot/35655?style=flat-square&label=%2335655)](https://github.com/ArduPilot/ardupilot/pull/35655) |
+| [F Prime](https://github.com/nasa/fprime), NASA flight software | ![stars](https://img.shields.io/github/stars/nasa/fprime?style=flat-square&label=%E2%98%85&color=243881) | Missed deadlines in the active phaser | [![#6554](https://img.shields.io/github/pulls/detail/state/nasa/fprime/6554?style=flat-square&label=%236554)](https://github.com/nasa/fprime/pull/6554) |
+| [INAV](https://github.com/iNavFlight/inav), drones and planes | ![stars](https://img.shields.io/github/stars/iNavFlight/inav?style=flat-square&label=%E2%98%85&color=243881) | RC-loss failsafe while soaring with the motor stopped | [![#12329](https://img.shields.io/github/pulls/detail/state/iNavFlight/inav/12329?style=flat-square&label=%2312329)](https://github.com/iNavFlight/inav/pull/12329) |
+| [MCUboot](https://github.com/mcu-tools/mcuboot), bootloader | ![stars](https://img.shields.io/github/stars/mcu-tools/mcuboot?style=flat-square&label=%E2%98%85&color=243881) | Boot after an interrupted swap with unreadable headers | [![#3049](https://img.shields.io/github/pulls/detail/state/mcu-tools/mcuboot/3049?style=flat-square&label=%233049)](https://github.com/mcu-tools/mcuboot/pull/3049) |
+| [CANopenNode](https://github.com/CANopenNode/CANopenNode), CAN stack | ![stars](https://img.shields.io/github/stars/CANopenNode/CANopenNode?style=flat-square&label=%E2%98%85&color=243881) | Heartbeat monitoring and RPDO timeouts | [![#675](https://img.shields.io/github/pulls/detail/state/CANopenNode/CANopenNode/675?style=flat-square&label=%23675)](https://github.com/CANopenNode/CANopenNode/pull/675) [![#676](https://img.shields.io/github/pulls/detail/state/CANopenNode/CANopenNode/676?style=flat-square&label=%23676)](https://github.com/CANopenNode/CANopenNode/pull/676) [![#677](https://img.shields.io/github/pulls/detail/state/CANopenNode/CANopenNode/677?style=flat-square&label=%23677)](https://github.com/CANopenNode/CANopenNode/pull/677) |
+| [Crazyflie](https://github.com/bitcraze/crazyflie-firmware), nano drone | ![stars](https://img.shields.io/github/stars/bitcraze/crazyflie-firmware?style=flat-square&label=%E2%98%85&color=243881) | Emergency stop while the supervisor is in Landed | [![#1768](https://img.shields.io/github/pulls/detail/state/bitcraze/crazyflie-firmware/1768?style=flat-square&label=%231768)](https://github.com/bitcraze/crazyflie-firmware/pull/1768) |
+| [oref0](https://github.com/openaps/oref0), insulin dosing | ![stars](https://img.shields.io/github/stars/openaps/oref0?style=flat-square&label=%E2%98%85&color=243881) | Temp basal age when glucose data is stale | [![#1492](https://img.shields.io/github/pulls/detail/state/openaps/oref0/1492?style=flat-square&label=%231492)](https://github.com/openaps/oref0/pull/1492) |
+| [reflow-oven](https://github.com/laenzlinger/reflow-oven), reflow oven | ![stars](https://img.shields.io/github/stars/laenzlinger/reflow-oven?style=flat-square&label=%E2%98%85&color=243881) | The SSR output after a thermocouple read error | [![#2](https://img.shields.io/github/pulls/detail/state/laenzlinger/reflow-oven/2?style=flat-square&label=%232)](https://github.com/laenzlinger/reflow-oven/pull/2) |
+
+<details>
+<summary>Issues filed upstream (13)</summary>
+
+- [espressif/esp-idf#19648](https://github.com/espressif/esp-idf/issues/19648)
+- [nasa/fprime#6553](https://github.com/nasa/fprime/issues/6553)
+- [vedderb/bldc#1009](https://github.com/vedderb/bldc/issues/1009)
+- [mcu-tools/mcuboot#3048](https://github.com/mcu-tools/mcuboot/issues/3048)
+- [CANopenNode/CANopenNode#672](https://github.com/CANopenNode/CANopenNode/issues/672), [#673](https://github.com/CANopenNode/CANopenNode/issues/673), [#674](https://github.com/CANopenNode/CANopenNode/issues/674)
+- [mz-automation/libiec61850#635](https://github.com/mz-automation/libiec61850/issues/635)
+- [openaps/oref0#1491](https://github.com/openaps/oref0/issues/1491)
+- [nightscout/Trio#1879](https://github.com/nightscout/Trio/issues/1879)
+- [jbruce12000/kiln-controller#320](https://github.com/jbruce12000/kiln-controller/issues/320), fixed by [#321](https://github.com/jbruce12000/kiln-controller/pull/321)
+- [laenzlinger/reflow-oven#1](https://github.com/laenzlinger/reflow-oven/issues/1)
+- [jniebuhr/gaggimate#1106](https://github.com/jniebuhr/gaggimate/issues/1106), closed: our own refuter rejected the claim
+
+</details>
+
+One result was wrong. The gaggimate report went upstream before the refuter ran, and the refuter then showed the claimed input cannot happen. Its issue and PR are closed.
 
 ## Contributing
 
