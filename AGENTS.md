@@ -336,7 +336,7 @@ Defined once in `cli/src/exit.rs` (`exit::Code`):
 | `0` | `Code::Ok` | Command succeeded. |
 | `1` | `Code::Fail` | Failure: invariant violation on `check`, no violation on `trace`, stale file on `gen --check`, replay/LARP fail, OTA refused/failed before `END`, or runtime/config error. |
 | `2` | `Code::Usage` | Invalid CLI arguments (reserved for `clap`). |
-| `3` | `Code::NoVerdict` | Outcome could not be decided: `slop larp` incomplete/setup error, `slop replay host` node restart, `slop ota` state unknown after `END`, or `slop prove` skipped because Lean/Veil is not available. |
+| `3` | `Code::NoVerdict` | Outcome could not be decided: `slop larp` incomplete/setup error, `slop replay host` node restart, `slop ota` state unknown after `END`, or `slop prove` skipped because Lean/Veil is not available or gave no verdict (tool error or unsupported spec). |
 | `<n>` | `Code::Child(n)` | Non-zero exit code forwarded from a child tool such as `quint` or `idf.py` (`0` maps to `1`). |
 
 ### JSON output
@@ -419,7 +419,7 @@ pnpm exec quint verify quint/tank_pump/system_v2.qnt --backend=veil --synthesize
 - `slop prove` never installs Lean. It checks `quint veil status` first. If that fails, it prints `skipped: Lean/Veil not available`, writes `out/proof.json` with `result` `skipped` and exits 3. Run `pnpm exec quint veil install` only after you ask the machine owner.
 - It removes an old `out/proof.json` as soon as the spec, invariant and mode resolve, so a failed run never leaves a stale record.
 - It marks every result as beta. It writes `out/proof.json` atomically with sorted keys: `{ backend, beta, invariant, result, scope, spec, spec_sha256 }`.
-- `result` is `proved` (exit 0), `not_proved` (exit 1) or `skipped` (exit 3). A tool or refusal error writes no record and exits with the child's code, or 1. A usage error exits 2.
+- `result` is `proved` (exit 0), `not_proved` (exit 1) or `skipped` (exit 3). A tool or refusal error (Veil gave no verdict) writes no record and exits 3. The message shows the child's exit code. A usage error exits 2.
 - `spec_sha256` hashes the spec, its imports and the Lean proof file if one is used. A proof of an older spec shows as stale.
 - Lean output `Veil could not check the proofs`, `Veil could not audit the proofs` or `is not proved` counts as `not_proved`. These markers are not yet checked against a real Lean run.
 - A result counts as proved only when Lean checks it (`--proofs`, `--inductive` or `--synthesize`). A `--symbolic` run is bounded, so it is not a proof.
