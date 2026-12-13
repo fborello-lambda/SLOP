@@ -4,6 +4,7 @@ mod config;
 mod exit;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod proc;
+mod quint;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -31,7 +32,13 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum Cmd {
     /// Typecheck the spec, run its tests and check the invariant
-    Check(RunArgs),
+    Check {
+        #[command(flatten)]
+        run: RunArgs,
+        /// Show the full Quint output
+        #[arg(short, long)]
+        verbose: bool,
+    },
     /// Write a trace that violates the invariant, and its LARP script, to quint/traces/
     Trace {
         #[command(flatten)]
@@ -155,15 +162,14 @@ pub enum ReportCmd {
 #[derive(Args)]
 pub struct RunArgs {
     /// Simulation runs [default: quint.max_samples in slop.toml, else 10000]
-    #[arg(long, value_name = "N")]
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
     pub max_samples: Option<u32>,
     /// Steps per run. Cover every timeout in the spec [default: quint.max_steps in slop.toml, else 100]
-    #[arg(long, value_name = "N")]
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
     pub max_steps: Option<u32>,
 }
 
 impl RunArgs {
-    #[allow(dead_code)] // Used by `check` and `trace`.
     pub fn settings(&self, base: QuintSettings) -> QuintSettings {
         QuintSettings {
             max_samples: self.max_samples.unwrap_or(base.max_samples),
@@ -186,7 +192,9 @@ fn main() -> ExitCode {
 fn run(cli: &Cli) -> Result<()> {
     // Each slice replaces its stub arm with `<module>::run(...)`.
     match &cli.command {
-        Cmd::Check(_) => Err(exit::not_implemented()),
+        Cmd::Check { run, verbose } => {
+            quint::run_check(cli.config.as_deref(), cli.spec.as_deref(), run, *verbose)
+        }
         Cmd::Trace { .. } => Err(exit::not_implemented()),
         Cmd::Prove { .. } => Err(exit::not_implemented()),
         Cmd::Hw { .. } => Err(exit::not_implemented()),
