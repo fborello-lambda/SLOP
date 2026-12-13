@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "bench_proto.h"
+#include "faults.h"
 #include "sim.h"
 #include "slop_msg.h"
 
@@ -336,6 +337,109 @@ static void test_plant_timeout(void)
     assert(!pump && tank == 504 && cistern == 496);
 }
 
+static void test_fault_cmd_rules(void)
+{
+    faults_t f;
+    faults_init(&f);
+    fault_kind_t k;
+    // node_down needs a node; stuck_pump takes none; power waits for the feed relays.
+    assert(!faults_apply_cmd(&f, "node_down", NULL, true, &k));
+    assert(!faults_apply_cmd(&f, "stuck_pump", "tank", true, &k));
+    assert(!faults_apply_cmd(&f, "power", "tank", true, &k));
+    assert(!faults_apply_cmd(&f, "bogus", NULL, true, &k));
+    assert(!faults_apply_cmd(&f, "drop", "bench", true, &k));
+    assert(!faults_apply_cmd(&f, "drop", "nobody", true, &k));
+    for (int i = 0; i < FAULT_KIND_COUNT; i++) {
+        assert(faults_mask(&f, (fault_kind_t)i) == 0);
+    }
+    assert(faults_apply_cmd(&f, "stuck_pump", NULL, true, &k) && k == FAULT_STUCK_PUMP);
+    assert(faults_stuck_pump(&f));
+    assert(faults_apply_cmd(&f, "stuck_pump", NULL, false, &k));
+    assert(!faults_stuck_pump(&f));
+}
+
+static void test_fault_net_act(void)
+{
+    faults_t f;
+    faults_init(&f);
+    fault_kind_t k;
+    const uint8_t T = SLOP_ID_TANK, C = SLOP_ID_CISTERN, P = SLOP_ID_CONTROLLER, B = SLOP_ID_BENCH;
+    assert(faults_net_act(&f, T, P) == NET_FWD);
+
+    // drop on every node: LEVEL, PUMP_CMD and PUMP_STATE all drop.
+    assert(faults_apply_cmd(&f, "drop", NULL, true, &k));
+    assert(faults_net_act(&f, T, P) == NET_DROP);
+    assert(faults_net_act(&f, P, B) == NET_DROP);
+    assert(faults_net_act(&f, B, P) == NET_DROP);
+    assert(faults_apply_cmd(&f, "drop", NULL, false, &k));
+    assert(faults_net_act(&f, T, P) == NET_FWD);
+
+    // A node fault matches frames from or to that node only.
+    assert(faults_apply_cmd(&f, "delay", "tank", true, &k));
+    assert(faults_net_act(&f, T, P) == NET_DELAY);
+    assert(faults_net_act(&f, C, P) == NET_FWD);
+    assert(faults_apply_cmd(&f, "reorder", "cistern", true, &k));
+    assert(faults_net_act(&f, C, P) == NET_REORDER);
+    assert(faults_apply_cmd(&f, "dup", "controller", true, &k));
+    assert(faults_net_act(&f, P, B) == NET_DUP);
+    // Precedence: node_down beats delay, delay beats reorder, reorder beats dup.
+    assert(faults_net_act(&f, T, P) == NET_DELAY);
+    assert(faults_net_act(&f, C, P) == NET_REORDER);
+    assert(faults_apply_cmd(&f, "node_down", "tank", true, &k));
+    assert(faults_net_act(&f, T, P) == NET_DROP);
+    assert(faults_net_act(&f, B, T) == NET_DROP);
+
+    assert(strcmp(net_act_name(NET_FWD), "fwd") == 0);
+    assert(strcmp(net_act_name(NET_REORDER), "reorder") == 0);
+    assert(strcmp(fault_kind_name(FAULT_STUCK_PUMP), "stuck_pump") == 0);
+}
+
+static void test_hold_queue_fixed_size(void)
+{
+    hold_queue_t q;
+    hold_init(&q);
+    slop_msg_t m = {.ver = SLOP_MSG_VER, .type = SLOP_MSG_LEVEL, .src = SLOP_ID_TANK};
+    assert(hold_next_due(&q) == INT64_MAX);
+    for (int i = 0; i < FAULT_HOLD_LEN; i++) {
+        m.seq = (uint8_t)i;
+        assert(hold_push(&q, SLOP_ID_CONTROLLER, &m, 1000 - i));
+    }
+    // Full: the next frame is refused and counted.
+    assert(!hold_push(&q, SLOP_ID_CONTROLLER, &m, 5000));
+    assert(q.full == 1);
+    assert(hold_next_due(&q) == 1000 - (FAULT_HOLD_LEN - 1));
+
+    uint8_t dst = 0;
+    slop_msg_t out;
+    assert(!hold_pop_due(&q, 0, &dst, &out));
+    // Earliest due first.
+    assert(hold_pop_due(&q, 1000, &dst, &out));
+    assert(dst == SLOP_ID_CONTROLLER && out.seq == FAULT_HOLD_LEN - 1);
+    int n = 1;
+    while (hold_pop_due(&q, 1000, &dst, &out)) {
+        n++;
+    }
+    assert(n == FAULT_HOLD_LEN && out.seq == 0);
+    assert(hold_next_due(&q) == INT64_MAX);
+    assert(hold_push(&q, SLOP_ID_CONTROLLER, &m, 1));
+}
+
+static void test_plant_stuck_holds_relay(void)
+{
+    sim_init();
+    uint16_t tank = 0, cistern = 0;
+    bool pump = false;
+    // Stuck on: PUMP_CMD 0 does not release the relay, nor does the timeout.
+    sim_step(&(sim_input_t){.now_ms = 0, .cmd_msg = true, .cmd = false, .relay = true, .stuck = true},
+             &tank, &cistern, &pump);
+    assert(pump);
+    sim_step(&(sim_input_t){.now_ms = 5000, .relay = true, .stuck = true}, &tank, &cistern, &pump);
+    assert(pump);
+    // Released: the relay follows the (old, off) PUMP_CMD again.
+    sim_step(&(sim_input_t){.now_ms = 5100, .relay = true, .stuck = false}, &tank, &cistern, &pump);
+    assert(!pump);
+}
+
 int main(void)
 {
     test_agents_examples_parse_and_format();
@@ -343,6 +447,10 @@ int main(void)
     test_cmd_dispatch_and_clear();
     test_line_reader_limits();
     test_plant_timeout();
+    test_fault_cmd_rules();
+    test_fault_net_act();
+    test_hold_queue_fixed_size();
+    test_plant_stuck_holds_relay();
     printf("bench host test: ok\n");
     return 0;
 }

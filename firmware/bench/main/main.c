@@ -17,6 +17,7 @@
 #include "slop_seq.h"
 #include "bench_proto.h"
 #include "cmd.h"
+#include "faults.h"
 #include "sim.h"
 
 static const char *TAG = "bench";
@@ -28,6 +29,7 @@ static const char *TAG = "bench";
 #define PENDING_LEN          32
 #define REBIND_SILENCE_US    (10 * 1000 * 1000)
 #define HEALTHY_AFTER_US     (5 * 1000 * 1000)
+#define PUMP_RELAY_CH        3
 
 typedef struct {
     bool known;
@@ -49,6 +51,14 @@ typedef struct {
     uint8_t mac[6];
 } pending_t;
 
+// The frame the reorder fault holds for one destination.
+typedef struct {
+    bool used;
+    int64_t since_us;
+    uint8_t src;
+    slop_msg_t msg;
+} reorder_slot_t;
+
 static peer_t s_peer[SLOP_ID_COUNT];
 static pending_t s_pending[PENDING_LEN];
 static unsigned s_pend_head, s_pend_count;
@@ -65,6 +75,12 @@ static bool s_cmd_on;
 static bool s_pump_on;
 static bool s_pump_state_sent;
 static bool s_pump_state_any;
+
+// Written by the cmd task, read by the hub task: guarded by s_state_mu.
+static faults_t s_faults;
+// Hub task only.
+static hold_queue_t s_hold;
+static reorder_slot_t s_reorder[SLOP_ID_COUNT];  // indexed by destination id
 
 static void state_lock(void)
 {
@@ -239,13 +255,78 @@ static bool deliver(uint8_t dst_id, const slop_msg_t *m, pend_kind_t kind, int64
     return true;
 }
 
-static const char *route(uint8_t dst_id, const slop_msg_t *m, int64_t rx_us)
+static net_act_t net_act(uint8_t src, uint8_t dst_id)
+{
+    state_lock();
+    net_act_t a = faults_net_act(&s_faults, src, dst_id);
+    state_unlock();
+    return a;
+}
+
+// Route one frame through the network faults. Returns the `act` for its `@L` line.
+// rx_us is the receive time of a node frame, or -1 for a frame the bench made.
+static const char *route(uint8_t src, uint8_t dst_id, const slop_msg_t *m, int64_t rx_us)
 {
     if (dst_id != SLOP_ID_BENCH && !s_peer[dst_id].known) {
         return "drop";
     }
+    int64_t now = rx_us >= 0 ? rx_us : esp_timer_get_time();
     pend_kind_t kind = rx_us >= 0 ? PEND_FWD : PEND_OTHER;
-    return deliver(dst_id, m, kind, rx_us) ? "fwd" : "drop";
+    switch (net_act(src, dst_id)) {
+    case NET_FWD:
+        return deliver(dst_id, m, kind, rx_us) ? "fwd" : "drop";
+    case NET_DELAY:
+        // A full queue drops the frame; hold_queue_t.full counts it for the stats line.
+        return hold_push(&s_hold, dst_id, m, now + FAULT_DELAY_MS * 1000LL) ? "delay" : "drop";
+    case NET_DUP:
+        if (!deliver(dst_id, m, PEND_OTHER, -1)) {
+            return "drop";
+        }
+        deliver(dst_id, m, PEND_OTHER, -1);
+        return "dup";
+    case NET_REORDER: {
+        reorder_slot_t *r = &s_reorder[dst_id];
+        if (!r->used) {
+            *r = (reorder_slot_t){.used = true, .since_us = now, .src = src, .msg = *m};
+            return "reorder";
+        }
+        // This frame overtakes the held one.
+        bool ok = deliver(dst_id, m, PEND_OTHER, -1);
+        r->used = false;
+        deliver(dst_id, &r->msg, PEND_OTHER, -1);
+        return ok ? "fwd" : "drop";
+    }
+    case NET_DROP:
+    default:
+        return "drop";
+    }
+}
+
+// Send delayed frames that are due, and reordered frames whose fault went off or that
+// waited FAULT_REORDER_MAX_HOLD_MS. Returns the next due time, or INT64_MAX.
+static int64_t release_held(int64_t now)
+{
+    uint8_t dst;
+    slop_msg_t m;
+    while (hold_pop_due(&s_hold, now, &dst, &m)) {
+        deliver(dst, &m, PEND_OTHER, -1);
+    }
+    int64_t next = hold_next_due(&s_hold);
+    for (int id = 0; id < SLOP_ID_COUNT; id++) {
+        reorder_slot_t *r = &s_reorder[id];
+        if (!r->used) {
+            continue;
+        }
+        int64_t due = r->since_us + FAULT_REORDER_MAX_HOLD_MS * 1000LL;
+        if (net_act(r->src, (uint8_t)id) != NET_REORDER || now >= due) {
+            r->used = false;
+            deliver((uint8_t)id, &r->msg, PEND_OTHER, -1);
+        } else if (due < next) {
+            next = due;
+        }
+    }
+    // A reorder slot whose fault goes off is checked again within one plant tick.
+    return next;
 }
 
 static slop_msg_t bench_msg(uint8_t type, uint16_t value)
@@ -278,7 +359,7 @@ static void plant_tick(void)
         .cmd_msg = s_cmd_msg,
         .cmd = s_cmd_on,
         .relay = s_pump_on,
-        .stuck = false,
+        .stuck = faults_stuck_pump(&s_faults),
     };
     s_cmd_msg = false;
     uint16_t tank = 0;
@@ -307,7 +388,7 @@ static int64_t pump_upkeep(int64_t now, int64_t *next_state)
 
     if (!s_pump_state_any || on != s_pump_state_sent || now >= *next_state) {
         slop_msg_t m = bench_msg(SLOP_MSG_PUMP_STATE, on ? 1 : 0);
-        const char *act = route(SLOP_ID_CONTROLLER, &m, -1);
+        const char *act = route(SLOP_ID_BENCH, SLOP_ID_CONTROLLER, &m, -1);
         print_msg(now, &m, slop_id_name(SLOP_ID_CONTROLLER), act);
         s_pump_state_sent = on;
         s_pump_state_any = true;
@@ -329,23 +410,27 @@ static void on_rx(const slop_evt_t *e)
     bool trusted = from_node && s_peer[m->src].known &&
                    memcmp(s_peer[m->src].mac, e->mac, 6) == 0;
     if (trusted) {
+        // Bench bookkeeping runs for a node_down node too: only its frames are dropped.
         s_peer[m->src].last_heard_us = e->t_us;
         track_seq(&s_peer[m->src], m);
+        state_lock();
+        bool down = (faults_mask(&s_faults, FAULT_NODE_DOWN) & FAULT_NODE_BIT(m->src)) != 0;
+        state_unlock();
         switch (m->type) {
         case SLOP_MSG_LEVEL:
             if (m->src == SLOP_ID_TANK || m->src == SLOP_ID_CISTERN) {
                 dst = slop_id_name(SLOP_ID_CONTROLLER);
-                act = route(SLOP_ID_CONTROLLER, m, e->t_us);
+                act = route(m->src, SLOP_ID_CONTROLLER, m, e->t_us);
             }
             break;
         case SLOP_MSG_PUMP_CMD:
             if (m->src == SLOP_ID_CONTROLLER) {
-                act = route(SLOP_ID_BENCH, m, e->t_us);
+                act = route(m->src, SLOP_ID_BENCH, m, e->t_us);
             }
             break;
         case SLOP_MSG_HELLO:
         case SLOP_MSG_STATE:
-            act = "fwd";
+            act = down ? "drop" : "fwd";
             break;
         default:
             break;
@@ -361,10 +446,11 @@ static void print_stats(int64_t now)
     ESP_LOGI(TAG,
              "stats up=%" PRId64 "s boot=%" PRIu32 " reset=%s fwd=%" PRIu32
              " delay_us min/avg/max=%" PRId64 "/%" PRId64 "/%" PRId64 " send_fail=%" PRIu32
-             " tx_mismatch=%" PRIu32 " pending_full=%" PRIu32 " q_overflow=%" PRIu32
+             " tx_mismatch=%" PRIu32 " pending_full=%" PRIu32 " hold_full=%" PRIu32
+             " q_overflow=%" PRIu32
              " rx_bad=%" PRIu32,
              now / 1000000, slop_boot_count(), slop_boot_reset_reason(), s_fwd_ok, min, avg,
-             s_delay_max, s_send_fail, s_tx_mismatch, s_pending_full,
+             s_delay_max, s_send_fail, s_tx_mismatch, s_pending_full, s_hold.full,
              slop_espnow_queue_overflows(), slop_espnow_rx_dropped());
     size_t count = 0;
     const uint8_t *ids = slop_node_ids(&count);
@@ -387,15 +473,79 @@ static bool on_cmd_plant(void *ctx, int tank, int cistern)
     return ok;
 }
 
+static void print_fault(fault_kind_t k, const char *node, bool on)
+{
+    char line[128];
+    if (bench_fmt_fault(line, sizeof(line), esp_timer_get_time() / 1000, fault_kind_name(k),
+                        node, on) >= 0) {
+        printf("%s\n", line);
+    }
+}
+
+// {"cmd":"clear"}: every fault off, one `fault ... "on":false` line per fault that was on.
 static bool on_cmd_clear(void *ctx)
 {
     (void)ctx;
     state_lock();
+    faults_t was = s_faults;
+    faults_init(&s_faults);
     s_cmd_msg = false;
     s_cmd_on = false;
     s_pump_on = false;
     sim_reset();
     state_unlock();
+    for (int k = 0; k < FAULT_KIND_COUNT; k++) {
+        if (faults_mask(&was, (fault_kind_t)k) != 0) {
+            print_fault((fault_kind_t)k, NULL, false);
+        }
+    }
+    return true;
+}
+
+// {"cmd":"fault","kind":...,"node":...,"on":...}. Rules in faults.h.
+static bool on_cmd_fault(void *ctx, const char *kind, const char *node, bool on)
+{
+    (void)ctx;
+    fault_kind_t k;
+    state_lock();
+    bool ok = faults_apply_cmd(&s_faults, kind, node, on, &k);
+    state_unlock();
+    if (!ok) {
+        ESP_LOGW(TAG, "fault refused: kind %s node %s", kind, node != NULL ? node : "-");
+        return false;
+    }
+    print_fault(k, node, on);
+    return true;
+}
+
+// {"cmd":"relay","ch":3,"on":...}: only while stuck_pump holds the pump relay, so the
+// state lasts (otherwise the plant output overwrites it on the next tick). Other channels
+// wait for the relay board (issue 27). The ack has no reason field, so the reason goes to
+// the ESP log.
+static bool on_cmd_relay(void *ctx, int ch, bool on)
+{
+    (void)ctx;
+    if (ch != PUMP_RELAY_CH) {
+        ESP_LOGW(TAG, "relay %d refused: only the pump relay (%d) for now", ch, PUMP_RELAY_CH);
+        return false;
+    }
+    state_lock();
+    bool stuck = faults_stuck_pump(&s_faults);
+    bool changed = stuck && s_pump_on != on;
+    if (stuck) {
+        s_pump_on = on;
+    }
+    state_unlock();
+    if (!stuck) {
+        ESP_LOGW(TAG, "relay %d refused: needs stuck_pump, the plant drives it every tick", ch);
+        return false;
+    }
+    if (changed) {
+        char line[96];
+        if (bench_fmt_relay(line, sizeof(line), esp_timer_get_time() / 1000, ch, on) >= 0) {
+            printf("%s\n", line);
+        }
+    }
     return true;
 }
 
@@ -421,6 +571,8 @@ void app_main(void)
         ESP_LOGE(TAG, "state mutex alloc failed");
     }
     sim_init();
+    faults_init(&s_faults);
+    hold_init(&s_hold);
     slop_boot_init("bench");
     QueueHandle_t q = slop_espnow_init();
     ensure_radio(&q);
@@ -428,8 +580,8 @@ void app_main(void)
     const bench_cmd_ops_t ops = {
         .on_plant = on_cmd_plant,
         .on_clear = on_cmd_clear,
-        .on_fault = NULL,
-        .on_relay = NULL,
+        .on_fault = on_cmd_fault,
+        .on_relay = on_cmd_relay,
     };
     esp_err_t cmd_err = (s_state_mu != NULL) ? cmd_start(&ops, NULL) : ESP_ERR_NO_MEM;
     if (cmd_err != ESP_OK) {
@@ -476,7 +628,9 @@ void app_main(void)
                 next_stats = now + STATS_PERIOD_US;
             }
         }
-        int64_t next = pump_upkeep(now, &next_pump_state);
+        int64_t next = release_held(now);
+        int64_t next_pump = pump_upkeep(now, &next_pump_state);
+        if (next_pump < next) next = next_pump;
         if (next_hello < next) next = next_hello;
         if (next_tick < next) next = next_tick;
         if (next_stats < next) next = next_stats;
