@@ -288,10 +288,13 @@ fn names_node(name: &str, node: &str) -> bool {
     stem == identifier(node)
 }
 
+/// The output fields with a trace variable, and the output fields without one.
+type OutputVars = (Vec<(String, String)>, Vec<String>);
+
 /// Output variables that the system stores, recognized by type and name.
 /// Returns the matches and the output fields that have no variable. A name
 /// that two variables match equally is an error: replay cannot pick one.
-fn output_vars(output: &[Leaf], trace: &Trace) -> Result<(Vec<(String, String)>, Vec<String>)> {
+fn output_vars(output: &[Leaf], trace: &Trace) -> Result<OutputVars> {
     let mut found = Vec::new();
     let mut unmatched = Vec::new();
     for leaf in output {
