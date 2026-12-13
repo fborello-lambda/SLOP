@@ -1,4 +1,6 @@
-// Bench: ESP-NOW hub, `@L` log, `@C` commands and plant simulation.
+// Bench: ESP-NOW hub, `@L` log, `@C` commands, plant simulation and relays 1 to 8.
+// Every relay is OFF before anything else starts: the pump is off and every node has
+// power. Relay 3 follows the plant pump; relays 1 and 2 follow only the power fault.
 #include <inttypes.h>
 #include <limits.h>
 #include <stdbool.h>
@@ -18,6 +20,7 @@
 #include "bench_proto.h"
 #include "cmd.h"
 #include "faults.h"
+#include "relays.h"
 #include "sim.h"
 
 static const char *TAG = "bench";
@@ -29,7 +32,6 @@ static const char *TAG = "bench";
 #define PENDING_LEN          32
 #define REBIND_SILENCE_US    (10 * 1000 * 1000)
 #define HEALTHY_AFTER_US     (5 * 1000 * 1000)
-#define PUMP_RELAY_CH        3
 
 typedef struct {
     bool known;
@@ -367,6 +369,16 @@ static void plant_tick(void)
     bool pump = false;
     sim_step(&in, &tank, &cistern, &pump);
     s_pump_on = pump;
+    esp_err_t rerr = relays_set(PUMP_RELAY, pump, NULL);
+    if (rerr != ESP_OK && rerr != ESP_ERR_INVALID_STATE) {
+        // The relay did not take the plant output, so the relay and the plant disagree.
+        static int64_t s_relay_warn_ms = -10000;
+        if (now_ms - s_relay_warn_ms >= 10000) {
+            s_relay_warn_ms = now_ms;
+            ESP_LOGW(TAG, "relay %d set to %d failed: %s", PUMP_RELAY, pump,
+                     esp_err_to_name(rerr));
+        }
+    }
     send_sim(SLOP_ID_TANK, tank);
     send_sim(SLOP_ID_CISTERN, cistern);
     char line[128];
@@ -452,6 +464,13 @@ static void print_stats(int64_t now)
              now / 1000000, slop_boot_count(), slop_boot_reset_reason(), s_fwd_ok, min, avg,
              s_delay_max, s_send_fail, s_tx_mismatch, s_pending_full, s_hold.full,
              slop_espnow_queue_overflows(), slop_espnow_rx_dropped());
+    uint8_t pins = 0;
+    bool rb = relays_readback(&pins) == ESP_OK;
+    state_lock();
+    uint32_t power = faults_mask(&s_faults, FAULT_POWER);
+    state_unlock();
+    ESP_LOGI(TAG, "stats relays ready=%d cmd=0x%02x pins=%s0x%02x power=0x%02" PRIx32,
+             relays_ready(), relays_mask(), rb ? "" : "?", rb ? pins : 0, power);
     size_t count = 0;
     const uint8_t *ids = slop_node_ids(&count);
     for (size_t i = 0; i < count; i++) {
@@ -482,24 +501,58 @@ static void print_fault(fault_kind_t k, const char *node, bool on)
     }
 }
 
-// {"cmd":"clear"}: every fault off, one `fault ... "on":false` line per fault that was on.
+// Switch the feed relay of node id. The caller holds the state lock.
+static bool set_power_relay(uint8_t id, bool on)
+{
+    int ch = faults_power_relay(id);
+    esp_err_t err = ch != 0 ? relays_set(ch, on, NULL) : ESP_ERR_INVALID_ARG;
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "power %s: relay %d: %s", slop_id_name(id), ch, esp_err_to_name(err));
+        return false;
+    }
+    return true;
+}
+
+// {"cmd":"clear"}: every fault off. One `fault ... "on":false` line per non-power fault that
+// was on, and one with `node` per node whose power came back. ok:false when a feed relay
+// could not be switched back: that node's power fault stays on and gets no line.
 static bool on_cmd_clear(void *ctx)
 {
     (void)ctx;
     state_lock();
     faults_t was = s_faults;
-    faults_init(&s_faults);
+    uint32_t kept = 0;
+    uint32_t restored = 0;
+    uint32_t power = faults_mask(&was, FAULT_POWER);
+    for (uint8_t id = 0; id < SLOP_ID_COUNT; id++) {
+        if ((power & FAULT_NODE_BIT(id)) == 0) {
+            continue;
+        }
+        if (set_power_relay(id, false)) {
+            restored |= FAULT_NODE_BIT(id);
+        } else {
+            kept |= FAULT_NODE_BIT(id);
+        }
+    }
+    faults_clear(&s_faults, kept);
     s_cmd_msg = false;
     s_cmd_on = false;
     s_pump_on = false;
     sim_reset();
     state_unlock();
     for (int k = 0; k < FAULT_KIND_COUNT; k++) {
-        if (faults_mask(&was, (fault_kind_t)k) != 0) {
+        if (k != FAULT_POWER && faults_mask(&was, (fault_kind_t)k) != 0) {
             print_fault((fault_kind_t)k, NULL, false);
         }
     }
-    return true;
+    for (uint8_t id = 0; id < SLOP_ID_COUNT; id++) {
+        if (restored & FAULT_NODE_BIT(id)) {
+            print_fault(FAULT_POWER, slop_id_name(id), false);
+            ESP_LOGI(TAG, "%s power back: it boots and needs a bench HELLO (about 1 s) "
+                          "before it sends again", slop_id_name(id));
+        }
+    }
+    return kept == 0;
 }
 
 // {"cmd":"fault","kind":...,"node":...,"on":...}. Rules in faults.h.
@@ -508,45 +561,64 @@ static bool on_cmd_fault(void *ctx, const char *kind, const char *node, bool on)
     (void)ctx;
     fault_kind_t k;
     state_lock();
-    bool ok = faults_apply_cmd(&s_faults, kind, node, on, &k);
+    faults_t next = s_faults;
+    bool ok = faults_apply_cmd(&next, kind, node, on, &k);
+    // power: the mask changes only when the feed relay took the state.
+    if (ok && k == FAULT_POWER) {
+        ok = set_power_relay(slop_id_by_name(node), on);
+    }
+    if (ok) {
+        s_faults = next;
+    }
     state_unlock();
     if (!ok) {
         ESP_LOGW(TAG, "fault refused: kind %s node %s", kind, node != NULL ? node : "-");
         return false;
     }
     print_fault(k, node, on);
-    return true;
-}
-
-// {"cmd":"relay","ch":3,"on":...}: only while stuck_pump holds the pump relay, so the
-// state lasts (otherwise the plant output overwrites it on the next tick). Other channels
-// wait for the relay board (issue 27). The ack has no reason field, so the reason goes to
-// the ESP log.
-static bool on_cmd_relay(void *ctx, int ch, bool on)
-{
-    (void)ctx;
-    if (ch != PUMP_RELAY_CH) {
-        ESP_LOGW(TAG, "relay %d refused: only the pump relay (%d) for now", ch, PUMP_RELAY_CH);
-        return false;
-    }
-    state_lock();
-    bool stuck = faults_stuck_pump(&s_faults);
-    bool changed = stuck && s_pump_on != on;
-    if (stuck) {
-        s_pump_on = on;
-    }
-    state_unlock();
-    if (!stuck) {
-        ESP_LOGW(TAG, "relay %d refused: needs stuck_pump, the plant drives it every tick", ch);
-        return false;
-    }
-    if (changed) {
-        char line[96];
-        if (bench_fmt_relay(line, sizeof(line), esp_timer_get_time() / 1000, ch, on) >= 0) {
-            printf("%s\n", line);
+    if (k == FAULT_POWER) {
+        if (on) {
+            ESP_LOGI(TAG, "%s power cut: no LEVEL from it until power returns", node);
+        } else {
+            ESP_LOGI(TAG, "%s power back: it boots and needs a bench HELLO (about 1 s) "
+                          "before it sends again", node);
         }
     }
     return true;
+}
+
+// {"cmd":"relay","ch":1..8,"on":...}. The feed relays (POWER_RELAY_*) are refused: only the
+// power fault drives them, so the fault mask matches the relays and `clear` restores power.
+// The pump relay only while stuck_pump holds it (otherwise the plant output overwrites it on
+// the next tick). ok:false when the expander is down. The ack has no reason field, so the
+// reason goes to the ESP log.
+static bool on_cmd_relay(void *ctx, int ch, bool on)
+{
+    (void)ctx;
+    if (ch == POWER_RELAY_TANK || ch == POWER_RELAY_CISTERN) {
+        ESP_LOGW(TAG, "relay %d refused: only the power fault drives it", ch);
+        return false;
+    }
+    state_lock();
+    bool ok = true;
+    if (ch == PUMP_RELAY) {
+        ok = faults_stuck_pump(&s_faults);
+        if (!ok) {
+            ESP_LOGW(TAG, "relay %d refused: needs stuck_pump, the plant drives it every tick",
+                     ch);
+        }
+    }
+    if (ok) {
+        esp_err_t err = relays_set(ch, on, NULL);
+        ok = err == ESP_OK;
+        if (!ok) {
+            ESP_LOGW(TAG, "relay %d: %s", ch, esp_err_to_name(err));
+        } else if (ch == PUMP_RELAY) {
+            s_pump_on = on;
+        }
+    }
+    state_unlock();
+    return ok;
 }
 
 static void ensure_radio(QueueHandle_t *q)
@@ -566,6 +638,12 @@ static void ensure_radio(QueueHandle_t *q)
 
 void app_main(void)
 {
+    // Fail-safe first: pump off, every node powered. On failure the hub runs without relays.
+    esp_err_t relay_err = relays_init();
+    if (relay_err != ESP_OK) {
+        ESP_LOGE(TAG, "relays down (%s): relay commands ack ok:false",
+                 esp_err_to_name(relay_err));
+    }
     s_state_mu = xSemaphoreCreateMutex();
     if (s_state_mu == NULL) {
         ESP_LOGE(TAG, "state mutex alloc failed");
@@ -622,6 +700,9 @@ void app_main(void)
             }
         }
         if (now >= next_stats) {
+            if (!relays_ready() && relays_init() == ESP_OK) {
+                ESP_LOGI(TAG, "relays up after a retry");
+            }
             print_stats(now);
             next_stats += STATS_PERIOD_US;
             if (next_stats < now) {

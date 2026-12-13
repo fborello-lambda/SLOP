@@ -12,7 +12,9 @@
 // - dup:        every matching frame is sent twice.
 // - stuck_pump: the pump relay keeps its state: it stops following PUMP_CMD and its timeout.
 //               Not a network fault.
-// - power:      needs the feed relays (issue 27). Refused until then.
+// - power:      the node's 5 V feed relay (relays.h) is on, so the node has no power.
+//               Needs node tank or cistern. main.c drives the relay and sets the mask
+//               only when the relay write worked.
 //
 // A network fault has an optional node. With a node it matches frames from or to that
 // node; without one it matches every node. SIM never goes through the faults: it stands
@@ -70,10 +72,18 @@ void faults_init(faults_t *f);
 
 // Check and apply one `@C fault`. node is NULL when the command has none.
 // Rules: node_down needs a node; stuck_pump takes none; drop/delay/dup/reorder take an
-// optional node (none = every node); power is refused (issue 27). The node must be a node
-// of the system, not the bench. Returns false and leaves f unchanged on a bad command.
+// optional node (none = every node); power needs a node with a feed relay (tank, cistern).
+// The node must be a node of the system, not the bench. Returns false and leaves f unchanged on a bad command.
 bool faults_apply_cmd(faults_t *f, const char *kind, const char *node, bool on,
                       fault_kind_t *out_kind);
+
+// Feed relay channel of node id (POWER_RELAY_* in relays.h), or 0 when it has none.
+int faults_power_relay(uint8_t id);
+// Relay mask (bit ch-1) of the feed relays the power fault holds on.
+uint8_t faults_power_relays(const faults_t *f);
+// `@C clear`: every fault off, except the power fault of the nodes in power_kept (their
+// feed relay could not be switched back, so they still have no power).
+void faults_clear(faults_t *f, uint32_t power_kept);
 
 void faults_set(faults_t *f, fault_kind_t k, uint32_t node_mask, bool on);
 uint32_t faults_mask(const faults_t *f, fault_kind_t k);

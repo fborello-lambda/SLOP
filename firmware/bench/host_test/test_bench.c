@@ -6,6 +6,7 @@
 
 #include "bench_proto.h"
 #include "faults.h"
+#include "relays.h"
 #include "sim.h"
 #include "slop_msg.h"
 
@@ -342,10 +343,12 @@ static void test_fault_cmd_rules(void)
     faults_t f;
     faults_init(&f);
     fault_kind_t k;
-    // node_down needs a node; stuck_pump takes none; power waits for the feed relays.
+    // node_down needs a node; stuck_pump takes none; power needs a node with a feed relay.
     assert(!faults_apply_cmd(&f, "node_down", NULL, true, &k));
     assert(!faults_apply_cmd(&f, "stuck_pump", "tank", true, &k));
-    assert(!faults_apply_cmd(&f, "power", "tank", true, &k));
+    assert(!faults_apply_cmd(&f, "power", NULL, true, &k));
+    assert(!faults_apply_cmd(&f, "power", "controller", true, &k));
+    assert(!faults_apply_cmd(&f, "power", "bench", true, &k));
     assert(!faults_apply_cmd(&f, "bogus", NULL, true, &k));
     assert(!faults_apply_cmd(&f, "drop", "bench", true, &k));
     assert(!faults_apply_cmd(&f, "drop", "nobody", true, &k));
@@ -356,6 +359,51 @@ static void test_fault_cmd_rules(void)
     assert(faults_stuck_pump(&f));
     assert(faults_apply_cmd(&f, "stuck_pump", NULL, false, &k));
     assert(!faults_stuck_pump(&f));
+}
+
+// The power fault maps tank and cistern to feed relays 1 and 2 (NC contacts, relay on =
+// no power), and `clear` restores every feed except one whose relay write failed.
+static void test_power_fault_relays(void)
+{
+    assert(faults_power_relay(SLOP_ID_TANK) == POWER_RELAY_TANK);
+    assert(faults_power_relay(SLOP_ID_CISTERN) == POWER_RELAY_CISTERN);
+    assert(faults_power_relay(SLOP_ID_CONTROLLER) == 0);
+    assert(faults_power_relay(SLOP_ID_BENCH) == 0);
+
+    faults_t f;
+    faults_init(&f);
+    fault_kind_t k;
+    assert(faults_power_relays(&f) == 0);
+    assert(faults_apply_cmd(&f, "power", "tank", true, &k) && k == FAULT_POWER);
+    assert(faults_power_relays(&f) == (1u << (POWER_RELAY_TANK - 1)));
+    assert(faults_apply_cmd(&f, "power", "cistern", true, &k));
+    assert(faults_power_relays(&f) == 0x03);
+    // Power never touches the pump relay or the network.
+    assert((faults_power_relays(&f) & (1u << (PUMP_RELAY - 1))) == 0);
+    assert(faults_net_act(&f, SLOP_ID_TANK, SLOP_ID_CONTROLLER) == NET_FWD);
+    assert(faults_apply_cmd(&f, "power", "tank", false, &k));
+    assert(faults_power_relays(&f) == (1u << (POWER_RELAY_CISTERN - 1)));
+
+    // clear: everything off, power restored.
+    assert(faults_apply_cmd(&f, "power", "tank", true, &k));
+    assert(faults_apply_cmd(&f, "stuck_pump", NULL, true, &k));
+    faults_clear(&f, 0);
+    for (int i = 0; i < FAULT_KIND_COUNT; i++) {
+        assert(faults_mask(&f, (fault_kind_t)i) == 0);
+    }
+    assert(faults_power_relays(&f) == 0);
+
+    // clear with a failed cistern relay keeps only the cistern power fault.
+    assert(faults_apply_cmd(&f, "power", "tank", true, &k));
+    assert(faults_apply_cmd(&f, "power", "cistern", true, &k));
+    assert(faults_apply_cmd(&f, "drop", NULL, true, &k));
+    faults_clear(&f, FAULT_NODE_BIT(SLOP_ID_CISTERN));
+    assert(faults_mask(&f, FAULT_DROP) == 0);
+    assert(faults_mask(&f, FAULT_POWER) == FAULT_NODE_BIT(SLOP_ID_CISTERN));
+    assert(faults_power_relays(&f) == (1u << (POWER_RELAY_CISTERN - 1)));
+    // A kept node that had no power fault stays clear.
+    faults_clear(&f, FAULT_NODE_BIT(SLOP_ID_TANK));
+    assert(faults_mask(&f, FAULT_POWER) == 0);
 }
 
 static void test_fault_net_act(void)
@@ -448,6 +496,7 @@ int main(void)
     test_line_reader_limits();
     test_plant_timeout();
     test_fault_cmd_rules();
+    test_power_fault_relays();
     test_fault_net_act();
     test_hold_queue_fixed_size();
     test_plant_stuck_holds_relay();
