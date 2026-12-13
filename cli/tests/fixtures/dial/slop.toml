@@ -1,0 +1,19 @@
+spec = "quint/dial/system_v2.qnt"
+invariant = "safe"
+
+[[node]]
+name = "dial"
+id = 1
+target = "esp32c3"
+lang = "c"
+project = "firmware/dial"
+
+[bench]
+id = 2
+module = "lock"
+target = "esp32s3"
+project = "firmware/bench"
+
+[quint]
+max_samples = 10000
+max_steps = 20

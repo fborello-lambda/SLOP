@@ -229,7 +229,7 @@ fn host_inner(
         same_logic,
         logic.divergence.as_ref().map(|d| d.0),
     );
-    if matches!(v, Verdict::Bug { .. } | Verdict::Differs { .. }) && !logic.unknown.is_empty() {
+    if !logic.unknown.is_empty() && !exact(&v, same_spec) {
         return Err(unbound(node, &logic.unknown));
     }
     let result = match &v {
@@ -354,12 +354,22 @@ pub(crate) fn divergence(
         .find(|n| n.name == node)
         .map(|n| n.lang)
         .ok_or_else(|| anyhow!("no node `{node}` in slop.toml"))?;
-    if let Some((name, path)) = own_spec(project, trace, "of the LARP script")? {
-        own_logic(project, quint, node, lang, trace, &name, &path, false)?;
-    }
+    let own = match own_spec(project, trace, "of the LARP script")? {
+        Some((name, path)) => Some(own_logic(
+            project, quint, node, lang, trace, &name, &path, false,
+        )?),
+        None => None,
+    };
     let logic = replay(project, quint, spec, node, lang, trace)?;
     if let Some((k, fields)) = &logic.divergence {
         print_difference(trace, *k, fields);
+    }
+    // The boards run with the true inputs, so a step found with a tried
+    // value would judge them against the wrong step. The logic of the
+    // trace's own spec is exact: it made the trace, with the true inputs.
+    let same_logic = own.is_some_and(|own| own.code == logic.code);
+    if !logic.unknown.is_empty() && !same_logic {
+        return Err(unbound(node, &logic.unknown));
     }
     Ok(logic.divergence.map(|(k, _)| k))
 }
@@ -419,18 +429,30 @@ struct Replayed {
     unknown: Vec<String>,
 }
 
-/// A difference from the trace is a FAIL (exit 1) only when every input came
-/// from the trace or the spec. With an unknown input the difference may come
-/// from the value replay tried, so it gives no verdict (exit 3) instead.
+/// A verdict that rests on an input that neither the trace nor the spec
+/// gives. Replay tries a few values for it, but the true value may be
+/// another one (a logic that compares it with 7 never sees 7), so PASS and
+/// FAIL alike may be false. Replay gives no verdict (exit 3) instead.
 fn unbound(node: &str, unknown: &[String]) -> anyhow::Error {
     crate::exit::error(
         crate::exit::Code::NoVerdict,
         format!(
-            "node `{node}` differs from the trace, but the input(s) {} come from neither \
-             the trace nor the system spec. Replay cannot judge this node",
+            "node `{node}`: the input(s) {} come from neither the trace nor the system \
+             spec, and the verdict depends on their true values. Replay cannot judge this node",
             unknown.join(", ")
         ),
     )
+}
+
+/// Whether verdict `v` holds whatever values the unknown inputs take.
+/// `Unchanged` compares only the code. `Reproduces` on the trace's own spec
+/// is the logic that made the trace, so it follows it with the true values.
+fn exact(v: &Verdict, same_spec: bool) -> bool {
+    match v {
+        Verdict::Unchanged => true,
+        Verdict::Reproduces => same_spec,
+        _ => false,
+    }
 }
 
 fn replay(

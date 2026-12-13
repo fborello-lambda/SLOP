@@ -838,12 +838,14 @@ impl SystemIr {
                             // `C::step` passed as a value: its inputs are built elsewhere.
                             *walk.found = true;
                             walk.calls.opaque = true;
-                        } else if !walk.scope.iter().any(|(local, _)| local == name)
+                        } else if object.get("kind").and_then(Value::as_str) == Some("name")
+                            && !walk.scope.iter().any(|(local, _)| local == name)
                             && let Some(index) = self.resolve(module, name)
                             && !walk.stack.contains(&index)
                         {
-                            // A bare name of a definition, as in `action step = tick`:
+                            // A reference to a definition, as in `action step = tick`:
                             // the action runs its body, so it calls what the body calls.
+                            // A `def` entry such as `val t = ...` only binds `t`.
                             let scope = std::mem::take(&mut walk.scope);
                             walk.stack.push(index);
                             self.walk(&self.defs[index].module, &self.defs[index].body, walk);
@@ -1215,6 +1217,49 @@ mod tests {
         assert_eq!(ir.resolve("system", "helper"), Some(1));
         // A module that does not define or import `helper` finds nothing.
         assert_eq!(ir.resolve("third", "helper"), None);
+    }
+
+    /// `action step = tick` calls what `tick` calls. A `val t` whose name
+    /// matches the top-level `t` only binds a name: it does not run `t`.
+    #[test]
+    fn a_bare_name_runs_its_definition_but_a_binding_of_the_same_name_does_not() {
+        let call = serde_json::json!({
+            "kind": "app", "opcode": "N::step",
+            "args": [{ "kind": "name", "name": "n" }, { "kind": "name", "name": "i" }],
+        });
+        let ir = |action: Value| SystemIr {
+            defs: vec![
+                Def {
+                    module: "system".into(),
+                    body: call.clone(),
+                },
+                Def {
+                    module: "system".into(),
+                    body: Value::Null,
+                },
+            ],
+            own: BTreeMap::from([
+                (("system".to_string(), "tick".to_string()), 0),
+                (("system".to_string(), "t".to_string()), 0),
+                (("system".to_string(), "other".to_string()), 1),
+            ]),
+            wildcard: BTreeMap::new(),
+            aliases: BTreeMap::from([(
+                ("system".to_string(), "N".to_string()),
+                "node".to_string(),
+            )]),
+            actions: vec![("system".into(), "step".into(), action)],
+        };
+        let calls = |action: Value| ir(action).scan("node").actions["step"];
+        assert!(calls(serde_json::json!({ "kind": "name", "name": "tick" })));
+        assert!(!calls(serde_json::json!({
+            "kind": "let",
+            "opdef": {
+                "kind": "def", "name": "t", "qualifier": "val",
+                "expr": { "kind": "int", "value": 100 },
+            },
+            "expr": { "kind": "name", "name": "other" },
+        })));
     }
 
     fn power_states(node: &str) -> Vec<State> {

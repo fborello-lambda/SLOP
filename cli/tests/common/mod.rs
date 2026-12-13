@@ -13,6 +13,7 @@ pub const REPO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 pub const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/thermostat");
 pub const GUARD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/guard");
 pub const FENCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fence");
+pub const DIAL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/dial");
 
 pub fn find_quint() -> Option<PathBuf> {
     if let Some(path) = env::var_os("QUINT").filter(|v| !v.is_empty()) {

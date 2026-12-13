@@ -4,7 +4,9 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use common::{FENCE, FIXTURE, GUARD, REPO, copy_dir, require_quint, skip_tool_tests, slop, text};
+use common::{
+    DIAL, FENCE, FIXTURE, GUARD, REPO, copy_dir, require_quint, skip_tool_tests, slop, text,
+};
 
 /// Fails the test if no C compiler is available, unless tool tests are skipped.
 fn require_cc() -> bool {
@@ -703,5 +705,79 @@ fn replay_host_gives_no_verdict_when_an_input_comes_from_a_val() {
         assert!(log.contains("breach"), "{spec}: {log}");
         assert!(log.contains("action `step`"), "{spec}: {log}");
         assert!(!log.contains("generator"), "{spec}: {log}");
+    }
+}
+
+/// Runs `slop trace` on a spec of the `dial` fixture and returns the trace.
+fn dial_trace(quint: &Path, spec: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+    let project = tempfile::tempdir().unwrap();
+    copy_dir(Path::new(DIAL), project.path());
+    let out = slop(project.path(), quint, &["trace", "--spec", spec]);
+    assert!(out.status.success(), "{}", text(&out));
+    let name = Path::new(spec).file_stem().unwrap().to_str().unwrap();
+    let trace = project.path().join(format!("quint/traces/{name}.itf.json"));
+    (project, trace)
+}
+
+/// Asserts no verdict (exit 3) that names the node, the input and the action.
+fn assert_unbound(out: &Output, spec: &str) {
+    let log = text(out);
+    assert_eq!(out.status.code(), Some(3), "{spec}: {log}");
+    assert!(log.contains("node `dial`"), "{spec}: {log}");
+    assert!(log.contains("code in action `step`"), "{spec}: {log}");
+    assert!(!log.contains("generator"), "{spec}: {log}");
+}
+
+/// The dial input `code` is unknown, and the logic compares it with 7, a
+/// value that replay never tries. Every tried value gives the same verdict,
+/// and that verdict is wrong: v2 truly leaves the v1 counterexample (a false
+/// FAIL), and the inverted fix truly follows it (a false PASS). Replay must
+/// give no verdict. The logic of the trace's own spec follows the trace with
+/// any input, so its FAIL stays exact.
+#[test]
+fn replay_host_gives_no_verdict_on_a_value_that_no_fill_tries() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    if !require_cc() {
+        return;
+    }
+    let (project, trace) = dial_trace(&quint, "quint/dial/system_v1.qnt");
+    for spec in [
+        "quint/dial/system_v2.qnt",
+        "quint/dial/system_late.qnt",
+        "quint/dial/system_inverted.qnt",
+    ] {
+        assert_unbound(&replay(project.path(), &quint, &trace, "dial", spec), spec);
+    }
+    let out = replay(
+        project.path(),
+        &quint,
+        &trace,
+        "dial",
+        "quint/dial/system_v1.qnt",
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    assert!(
+        text(&out).contains("the logic reproduces the violation"),
+        "{}",
+        text(&out)
+    );
+}
+
+/// The `late` dial opens at step 1 of its own trace, on the code 7. No tried
+/// value opens it, so the logic differs at step 1 with every value: the same
+/// difference, but from the value replay tried, not from the generator.
+#[test]
+fn replay_host_gives_no_verdict_on_a_difference_that_every_fill_shares() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    if !require_cc() {
+        return;
+    }
+    let (project, trace) = dial_trace(&quint, "quint/dial/system_late.qnt");
+    for spec in ["quint/dial/system_late.qnt", "quint/dial/system_v1.qnt"] {
+        assert_unbound(&replay(project.path(), &quint, &trace, "dial", spec), spec);
     }
 }
