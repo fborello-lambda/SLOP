@@ -16,7 +16,7 @@ export function Button({ m, down, press }: { m: Layout; down: boolean; press: DO
       <Ref x={m.lx} y={cy - 30}>SW1 · BUTTON</Ref>
       <g className={down ? "hit down" : "hit"} data-id="b-key" role="button" tabIndex={-1} aria-label="Button: press it once" {...press}>
         <rect className="hitbox" x={cx - 34} y={cy - 26} width={68} height={52} />
-        <path className="d" d={`M${cx - 24} ${cy - 10}h6m-6 20h6m36 -20h6m-6 20h6`} />
+        <path className="d" d={`M${cx - 24} ${cy - 10}h6m-6 20h6m36 -20h6v20h-6`} />
         <rect className="o pcb" x={cx - 18} y={cy - 18} width={36} height={36} rx={2} />
         {[[-13, -13], [13, -13], [-13, 13], [13, 13]].map(([dx, dy]) => (
           <circle key={`${dx},${dy}`} className="solid" cx={cx + dx} cy={cy + dy} r={1.5} />
