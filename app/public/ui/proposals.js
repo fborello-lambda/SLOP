@@ -129,6 +129,8 @@ function createCard({ path, text }, { loadFile, busy, onApply, changed }) {
     keepAtEnd(el, () => {
       if (file) {
         showFile(file);
+        // The disk holds this text, so an Apply that seemed to fail did write, or somebody else did.
+        if (st.same) st.error = null;
         const done = wrote !== null && st.same && file.sha256 === wrote.sha256;
         st.phase = done ? 'written' : 'ready';
         if (done) Object.assign(st, { bytes: wrote.bytes ?? utf8Bytes(text), error: null });

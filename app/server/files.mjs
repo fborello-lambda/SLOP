@@ -3,8 +3,9 @@
 // of the agent. A generated file is never in that set (AGENTS.md hard rule 1): logic, plant model,
 // diagrams and traces all live in other places.
 import { createHash, randomBytes } from 'node:crypto';
-import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { parse as parseToml } from 'smol-toml';
 import { ALLOWED_PATHS, allowedPath } from '../public/lib/proposals.mjs';
 
 export const MAX_FILE_BYTES = 256 * 1024;
@@ -18,17 +19,26 @@ export function checkPath(p) {
   throw bad(`path not allowed: ${JSON.stringify(p)}. Only ${ALLOWED_PATHS} can be written`);
 }
 
-// slop.toml points the CLI at the spec and at the firmware project of each node. Those paths stay
-// relative and inside the project. A line scan is enough here: the CLI parses the file for real.
-const PATH_KEY = /^\s*(spec|project|hardware)\s*=\s*(["'])(.*)\2\s*(#.*)?$/;
+// slop.toml points the CLI at the spec, and at the firmware and hardware folder of each node. Those
+// paths stay relative and inside the project. The file is parsed, so no way of writing a key gets past
+// the check. A slop.toml that does not parse is refused: no command could read it.
 export function checkManifestPaths(text) {
-  for (const line of text.split('\n')) {
-    const m = PATH_KEY.exec(line.replace(/\r$/, ''));
-    if (!m) continue;
-    const v = m[3];
-    if (v === '' || v.startsWith('/') || v.includes('\\') || /^[a-zA-Z]:/.test(v) || v.split('/').some((seg) => seg === '..')) {
-      throw bad(`slop.toml: ${m[1]} = "${v}" must be a relative path inside the project`);
+  let doc;
+  try {
+    doc = parseToml(text);
+  } catch (err) {
+    throw bad(`slop.toml does not parse: ${String(err.message).split('\n', 1)[0]}`);
+  }
+  const check = (where, v) => {
+    if (v === undefined) return;
+    if (typeof v !== 'string' || v === '' || v.startsWith('/') || v.includes('\\') || /^[a-zA-Z]:/.test(v) || v.split('/').some((seg) => seg === '..')) {
+      throw bad(`slop.toml: ${where} = ${JSON.stringify(v)} must be a relative path inside the project`);
     }
+  };
+  const tables = (v) => (Array.isArray(v) ? v : v === undefined ? [] : [v]).filter((t) => t !== null && typeof t === 'object');
+  check('spec', doc.spec);
+  for (const [name, list] of [['node', tables(doc.node)], ['bench', tables(doc.bench)]]) {
+    for (const t of list) for (const key of ['project', 'hardware']) check(`${name} ${key}`, t[key]);
   }
 }
 
@@ -84,28 +94,16 @@ export async function readProjectFile(dir, path) {
   return { path, exists: true, text: data.toString('utf8'), sha256: sha256(data) };
 }
 
-const TMP = /\.[0-9a-f]{12}\.tmp$/;
-
-// Temp files that a crash left next to the targets.
-async function removeStrayTmp(dirs) {
-  for (const dir of dirs) {
-    let names = [];
-    try {
-      names = await readdir(dir);
-    } catch {
-      continue;
-    }
-    for (const n of names) if (TMP.test(n)) await rm(join(dir, n), { force: true });
-  }
-}
-
 /**
  * Writes the files of one Apply. Every check runs before the first write: the paths, the sizes, and
  * that each file on disk is still the one of the diff (`base`). Each file goes to a temp file first,
- * then all are renamed. If a write fails, the temp files are removed and no target changes. A rename
- * can still fail halfway on a broken disk, which leaves the earlier files renamed.
+ * then all are renamed. If a temp write fails, the temp files are removed and no target changes.
+ *
+ * A rename can still fail halfway, for example on a file that another program holds. Then the error
+ * carries `written`, the files that did change, and its message names them. The caller tells the
+ * browsers and runs the check on what is on disk. Apply removes only temp files that it made itself.
  */
-export async function applyFiles(dir, files) {
+export async function applyFiles(dir, files, { renameFile = rename } = {}) {
   const list = checkFiles(files);
   for (const f of list) {
     const now = await readProjectFile(dir, f.path);
@@ -114,21 +112,33 @@ export async function applyFiles(dir, files) {
       throw Object.assign(bad(`${f.path} ${what}. Nothing was written. Look at the new diff, then apply again`), { stale: true });
     }
   }
-  const dirs = [...new Set(list.map((f) => dirname(join(dir, f.path))))];
-  await removeStrayTmp(dirs);
   const staged = [];
+  const dropTemp = async () => {
+    for (const s of staged) if (!s.done) await rm(s.tmp, { force: true }).catch(() => {});
+  };
   try {
     for (const f of list) {
       const target = join(dir, f.path);
       await mkdir(dirname(target), { recursive: true });
-      const tmp = `${target}.${randomBytes(6).toString('hex')}.tmp`;
-      staged.push({ tmp, target });
+      const tmp = join(dirname(target), `.${basename(target)}.slop-apply-${randomBytes(6).toString('hex')}.tmp`);
+      staged.push({ tmp, target, done: false, file: { path: f.path, bytes: f.bytes, sha256: sha256(f.text) } });
       await writeFile(tmp, f.text, { flag: 'wx' });
     }
   } catch (err) {
-    for (const { tmp } of staged) await rm(tmp, { force: true });
-    throw err;
+    await dropTemp();
+    throw new Error(`could not write a temp file (${err.code ?? err.message}). Nothing was written`);
   }
-  for (const { tmp, target } of staged) await rename(tmp, target);
-  return list.map(({ path, text, bytes }) => ({ path, bytes, sha256: sha256(text) }));
+  for (const s of staged) {
+    try {
+      await renameFile(s.tmp, s.target);
+      s.done = true;
+    } catch (err) {
+      await dropTemp();
+      const written = staged.filter((x) => x.done).map((x) => x.file);
+      const rest = staged.filter((x) => !x.done).map((x) => x.file.path);
+      const before = written.length ? `Written before that: ${written.map((f) => f.path).join(', ')}` : 'Nothing was written';
+      throw Object.assign(new Error(`could not write ${s.file.path} (${err.code ?? err.message}). ${before}. Not written: ${rest.join(', ')}`), { written });
+    }
+  }
+  return staged.map((s) => s.file);
 }

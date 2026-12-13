@@ -11,7 +11,11 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 test('the page reads the block that the slop-pipeline skill tells the agent to write', () => {
   const skill = readFileSync(resolve(root, 'app-skills/slop-pipeline/SKILL.md'), 'utf8');
-  assert.deepEqual(parseProposals(skill).filter((p) => p.kind === 'file'), [{ kind: 'file', path: 'quint/<system>/<file>.qnt', text: '<the whole text of the file>\n' }]);
+  // The skill shows the block inside an example block. As it stands there it is an example, not a proposal.
+  assert.deepEqual(parseProposals(skill).filter((p) => p.kind === 'file'), []);
+  const example = /^````text\n([\s\S]*?)^````$/m.exec(skill)?.[1];
+  assert.ok(example, 'the Files section of the skill shows the block');
+  assert.deepEqual(parseProposals(example), [{ kind: 'file', path: 'quint/<system>/<file>.qnt', text: '<the whole text of the file>\n' }]);
 });
 
 test('a fenced block with file=<path> is a proposed file, with its whole text', () => {
@@ -53,6 +57,12 @@ test('text that only looks like a proposal stays text', () => {
   assert.equal(allowedPath('quint/tank_pump/system_v2.qnt'), true);
   assert.equal(allowedPath('slop.toml'), true);
   assert.deepEqual(parseProposals('```file=slop.toml\n```'), [{ kind: 'file', path: 'slop.toml', text: '' }]);
+  // A block inside another block is an example. A block after a cut block is part of the cut text.
+  for (const text of ['````text\n```toml file=slop.toml\nx = 1\n```\n````', '```text\n~~~toml file=slop.toml\nx = 1\n~~~\n```', '```quint\nmodule a {\n\n```toml file=slop.toml\nx = 1']) {
+    assert.deepEqual(parseProposals(text), [{ kind: 'text', text }], text);
+  }
+  // Line ends of the agent's text do not reach the file.
+  assert.deepEqual(parseProposals('```toml file=slop.toml\r\nx = 1\r\n```\r\n'), [{ kind: 'file', path: 'slop.toml', text: 'x = 1\n' }]);
 });
 
 test('the diff shows what a proposal changes on disk', () => {

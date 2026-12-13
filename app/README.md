@@ -87,8 +87,9 @@ Rules of the backend (`server/files.mjs`, `server/apply.mjs`):
 - It writes only `slop.toml` and `quint/<system>/<file>.qnt` of the project, never a generated file, never through a symlink, at most 20 files of 256 KiB.
 - `base` is the SHA-256 of the file that the diff showed, or `null` for a new file. If the file on disk is another one by now, nothing is written.
 - It refuses while the agent of that project runs a turn.
-- All files of one message are checked first and then written together.
-- A path in `slop.toml` (`spec`, `project`, `hardware`) must stay inside the project.
+- All files of one message are checked first and then written together. If a write still fails halfway, the reply names the files that changed, and the check runs on what is on disk.
+- A proposed `slop.toml` must parse, and its paths (`spec`, and `project` and `hardware` of a node or the bench) must stay inside the project.
+- A block inside another code block is an example, not a proposal. A block that is cut off is text.
 - The check result is for the user. The agent calls its own `check` tool after the user says the files are in place.
 
 ## Stages

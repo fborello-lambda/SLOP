@@ -25,12 +25,25 @@ export function allowedPath(path) {
 const OPEN = /^(`{3,}|~{3,})[ \t]*([^`\n]*)$/;
 const FILE = /(?:^|\s)file=(\S+)/;
 
+// The line that closes the block opened at line `i`: only fence characters, at least as many as the opener.
+function closeOf(lines, i, fence) {
+  for (let j = i + 1; j < lines.length; j++) {
+    const l = lines[j].trimEnd();
+    if (l.length < fence.length || l[0] !== fence[0]) continue;
+    let k = 1;
+    while (k < l.length && l[k] === fence[0]) k++;
+    if (k === l.length) return j;
+  }
+  return -1;
+}
+
 /**
  * Splits one text of the agent into parts: { kind: 'text', text } and { kind: 'file', path, text }.
- * A block with no closing fence is text: a cut answer never becomes a file.
+ * - A block with no closing fence is text, with all that follows: a cut answer never becomes a file.
+ * - A block inside another block is text: an example of the format is no proposal.
  */
 export function parseProposals(text) {
-  const lines = String(text ?? '').split('\n');
+  const lines = String(text ?? '').replace(/\r\n/g, '\n').split('\n');
   const parts = [];
   let plain = [];
   const flush = () => {
@@ -40,15 +53,20 @@ export function parseProposals(text) {
   };
   for (let i = 0; i < lines.length; i++) {
     const open = OPEN.exec(lines[i].trimEnd());
-    const path = open ? FILE.exec(open[2])?.[1] : undefined;
-    if (!path) {
+    if (!open) {
       plain.push(lines[i]);
       continue;
     }
-    const fence = open[1];
-    const end = lines.findIndex((l, j) => j > i && l.trimEnd().length >= fence.length && [...l.trimEnd()].every((c) => c === fence[0]));
+    const end = closeOf(lines, i, open[1]);
     if (end === -1) {
-      plain.push(lines[i]);
+      plain.push(...lines.slice(i));
+      break;
+    }
+    const path = FILE.exec(open[2])?.[1];
+    if (!path) {
+      // A plain code block stays text, with every line in it.
+      plain.push(...lines.slice(i, end + 1));
+      i = end;
       continue;
     }
     flush();

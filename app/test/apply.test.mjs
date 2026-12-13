@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createApplyService, runSlopCheck } from '../server/apply.mjs';
@@ -27,6 +27,7 @@ function project(t, files = {}) {
 
 test('Apply writes only slop.toml and spec files, never a generated file', async (t) => {
   const { dir, read } = project(t, { 'firmware/tank/main/logic.c': 'generated\n' });
+  const mine = 'quint/tank_pump/notes.0123456789ab.tmp'; // a file of the user that looks like a temp file
   for (const path of [
     'firmware/tank/main/logic.c',
     'firmware/tank/main/pins.h',
@@ -53,6 +54,8 @@ test('Apply writes only slop.toml and spec files, never a generated file', async
   }
   assert.equal(read('firmware/tank/main/logic.c'), 'generated\n');
   assert.deepEqual(readdirSync(dir), ['firmware']);
+  mkdirSync(join(dir, 'quint/tank_pump'), { recursive: true });
+  writeFileSync(join(dir, mine), 'keep me\n');
 
   const done = await applyFiles(dir, [{ path: SPEC, text: 'module system_v2 {}\n', base: null }, { path: 'slop.toml', text: 'spec = "quint/tank_pump/system_v2.qnt"\n', base: null }]);
   assert.deepEqual(done, [
@@ -60,7 +63,8 @@ test('Apply writes only slop.toml and spec files, never a generated file', async
     { path: 'slop.toml', bytes: 39, sha256: sha('spec = "quint/tank_pump/system_v2.qnt"\n') },
   ]);
   assert.equal(read(SPEC), 'module system_v2 {}\n');
-  assert.deepEqual(readdirSync(join(dir, 'quint/tank_pump')), ['system_v2.qnt'], 'no temp file stays');
+  assert.deepEqual(readdirSync(join(dir, 'quint/tank_pump')), ['notes.0123456789ab.tmp', 'system_v2.qnt'], 'no temp file stays, and no other file goes');
+  assert.equal(read(mine), 'keep me\n');
 });
 
 test('Apply refuses bad input before it writes anything', async (t) => {
@@ -81,10 +85,27 @@ test('Apply refuses bad input before it writes anything', async (t) => {
   for (const [files, why] of cases) await assert.rejects(applyFiles(dir, files), why);
   assert.deepEqual(readdirSync(dir), []);
 
-  for (const line of ['spec = "/abs/spec.qnt"', 'project = "..\\\\x"', "project = 'C:/x'", 'hardware = "a/../../b"', 'spec = ""', 'project = "firmware/../../x" # note']) {
-    assert.throws(() => checkManifestPaths(`[x]\n${line}\n`), /relative path inside the project/, line);
+  // The manifest is parsed, so no way of writing a key gets a path out of the project.
+  for (const toml of [
+    'spec = "/abs/spec.qnt"',
+    'spec = ""',
+    'spec = 7',
+    'spec = """/etc/passwd"""',
+    '"spec" = "/abs/x.qnt"',
+    "spec = '''../x.qnt'''",
+    'spec = ".." # "',
+    '[[node]]\nproject = "..\\\\x"',
+    "[[node]]\nproject = 'C:/x'",
+    '[[node]]\nname = "a"\n[[node]]\nproject = "firmware/../../x" # note',
+    'node = [{ project = "../x" }]',
+    '[bench]\nhardware = "a/../../b"',
+    'bench.project = "/abs"',
+  ]) {
+    assert.throws(() => checkManifestPaths(`${toml}\n`), /must be a relative path inside the project/, toml);
   }
-  checkManifestPaths('spec = "quint/tank_pump/system_v2.qnt"\r\nproject = "firmware/tank"\nname = "../x"\n');
+  assert.throws(() => checkManifestPaths('spec = "a.qnt\n[[node]\n'), /slop\.toml does not parse: /);
+  checkManifestPaths('spec = "quint/tank_pump/system_v2.qnt"\r\n[[node]]\nname = "../x"\nproject = "firmware/tank"\nhardware = "hardware/tank"\n[bench]\nproject = "firmware/bench"\n');
+  checkManifestPaths('');
 });
 
 test('Apply writes only over the file that the diff showed', async (t) => {
@@ -122,7 +143,7 @@ test('Apply does not read or write through a symlink', { skip: process.platform 
   assert.equal(readFileSync(join(base, 'outside/secret.qnt'), 'utf8'), 'secret\n');
 });
 
-function service(t, { busy = () => false, files = {}, check } = {}) {
+function service(t, { busy = () => false, files = {}, check, write } = {}) {
   const p = project(t, files);
   const hub = createHub();
   const sent = [];
@@ -134,7 +155,7 @@ function service(t, { busy = () => false, files = {}, check } = {}) {
     checks.push(run);
     return run;
   };
-  const apply = createApplyService({ hub, projects: [{ id: '.', dir: p.dir }, { id: 'other', dir: join(p.base, 'other') }], busy, check: check === undefined ? fakeCheck : check });
+  const apply = createApplyService({ hub, projects: [{ id: '.', dir: p.dir }, { id: 'other', dir: join(p.base, 'other') }], busy, check: check === undefined ? fakeCheck : check, ...(write ? { write } : {}) });
   const send = async (msg) => {
     sent.length = 0;
     await conn.message(JSON.stringify({ req: 1, ...msg }));
@@ -202,8 +223,51 @@ test('a refused apply runs no check, and a newer apply replaces the running chec
   await s.send({ type: 'apply', files: [{ path: SPEC, text: 'three\n', base: sha('two\n') }] });
   await s.apply.close();
   assert.equal(s.checks[2].stopped, 'the app is shutting down');
+  assert.equal(s.checks.length, 3);
   assert.match((await s.send({ type: 'apply', files: [{ path: SPEC, text: 'four\n', base: sha('three\n') }] })).message, /shutting down/);
   assert.equal(s.read(SPEC), 'three\n');
+});
+
+test('a write that fails halfway says what changed, and the check still runs on the disk', async (t) => {
+  const OTHER = 'quint/tank_pump/plant.qnt';
+  const failSecond = (dir, files) => {
+    let n = 0;
+    return applyFiles(dir, files, {
+      renameFile: async (from, to) => {
+        if (++n === 2) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+        renameSync(from, to);
+      },
+    });
+  };
+  const s = service(t, { files: { [SPEC]: 'old\n', [OTHER]: 'old plant\n' }, write: failSecond });
+  const reply = await s.send({ type: 'apply', files: [{ path: SPEC, text: 'new\n', base: sha('old\n') }, { path: OTHER, text: 'new plant\n', base: sha('old plant\n') }] });
+  assert.equal(reply.type, 'error');
+  assert.equal(reply.message, `could not write ${OTHER} (EPERM). Written before that: ${SPEC}. Not written: ${OTHER}`);
+  assert.equal(s.read(SPEC), 'new\n');
+  assert.equal(s.read(OTHER), 'old plant\n');
+  assert.deepEqual(readdirSync(join(s.dir, 'quint/tank_pump')), ['plant.qnt', 'system_v2.qnt'], 'no temp file stays');
+  // The browsers learn what is on disk now, and slop check runs on it.
+  assert.deepEqual(s.sent.filter((m) => m.req === undefined), [
+    { type: 'files', project: '.', files: [{ path: SPEC, bytes: 4, sha256: sha('new\n') }] },
+    { type: 'check', project: '.', state: 'running' },
+  ]);
+  assert.equal(s.checks.length, 1);
+
+  // A temp file that cannot be written changes nothing.
+  const blocked = service(t, { files: { [SPEC]: 'old\n' } });
+  if (process.platform === 'win32' || process.getuid() === 0) return; // a read-only folder stops nobody there
+  const locked = join(blocked.dir, 'quint/locked');
+  mkdirSync(locked);
+  chmodSync(locked, 0o555);
+  try {
+    const refused = await blocked.send({ type: 'apply', files: [{ path: SPEC, text: 'new\n', base: sha('old\n') }, { path: 'quint/locked/a.qnt', text: 'a\n', base: null }] });
+    assert.match(refused.message, /could not write a temp file \(EACCES\)\. Nothing was written/);
+    assert.equal(blocked.read(SPEC), 'old\n');
+    assert.deepEqual(readdirSync(join(blocked.dir, 'quint/tank_pump')), ['system_v2.qnt']);
+    assert.equal(blocked.checks.length, 0);
+  } finally {
+    chmodSync(locked, 0o755);
+  }
 });
 
 test('without a slop binary the files are written and the page learns that no check ran', async (t) => {
@@ -252,8 +316,16 @@ test('runSlopCheck runs `slop check` of the project and reports its exit code', 
   assert.equal(hung.ok, null);
   assert.match(hung.text, /timed out after 0 s\. It gave no verdict/);
   const pid = Number(readFileSync(pidFile, 'utf8'));
-  for (let i = 0; i < 100 && existsSync(`/proc/${pid}`) && !/\bZ\b/.test(readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1] ?? ''); i++) await new Promise((r) => setTimeout(r, 20));
-  assert.throws(() => process.kill(pid, 0), 'the child of the check is gone');
+  const alive = () => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (let i = 0; i < 150 && alive(); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(alive(), false, 'the child of the check is gone');
 
   const run = runSlopCheck({ slopBin: fake('hang2', 'sleep 60'), dir });
   setTimeout(() => run.stop('the app is shutting down'), 50);

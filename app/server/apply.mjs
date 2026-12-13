@@ -68,7 +68,7 @@ export function runSlopCheck({ slopBin, dir, timeoutMs = CHECK_TIMEOUT_MS }) {
  * `busy(id)` is true while the agent of that project runs a turn. `check({ dir })` returns
  * { promise, stop(reason), kill() }, or is null when there is no slop binary.
  */
-export function createApplyService({ hub, projects, busy = () => false, check = null }) {
+export function createApplyService({ hub, projects, busy = () => false, check = null, write = applyFiles }) {
   const running = new Map(); // project id -> { stop } of the check after the last apply
   const applying = new Set();
   let closed = false;
@@ -79,6 +79,7 @@ export function createApplyService({ hub, projects, busy = () => false, check = 
   };
 
   function startCheck(p) {
+    if (closed) return; // the app is shutting down: nothing would stop this check
     // A newer apply makes the running check stale: its files changed under it.
     running.get(p.id)?.stop('a newer Apply replaced this check');
     if (!check) {
@@ -102,14 +103,21 @@ export function createApplyService({ hub, projects, busy = () => false, check = 
     if (busy(p.id)) throw new Error('the agent is busy: apply the files after the turn ends');
     if (applying.has(p.id)) throw new Error('another Apply of this project is being written');
     applying.add(p.id);
+    const wrote = (files) => {
+      hub.publish({ type: 'files', project: p.id, files });
+      startCheck(p);
+    };
     let files;
     try {
-      files = await applyFiles(p.dir, m.files);
+      files = await write(p.dir, m.files);
+    } catch (err) {
+      // A write that failed halfway still changed the disk: the browsers learn it, and the check runs.
+      if (Array.isArray(err.written) && err.written.length > 0) wrote(err.written);
+      throw err;
     } finally {
       applying.delete(p.id);
     }
-    hub.publish({ type: 'files', project: p.id, files });
-    startCheck(p);
+    wrote(files);
     return { files };
   });
 
