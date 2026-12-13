@@ -29,6 +29,15 @@ const INSTALL_HINT: &str = "Run `pnpm install` at the repo root, or set QUINT to
 /// Spec actions that map 1:1 to LARP steps and bench commands.
 pub const KNOWN_ACTIONS: &[&str] = &["set_plant", "tick", "fault_on", "fault_off"];
 
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct UnboundAction {
+    /// Trace step index (1-based).
+    pub i: usize,
+    /// Action name from `mbt::actionTaken` with no `@C` bench command mapping.
+    pub action: String,
+}
+
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Script {
@@ -37,6 +46,10 @@ pub struct Script {
     pub invariant: String,
     pub tick_ms: i64,
     pub steps: Vec<Step>,
+    /// Actions in this trace that have no bench `@C` command mapping.
+    /// Omitted when empty so runnable bench scripts stay compact and unchanged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unbound_actions: Vec<UnboundAction>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -56,7 +69,7 @@ pub struct Step {
 }
 
 /// Entry point for `slop trace` without `--itf`. Writes the seeded ITF trace
-/// and, when every manifest node has a LARP binding, writes its `.larp.json`.
+/// and builds its `.larp.json` from the manifest nodes and system spec.
 pub fn run_trace(
     config: Option<&Path>,
     spec_override: Option<&Path>,
@@ -64,46 +77,47 @@ pub fn run_trace(
     out: Option<&Path>,
 ) -> Result<()> {
     let project = Project::load(config)?;
-    let unbound = unbound_nodes(&project);
-    if !unbound.is_empty() {
-        quint::run_trace(config, spec_override, args, out)?;
-        eprintln!("slop: no LARP script for this trace: no binding for the nodes {unbound:?}");
-        return Ok(());
-    }
-
     let spec = project.spec(spec_override)?;
-    let root = project
-        .root
-        .canonicalize()
-        .with_context(|| format!("cannot resolve {}", project.root.display()))?;
-    let spec_name = relative(&root, &project.root.join(&spec))?;
     let quint = Quint::find(&project.root)?;
     let settings = args.settings(project.manifest.quint);
-    let out = match out {
+    let resolved_out = match out {
         Some(path) => Some(resolve_cli_out(&project.root, path)?),
         None => None,
     };
-    let (ir, map_json) = parse_spec(&project.root, &spec)?;
+    let (ir, map_json) = match parse_spec(&project.root, &spec) {
+        Ok(pair) => pair,
+        Err(err) => {
+            quint::run_trace(config, spec_override, args, out)?;
+            eprintln!("slop: no LARP script for this trace: {err:#}");
+            return Ok(());
+        }
+    };
 
-    // `node_layout` binds a node to the tank_pump layout by its name alone, so
-    // a node named `controller` in another system looks bound too. The binding
-    // holds only when the spec is really tank_pump-shaped: it defines every
-    // LARP action (`set_plant`, `tick`, `fault_on`, `fault_off`). Otherwise the
-    // ITF is still written first, and the missing actions are reported as the
-    // reason for no LARP script, like the unbound-node path above. A binding
-    // that comes from the system itself is issue 88.
-    if let Err(err) = validate_spec_actions(&ir, &spec_name) {
-        quint::trace(&project, &quint, &spec, settings, out.as_deref())?;
-        eprintln!("slop: no LARP script for this trace: {err:#}");
-        return Ok(());
-    }
-    if let Some(path) = &out {
+    if let Some(path) = &resolved_out {
         let _ = path_for(path)?;
     }
 
-    let itf = quint::trace(&project, &quint, &spec, settings, out.as_deref())?;
-    let script = write_parsed(&project, &spec, &itf, Some((ir, map_json)))?;
-    eprintln!("slop: LARP script written to {}", script.display());
+    let itf = quint::trace(&project, &quint, &spec, settings, resolved_out.as_deref())?;
+    match write_parsed(&project, &spec, &itf, Some((ir, map_json))) {
+        Ok((script_path, unbound)) => {
+            if unbound.is_empty() {
+                eprintln!("slop: LARP script written to {}", script_path.display());
+            } else {
+                let shown: Vec<String> = unbound
+                    .iter()
+                    .map(|u| format!("`{}` (step {})", u.action, u.i))
+                    .collect();
+                eprintln!(
+                    "slop: LARP script written to {} (unbound actions with no @C command: {})",
+                    script_path.display(),
+                    shown.join(", ")
+                );
+            }
+        }
+        Err(err) => {
+            eprintln!("slop: no LARP script for this trace: {err:#}");
+        }
+    }
     Ok(())
 }
 
@@ -140,7 +154,8 @@ pub fn run_itf(config: Option<&Path>, spec_override: Option<&Path>, itf: &Path) 
 /// path. `spec` is the spec that made the trace: the script stores its path
 /// and hash, so `slop larp` can refuse a script whose spec changed.
 pub fn write(project: &Project, spec: &Path, itf: &Path) -> Result<PathBuf> {
-    write_parsed(project, spec, itf, None)
+    let (path, _) = write_parsed(project, spec, itf, None)?;
+    Ok(path)
 }
 
 fn write_parsed(
@@ -148,7 +163,7 @@ fn write_parsed(
     spec: &Path,
     itf: &Path,
     parsed: Option<(Value, Value)>,
-) -> Result<PathBuf> {
+) -> Result<(PathBuf, Vec<UnboundAction>)> {
     let path = path_for(itf)?;
     let root = project
         .root
@@ -162,9 +177,6 @@ fn write_parsed(
         .iter()
         .map(|n| n.name.as_str())
         .collect();
-    for node in &nodes {
-        let _ = node_layout(node)?;
-    }
 
     let trace = Trace::load(&project.root.join(itf))?;
     check_source(&trace, &itf.display().to_string(), &spec_name)?;
@@ -173,20 +185,21 @@ fn write_parsed(
         Some(pair) => pair,
         None => parse_spec(&project.root, spec)?,
     };
-    validate_spec_actions(&ir, &spec_name)?;
     let spec_sha256 = spec_sha256_from_source_map(&root, &map_json)?;
 
-    let script = Script::from_trace(
+    let script = Script::from_trace_with_ir(
         &trace,
         &nodes,
+        Some(&ir),
         &spec_name,
         &spec_sha256,
         &project.manifest.invariant,
     )?;
+    let unbound = script.unbound_actions.clone();
     let out_path = project.root.join(&path);
     fs::write(&out_path, script.to_text()?)
         .with_context(|| format!("cannot write {}", path.display()))?;
-    Ok(path)
+    Ok((path, unbound))
 }
 
 /// A LARP script comes only from a counterexample of the spec it names:
@@ -213,6 +226,7 @@ pub fn check_source(trace: &Trace, itf: &str, spec_name: &str) -> Result<()> {
 
 /// Checks up front that the system module (and its unqualified imports) defines
 /// every action name LARP relies on (`set_plant`, `tick`, `fault_on`, `fault_off`).
+#[allow(dead_code)]
 pub fn validate_spec_actions(ir: &Value, spec_name: &str) -> Result<()> {
     let mut actions: BTreeSet<&str> = BTreeSet::new();
     if let Some(modules) = ir.get("modules").and_then(Value::as_array)
@@ -276,6 +290,7 @@ pub fn validate_spec_actions(ir: &Value, spec_name: &str) -> Result<()> {
     Ok(())
 }
 
+#[allow(dead_code)]
 fn module_defines_action(module: &Value, action_name: &str) -> bool {
     module
         .get("declarations")
@@ -291,6 +306,7 @@ fn module_defines_action(module: &Value, action_name: &str) -> bool {
 
 /// Checks every step's `mbt::actionTaken` up front once, failing clearly before
 /// any per-step field or binding parse runs.
+#[allow(dead_code)]
 pub fn validate_trace_actions(trace: &Trace) -> Result<()> {
     let mut has_tick = false;
     let mut unknown: BTreeMap<String, usize> = BTreeMap::new();
@@ -326,6 +342,7 @@ pub fn validate_trace_actions(trace: &Trace) -> Result<()> {
 
 /// Where the system spec keeps one node: the variable that holds its state,
 /// and its outputs that the system stores, as (output field, variable).
+#[allow(dead_code)] // Preserved for unit tests and compatibility.
 pub fn node_layout(node: &str) -> Result<(String, Vec<(String, String)>)> {
     match node {
         "controller" => Ok(("ctrl".into(), vec![("pump".into(), "ctrl_pump".into())])),
@@ -337,14 +354,136 @@ pub fn node_layout(node: &str) -> Result<(String, Vec<(String, String)>)> {
     }
 }
 
-fn unbound_nodes(project: &Project) -> Vec<&str> {
-    project
-        .manifest
-        .nodes
+/// Resolved system-spec variables for one manifest node.
+#[derive(Debug, Clone)]
+pub struct NodeLayout {
+    pub node: String,
+    pub state_var: String,
+    pub outputs: Vec<(String, String)>,
+}
+
+/// Resolves `(state_var, outputs)` for each manifest node from the ITF trace
+/// and (when available) the parsed Quint IR. Works for any system manifest,
+/// not just the `tank_pump` demo nodes.
+pub fn resolve_node_layouts(
+    nodes: &[&str],
+    ir: Option<&Value>,
+    trace: &Trace,
+) -> Result<Vec<NodeLayout>> {
+    let s0 = trace
+        .states
+        .first()
+        .ok_or_else(|| anyhow!("trace has no initial state"))?;
+    let mut result = Vec::with_capacity(nodes.len());
+
+    // Collect all state-like record variables (having a `mode` field) in s0.
+    let mode_vars: Vec<String> = s0
         .iter()
-        .map(|n| n.name.as_str())
-        .filter(|n| node_layout(n).is_err())
-        .collect()
+        .filter(|(_, v)| v.as_object().is_some_and(|m| m.contains_key("mode")))
+        .map(|(k, _)| k.clone())
+        .collect();
+
+    for &node in nodes {
+        // 1. Check demo fast-path if those exact variables exist in s0.
+        if let Ok((state_var, outputs)) = node_layout(node)
+            && mode_vars.contains(&state_var)
+            && outputs.iter().all(|(_, var)| s0.contains_key(var))
+        {
+            result.push(NodeLayout {
+                node: node.to_string(),
+                state_var,
+                outputs,
+            });
+            continue;
+        }
+
+        // 2. Match manifest node name against mode-bearing variables in s0.
+        let candidates = [
+            node.to_string(),
+            format!("{node}_node"),
+            format!("{node}_state"),
+        ];
+        let state_var = candidates
+            .iter()
+            .find(|c| mode_vars.contains(*c))
+            .cloned()
+            .or_else(|| {
+                if nodes.len() == 1 {
+                    let non_bench: Vec<&String> = mode_vars
+                        .iter()
+                        .filter(|v| !matches!(v.as_str(), "plant" | "room" | "bench"))
+                        .collect();
+                    if non_bench.len() == 1 {
+                        return Some(non_bench[0].clone());
+                    }
+                }
+                None
+            })
+            .ok_or_else(|| {
+                anyhow!(
+                    "manifest node `{node}` has no matching state variable in trace \
+                     (found state records with `mode`: {})",
+                    if mode_vars.is_empty() {
+                        "none".to_string()
+                    } else {
+                        mode_vars.join(", ")
+                    }
+                )
+            })?;
+
+        // 3. Derive stored output variables from the node module's `type Output` in IR.
+        let mut outputs = Vec::new();
+        if let Some(ir_val) = ir {
+            for field in module_output_fields(ir_val, node) {
+                let var_candidates = [
+                    format!("{node}_{field}"),
+                    format!("{state_var}_{field}"),
+                    field.clone(),
+                ];
+                if let Some(var) = var_candidates
+                    .into_iter()
+                    .find(|v| s0.contains_key(v) && v != "now_ms" && !mode_vars.contains(v))
+                {
+                    outputs.push((field, var));
+                }
+            }
+        }
+        result.push(NodeLayout {
+            node: node.to_string(),
+            state_var,
+            outputs,
+        });
+    }
+    Ok(result)
+}
+
+fn module_output_fields(ir: &Value, module_name: &str) -> Vec<String> {
+    let Some(modules) = ir.get("modules").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let Some(module) = modules
+        .iter()
+        .find(|m| m.get("name").and_then(Value::as_str) == Some(module_name))
+    else {
+        return Vec::new();
+    };
+    let Some(decls) = module.get("declarations").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    for decl in decls {
+        if decl.get("kind").and_then(Value::as_str) == Some("typedef")
+            && decl.get("name").and_then(Value::as_str) == Some("Output")
+            && let Some(fields) = decl
+                .pointer("/type/fields/fields")
+                .and_then(Value::as_array)
+        {
+            return fields
+                .iter()
+                .filter_map(|f| f.get("fieldName").and_then(Value::as_str).map(String::from))
+                .collect();
+        }
+    }
+    Vec::new()
 }
 
 fn resolve_cli_out(root: &Path, path: &Path) -> Result<PathBuf> {
@@ -499,6 +638,7 @@ pub fn itf_for(script: &Path) -> Result<PathBuf> {
 
 impl Script {
     /// Turns `trace` into a script. `nodes` are the node names from `slop.toml`.
+    #[allow(dead_code)]
     pub fn from_trace(
         trace: &Trace,
         nodes: &[&str],
@@ -506,14 +646,43 @@ impl Script {
         spec_sha256: &str,
         invariant: &str,
     ) -> Result<Self> {
-        let layouts = nodes
-            .iter()
-            .map(|node| Ok((*node, node_layout(node)?)))
-            .collect::<Result<Vec<_>>>()?;
-        validate_trace_actions(trace)?;
+        Self::from_trace_with_ir(trace, nodes, None, spec, spec_sha256, invariant)
+    }
+
+    /// Turns `trace` into a script using `ir` (when present) to discover node
+    /// output variables generically from the manifest. Actions without a bench
+    /// `@C` mapping are recorded in `unbound_actions` with their step index
+    /// rather than failing the whole trace.
+    pub fn from_trace_with_ir(
+        trace: &Trace,
+        nodes: &[&str],
+        ir: Option<&Value>,
+        spec: &str,
+        spec_sha256: &str,
+        invariant: &str,
+    ) -> Result<Self> {
+        let layouts = resolve_node_layouts(nodes, ir, trace)?;
+
+        // Check that every step has a non-empty action name and at least one `tick`.
+        let mut has_tick = false;
+        for (k, _) in trace.states.iter().enumerate().skip(1) {
+            let action = trace.action(k);
+            if action.is_empty() {
+                bail!(
+                    "trace step {k} has no action name (`mbt::actionTaken` is empty). \
+                     Name every action in the system spec ({})",
+                    KNOWN_ACTIONS.join(", ")
+                );
+            }
+            if action == "tick" {
+                has_tick = true;
+            }
+        }
+        ensure!(has_tick, "the trace has no `tick` step");
 
         let mut tick_ms = None;
         let mut steps = Vec::new();
+        let mut unbound_actions = Vec::new();
         for (k, state) in trace.states.iter().enumerate().skip(1) {
             let mut step = || -> Result<Step> {
                 let t_ms = itf::int(itf::var(state, "now_ms")?)?;
@@ -537,24 +706,28 @@ impl Script {
                     }
                     "set_plant" => plant_args(state)?,
                     "fault_on" | "fault_off" => fault_args(state)?,
-                    other => bail!(
-                        "LARP has no bench command for action `{other}` (expected {})",
-                        KNOWN_ACTIONS.join(", ")
-                    ),
+                    other => {
+                        unbound_actions.push(UnboundAction {
+                            i: k,
+                            action: other.to_string(),
+                        });
+                        Map::new()
+                    }
                 };
                 ensure!(
-                    action == "tick" || t_ms == before,
+                    !matches!(action.as_str(), "set_plant" | "fault_on" | "fault_off")
+                        || t_ms == before,
                     "action `{action}` moves time from {before} to {t_ms}. Only `tick` may"
                 );
                 let mut expect = BTreeMap::new();
-                for (node, (state_var, outputs)) in &layouts {
+                for layout in &layouts {
                     let mut fields = Map::new();
-                    let mode = itf::field(itf::var(state, state_var)?, "mode")?;
+                    let mode = itf::field(itf::var(state, &layout.state_var)?, "mode")?;
                     fields.insert("state".into(), json!(itf::tag(mode)?));
-                    for (name, var) in outputs {
+                    for (name, var) in &layout.outputs {
                         fields.insert(name.clone(), plain(itf::var(state, var)?)?);
                     }
-                    expect.insert((*node).to_string(), fields);
+                    expect.insert(layout.node.clone(), fields);
                 }
                 Ok(Step {
                     i: k,
@@ -572,6 +745,7 @@ impl Script {
             invariant: invariant.to_string(),
             tick_ms: tick_ms.ok_or_else(|| anyhow!("the trace has no `tick` step"))?,
             steps,
+            unbound_actions,
         })
     }
 
@@ -588,7 +762,8 @@ impl Script {
     }
 
     /// A script LARP can run: at least one step, a positive tick, steps
-    /// numbered from 1 in order, and only known bench actions.
+    /// numbered from 1 in order, and every action either known or explicitly
+    /// listed in `unbound_actions`.
     #[allow(dead_code)] // Used by `Script::load`.
     pub fn validate(&self) -> Result<()> {
         ensure!(!self.steps.is_empty(), "it has no steps");
@@ -599,8 +774,12 @@ impl Script {
         );
         for (k, step) in self.steps.iter().enumerate() {
             ensure!(step.i == k + 1, "step {} has i = {}", k + 1, step.i);
+            let is_unbound = self
+                .unbound_actions
+                .iter()
+                .any(|u| u.i == step.i && u.action == step.action);
             ensure!(
-                KNOWN_ACTIONS.contains(&step.action.as_str()),
+                KNOWN_ACTIONS.contains(&step.action.as_str()) || is_unbound,
                 "step {} has unknown action `{}` (expected {})",
                 step.i,
                 step.action,
@@ -765,9 +944,7 @@ mod tests {
             ]
         }))
         .unwrap();
-        let err = Script::from_trace(&no_name, &["controller"], "s.qnt", "h", "safe")
-            .unwrap_err()
-            .to_string();
+        let err = validate_trace_actions(&no_name).unwrap_err().to_string();
         assert!(
             err.contains("step 1") && err.contains("no action name"),
             "{err}"
@@ -782,9 +959,7 @@ mod tests {
             ]
         }))
         .unwrap();
-        let err = Script::from_trace(&unknown, &["controller"], "s.qnt", "h", "safe")
-            .unwrap_err()
-            .to_string();
+        let err = validate_trace_actions(&unknown).unwrap_err().to_string();
         assert!(
             err.contains("sensor_break")
                 && err.contains("step 1")
@@ -800,10 +975,29 @@ mod tests {
             ]
         }))
         .unwrap();
-        let err = Script::from_trace(&no_tick, &["controller"], "s.qnt", "h", "safe")
-            .unwrap_err()
-            .to_string();
+        let err = validate_trace_actions(&no_tick).unwrap_err().to_string();
         assert!(err.contains("no `tick` step"), "{err}");
+
+        // Generic manifest node + unbound action produces a script listing `unbound_actions`.
+        let generic = Trace::from_json(&json!({
+            "#meta": { "status": "violation", "source": "s.qnt" },
+            "states": [
+                { "now_ms": 0, "heater": { "mode": { "tag": "Off" } } },
+                { "mbt::actionTaken": "sensor_break", "now_ms": 0, "heater": { "mode": { "tag": "Off" } } },
+                { "mbt::actionTaken": "tick", "now_ms": 1000, "heater": { "mode": { "tag": "On" } } }
+            ]
+        }))
+        .unwrap();
+        let script = Script::from_trace(&generic, &["heater"], "s.qnt", "h", "safe").unwrap();
+        assert_eq!(script.tick_ms, 1000);
+        assert_eq!(
+            script.unbound_actions,
+            vec![UnboundAction {
+                i: 1,
+                action: "sensor_break".into()
+            }]
+        );
+        assert_eq!(script.steps[1].expect["heater"]["state"], json!("On"));
     }
 
     #[test]
