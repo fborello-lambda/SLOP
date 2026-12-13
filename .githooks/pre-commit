@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fast checks on the staged files. This repo has no cloud CI: see AGENTS.md.
+# Fast checks on the staged files. The only cloud CI deploys the landing page: see AGENTS.md.
 set -u
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
@@ -24,8 +24,8 @@ secrets=$(files '(^|/)(\.env(\..*)?|.*\.pem|.*\.key)$' | grep -v '\.example$')
 if git diff --cached -U0 | grep -Eq '^\+.*-----BEGIN [A-Z ]*PRIVATE KEY-----'; then
   bad "a staged change adds a private key"
 fi
-if has '^\.github/workflows/'; then
-  bad "no cloud CI in this repo: remove the staged workflow file"
+if files '^\.github/workflows/' | grep -qv '^\.github/workflows/landing-page\.yml$'; then
+  bad "the only workflow is landing-page.yml: remove the other staged workflow file"
 fi
 
 if has '\.rs$|(^|/)Cargo\.toml$'; then

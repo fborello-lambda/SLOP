@@ -76,3 +76,33 @@ fn trace_is_reproducible_byte_for_byte_and_fails_when_invariant_holds() {
     assert!(text(&out).contains("no violation of `safe` found"));
     assert!(!stale_v2.exists());
 }
+
+/// Issue 96 + Issue 88: a non-demo node named `controller` binds from its own
+/// system manifest and records non-bench actions as `unbound_actions` instead
+/// of failing or assuming tank_pump variables.
+#[test]
+fn trace_writes_itf_for_a_controller_node_without_larp_actions() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    let project = tempfile::tempdir().unwrap();
+    copy_dir(
+        &Path::new(FIXTURE).with_file_name("controller_named"),
+        project.path(),
+    );
+
+    let out = slop(project.path(), &quint, &["trace"]);
+    let log = text(&out);
+    assert!(out.status.success(), "{log}");
+    let itf = project.path().join("quint/traces/system.itf.json");
+    let script = project.path().join("quint/traces/system.larp.json");
+    assert!(itf.exists(), "{log}");
+    assert!(script.exists(), "{log}");
+    assert!(log.contains("unbound actions"), "{log}");
+    let parsed: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&script).unwrap()).unwrap();
+    assert!(
+        !parsed["unbound_actions"].as_array().unwrap().is_empty(),
+        "expected unbound_actions in script: {parsed}"
+    );
+}

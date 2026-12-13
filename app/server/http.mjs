@@ -130,7 +130,8 @@ function serveStatic(root, pathname, res, head) {
 
 // api: a map from a path under /api/ to `async (url) => value`. The value is sent as JSON, or as bytes
 // when it is a Buffer. A handler throws an error with `status: 404` for data that does not exist.
-export async function startAppServer({ hub, publicDir, api = {}, host = '127.0.0.1', port = 5173, token = randomBytes(32).toString('hex'), heartbeatMs = HEARTBEAT_MS }) {
+// streams: a map from a path under /api/ to `(req, res) => void` that keeps the response open (SSE).
+export async function startAppServer({ hub, publicDir, api = {}, streams = {}, host = '127.0.0.1', port = 5173, token = randomBytes(32).toString('hex'), heartbeatMs = HEARTBEAT_MS }) {
   if (typeof token !== 'string' || token.length < 16) throw new Error('the session token must be a string of at least 16 characters');
   const root = resolve(publicDir);
   let allowedHosts = new Set();
@@ -160,6 +161,8 @@ export async function startAppServer({ hub, publicDir, api = {}, host = '127.0.0
       return send(res, 200, head ? '' : JSON.stringify(value), JSON_TYPE);
     } catch (err) {
       if (err?.status === 404 || err?.code === 'ENOENT') return send(res, 404, 'not found\n');
+      // A refused request says why, in words the route chose. Nothing else of an error leaves the backend.
+      if (err?.status === 400) return send(res, 400, head ? '' : `${err.message}\n`);
       return send(res, 500, 'server error\n');
     }
   }
@@ -177,6 +180,7 @@ export async function startAppServer({ hub, publicDir, api = {}, host = '127.0.0
     }
     if (url.pathname === '/api/status') return send(res, 200, head ? '' : JSON.stringify(hub.readStatus()), JSON_TYPE);
     if (Object.hasOwn(VENDOR, url.pathname)) return serveFile(VENDOR[url.pathname](), res, head, TYPES['.js']);
+    if (!head && Object.hasOwn(streams, url.pathname)) return streams[url.pathname](req, res);
     if (url.pathname.startsWith('/api/')) return serveApi(url, res, head);
     return serveStatic(root, url.pathname, res, head);
   }

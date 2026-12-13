@@ -1,28 +1,52 @@
-//! `slop gen`: writes the logic of every node and the bench plant model from the spec.
+//! `slop gen`: writes the logic of every node, the bench plant model and the
+//! state diagrams from the spec.
 //!
 //! The steps:
 //! 1. `quint typecheck` checks the whole system spec.
 //! 2. `quint parse --source-map` gives the IR with ids and the source map.
 //!    The source map also lists every file of the spec, for the spec hash.
 //! 3. `model` reads one module and checks it against the subset.
-//! 4. An `Emitter` writes C (or, in A10, Rust) files.
+//! 4. An `Emitter` writes C or Rust files.
+//! 5. `dot` draws one diagram per node and one of the system to `out/gen/`.
+//!    Git ignores `out/`, so `--check` skips the diagrams. Their golden
+//!    copies for tests live in `cli/tests/fixtures/diagrams/`. Only `slop gen`
+//!    draws, and a diagram it cannot draw or write is a warning: a diagram
+//!    never stops logic generation, `--check`, `slop build` or `slop replay`.
 
 mod c;
+mod dot;
 pub mod model;
 pub mod pins;
+pub(crate) mod rust;
 
-use std::fmt::Write as _;
+use std::error::Error;
+use std::fmt::{self, Write as _};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::config::{Lang, Project};
-use crate::exit;
+use crate::json_out::JsonVerdict;
 use crate::quint::Quint;
 use model::{Module, SourceMap};
+
+/// One or more committed generated files are missing, stale, or unreadable.
+#[derive(Debug)]
+pub struct Stale {
+    pub items: Vec<String>,
+    pub message: String,
+}
+
+impl fmt::Display for Stale {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl Error for Stale {}
 
 /// Turns a checked module into files. Each file is a name and its content.
 pub trait Emitter {
@@ -36,7 +60,9 @@ const GENERATOR_SOURCES: &[&str] = &[
     include_str!("mod.rs"),
     include_str!("model.rs"),
     include_str!("c.rs"),
+    include_str!("dot.rs"),
     include_str!("pins.rs"),
+    include_str!("rust.rs"),
 ];
 
 /// `slop <crate version>+<first 12 hex digits of the SHA-256 of the generator source>`.
@@ -66,6 +92,7 @@ struct Target {
     module: String,
     /// Output folder, relative to the project root.
     dir: PathBuf,
+    lang: Lang,
     emitter: Box<dyn Emitter>,
     /// A node, not the plant: see `model::load`.
     node: bool,
@@ -83,19 +110,65 @@ pub struct Rendered {
     pub spec_sha256: String,
 }
 
+/// Folder of the diagrams, relative to the project root.
+const DIAGRAM_DIR: &str = "out/gen";
+
+/// Everything `slop gen` makes. Diagrams are not in `Rendered::files`: git
+/// does not track them, and `slop build` and `slop replay` want logic only.
+struct Generated {
+    rendered: Vec<Rendered>,
+    /// Diagrams, relative to the project root.
+    diagrams: Vec<(PathBuf, String)>,
+    /// Diagrams that could not be drawn. An old copy would be out of date.
+    undrawn: Vec<PathBuf>,
+}
+
+struct GenReport {
+    files: Vec<String>,
+    diagrams: Vec<String>,
+}
+
 /// Entry point for `slop gen`.
 pub fn run_cli(
     config: Option<&Path>,
     spec_override: Option<&Path>,
     only: Option<&str>,
     check: bool,
+    json: bool,
 ) -> Result<()> {
-    let project = Project::load(config)?;
-    let spec = project.spec(spec_override)?;
-    let quint = Quint::find(&project.root)?;
-    run(&project, &quint, &spec, only, check)
+    let mut spec_label = None;
+    let result = (|| -> Result<GenReport> {
+        let project = Project::load(config)?;
+        let spec = project.spec(spec_override)?;
+        spec_label = Some(slash(&spec));
+        let quint = Quint::find(&project.root)?.with_quiet_stdout(json);
+        run_report(&project, &quint, &spec, only, check)
+    })();
+    if json {
+        let mut payload = match &result {
+            Ok(report) if check => {
+                JsonVerdict::ok("gen", "fresh").field("files", json!(report.files))
+            }
+            Ok(report) => JsonVerdict::ok("gen", "written")
+                .field("files", json!(report.files))
+                .field("diagrams", json!(report.diagrams)),
+            Err(err) if err.downcast_ref::<Stale>().is_some() => {
+                let stale = err.downcast_ref::<Stale>().unwrap();
+                JsonVerdict::fail("gen", "stale", err).field("stale", json!(stale.items))
+            }
+            Err(err) => JsonVerdict::fail("gen", "error", err),
+        }
+        .spec(spec_label)
+        .field("check", json!(check));
+        if let Some(node) = only {
+            payload = payload.field("node", json!(node));
+        }
+        payload.print();
+    }
+    result.map(|_| ())
 }
 
+#[allow(dead_code)] // Used by `slop mcp` (D6).
 pub fn run(
     project: &Project,
     quint: &Quint,
@@ -103,23 +176,71 @@ pub fn run(
     only: Option<&str>,
     check: bool,
 ) -> Result<()> {
-    let rendered = render(project, quint, spec, only)?;
-    let logic_files: Vec<_> = rendered.into_iter().flat_map(|item| item.files).collect();
+    run_report(project, quint, spec, only, check).map(|_| ())
+}
+
+fn run_report(
+    project: &Project,
+    quint: &Quint,
+    spec: &Path,
+    only: Option<&str>,
+    check: bool,
+) -> Result<GenReport> {
+    let generated = generate(project, quint, spec, only, !check)?;
+    let logic_files: Vec<_> = generated
+        .rendered
+        .into_iter()
+        .flat_map(|item| item.files)
+        .collect();
+    let files = logic_files.iter().map(|(p, _)| slash(p)).collect();
     if check {
         check_files(&project.root, &logic_files)?;
-        return Ok(());
+        return Ok(GenReport {
+            files,
+            diagrams: Vec::new(),
+        });
     }
     write_files(&project.root, &logic_files)?;
-    Ok(())
+    for path in &generated.undrawn {
+        let full = project.root.join(path);
+        if full.exists()
+            && let Err(err) = fs::remove_file(&full)
+        {
+            eprintln!(
+                "slop: warning: cannot remove the old {}: {err}",
+                full.display()
+            );
+        }
+    }
+    let diagrams = match write_files(&project.root, &generated.diagrams) {
+        Ok(()) => generated.diagrams.iter().map(|(p, _)| slash(p)).collect(),
+        Err(err) => {
+            eprintln!("slop: warning: cannot write the diagrams: {err:#}");
+            Vec::new()
+        }
+    };
+    Ok(GenReport { files, diagrams })
 }
 
 /// Generates the files of every target, or of `only`, without writing them.
+#[allow(dead_code)] // Used by `slop replay host` in A7.
 pub fn render(
     project: &Project,
     quint: &Quint,
     spec: &Path,
     only: Option<&str>,
 ) -> Result<Vec<Rendered>> {
+    Ok(generate(project, quint, spec, only, false)?.rendered)
+}
+
+/// Renders the logic of every target, or of `only`, and draws diagrams if `draw`.
+fn generate(
+    project: &Project,
+    quint: &Quint,
+    spec: &Path,
+    only: Option<&str>,
+    draw: bool,
+) -> Result<Generated> {
     let targets = targets(project, only)?;
 
     quint.typecheck(spec, false)?;
@@ -147,13 +268,34 @@ pub fn render(
     let gen_version = version();
 
     let mut rendered = Vec::new();
+    let mut diagrams = Vec::new();
+    let mut undrawn = Vec::new();
+    let mut add_diagram = |name: &str, drawn: Result<String>| {
+        let path = Path::new(DIAGRAM_DIR).join(format!("{name}.dot"));
+        match drawn {
+            Ok(text) => diagrams.push((path, text)),
+            Err(err) => {
+                eprintln!(
+                    "slop: warning: cannot draw `{name}`, so {} is not written: {err:#}",
+                    slash(&path)
+                );
+                undrawn.push(path);
+            }
+        }
+    };
     for target in targets {
         let module = model::load(&ir, &map, &target.module, target.node)
             .with_context(|| format!("cannot generate `{}`", target.label))?;
+        if target.lang == Lang::Rust {
+            rust::check(&module).with_context(|| format!("cannot generate `{}`", target.label))?;
+        }
         let banner = format!(
             "// Generated by {gen_version} from {spec_name}, module {} in {}, spec sha256 {spec_hash}. Do not edit.",
             module.name, module.file
         );
+        if draw && target.node {
+            add_diagram(&target.label, dot::node(&module, &target.label, &banner));
+        }
         let files = target
             .emitter
             .emit(&module, &banner)
@@ -167,7 +309,39 @@ pub fn render(
             spec_sha256: spec_hash.clone(),
         });
     }
-    Ok(rendered)
+
+    // The system diagram needs every node, so `--node` leaves it out.
+    if draw && only.is_none() {
+        let drawn = main_module(&ir, &map).map(|(name, file)| {
+            let banner = format!(
+                "// Generated by {gen_version} from {spec_name}, module {name} in {file}, spec sha256 {spec_hash}. Do not edit."
+            );
+            dot::system(&project.manifest, &name, &ir, &banner)
+        });
+        add_diagram("system", drawn);
+    }
+    Ok(Generated {
+        rendered,
+        diagrams,
+        undrawn,
+    })
+}
+
+/// Name and file of the module that `quint parse` read last: the system
+/// module of the spec, which imports all the others.
+fn main_module(ir: &Value, map: &SourceMap) -> Result<(String, String)> {
+    let module = ir["modules"]
+        .as_array()
+        .and_then(|modules| modules.last())
+        .context("the IR has no modules")?;
+    let name = module["name"]
+        .as_str()
+        .context("a module of the IR has no name")?;
+    let file = map
+        .loc(module["id"].as_u64().unwrap_or(0))
+        .with_context(|| format!("module `{name}` has no source location"))?
+        .file;
+    Ok((name.to_string(), file))
 }
 
 fn targets(project: &Project, only: Option<&str>) -> Result<Vec<Target>> {
@@ -185,12 +359,13 @@ fn targets(project: &Project, only: Option<&str>) -> Result<Vec<Target>> {
                     state_id: true,
                 }),
             ),
-            Lang::Rust => return Err(exit::not_implemented()),
+            Lang::Rust => (node.project.join("src"), Box::new(rust::Rust)),
         };
         targets.push(Target {
             label: node.name.clone(),
             module: node.name.clone(),
             dir,
+            lang: node.lang,
             emitter,
             node: true,
         });
@@ -200,6 +375,7 @@ fn targets(project: &Project, only: Option<&str>) -> Result<Vec<Target>> {
             label: "bench".to_string(),
             module: manifest.bench.module.clone(),
             dir: manifest.bench.project.join("components/plant"),
+            lang: Lang::C,
             emitter: Box::new(c::C {
                 prefix: "plant",
                 state_id: false,
@@ -250,10 +426,19 @@ fn relative(root: &Path, path: &Path) -> Result<String> {
 
 /// A path with `/` separators, so the generated files are the same on every OS.
 pub fn slash(path: &Path) -> String {
-    path.components()
-        .map(|c| c.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
+    let mut out = String::new();
+    for c in path.components() {
+        match c {
+            std::path::Component::RootDir => out.push('/'),
+            other => {
+                if !out.is_empty() && !out.ends_with('/') {
+                    out.push('/');
+                }
+                out.push_str(&other.as_os_str().to_string_lossy());
+            }
+        }
+    }
+    out
 }
 
 fn write_files(root: &Path, files: &[(PathBuf, String)]) -> Result<()> {
@@ -303,7 +488,12 @@ pub fn check_files(root: &Path, files: &[(PathBuf, String)]) -> Result<()> {
         eprintln!("slop: {} generated files are up to date", files.len());
         return Ok(());
     }
-    bail!("{}. Run `slop gen` and commit the result", stale.join(", "))
+    let message = format!("{}. Run `slop gen` and commit the result", stale.join(", "));
+    Err(Stale {
+        items: stale,
+        message,
+    }
+    .into())
 }
 
 #[cfg(test)]

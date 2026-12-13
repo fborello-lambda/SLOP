@@ -1,10 +1,10 @@
 import { Close } from "@/components/close/Close";
 import { Hero } from "@/components/hero/Hero";
-import { MachineSection } from "@/components/machine/MachineSection";
+import { Dose } from "@/components/dose/Dose";
 import { Pipeline } from "@/components/pipeline/Pipeline";
 import { Footer } from "@/components/site/Footer";
 import { Header } from "@/components/site/Header";
-import { SpecSection } from "@/components/spec/SpecSection";
+import { Why } from "@/components/why/Why";
 import { appUrl } from "@/lib/app-url";
 
 export default function Page() {
@@ -16,8 +16,8 @@ export default function Page() {
       <Header appUrl={app} />
       <main id="top">
         <Hero appUrl={app} />
-        <MachineSection />
-        <SpecSection />
+        <Dose />
+        <Why />
         <Pipeline />
         <Close appUrl={app} />
       </main>

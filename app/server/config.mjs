@@ -44,6 +44,8 @@ export function readConfig({ env = process.env, root }) {
     agentModel: env.SLOP_AGENT_MODEL || null,
     slopBin: env.SLOP_BIN || null,
     publicDir: join(root, 'app/public'),
+    benchPort: env.SLOP_BENCH_PORT || null,
+    benchAckTimeoutMs: wholeNumber(env, 'SLOP_BENCH_ACK_MS', 2000, 100, 60 * 1000),
     turnTimeoutMs: wholeNumber(env, 'SLOP_TURN_TIMEOUT_MS', TURN_TIMEOUT_MS, 1000, 24 * 60 * 60 * 1000),
   };
 }
@@ -88,7 +90,8 @@ export function systemPrompt(root) {
   const base = join(root, 'app-skills');
   const parts = [
     'You are the SLOP chat agent in the SLOP web app. Follow the skills below. You call only the slop MCP tools. ' +
-      'When you propose spec text or a slop.toml change, show the whole file in the chat. The user applies it in the app.',
+      'When you propose spec text or a slop.toml change, show the whole file in a fenced block whose first line names the path, ' +
+      'like ```quint file=quint/<system>/<file>.qnt. The user sees the difference and applies it in the app. You write no file.',
   ];
   const skills = readdirSync(base).filter((d) => statSync(join(base, d)).isDirectory()).sort(first('slop-pipeline'));
   for (const skill of skills) {

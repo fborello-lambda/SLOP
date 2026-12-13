@@ -1,0 +1,1258 @@
+//! How the system spec feeds one node.
+//!
+//! The trace stores system variables, not node inputs. The binding finds the
+//! variable that holds the node state, the variables that hold its outputs,
+//! and the inputs of every trace step. It reads the node shapes from the
+//! generated module and the actions from the system spec, so a new system
+//! does not need a hand-written entry here.
+//!
+//! A node with `now_ms`, `<sensor>_msg` and `<sensor>` inputs, and `has_<sensor>`
+//! and `<sensor>_at_ms` in its state, is a controller: one step per LEVEL that
+//! arrived, then the tick. Any other node steps on the actions that call its
+//! `step`. The binding of each input is per action: a name means what it
+//! means where that action calls `step`. Each input comes from the first rule
+//! that applies:
+//! 1. `now_ms` is the time of the trace state.
+//! 2. A literal in every call of `<node>::step` in the action.
+//! 3. A `nondet` name in scope at the call, read from `mbt::nondetPicks` of
+//!    the trace state that the step made.
+//! 4. A system variable that no `val`, `nondet` or parameter hides at the
+//!    call, read from the trace state before the step: the action reads its
+//!    variables in that state.
+//! 5. A field of the node state with the same name and type: the one rule
+//!    that assumes a node stores the input it was given.
+//! 6. Otherwise the input is unknown. Replay runs the logic with several
+//!    values for it and stops with no verdict (exit 3) if the verdict
+//!    changes, so an input that matters is never guessed. A sum-type input
+//!    stops at once, as there is no small set of values to try.
+//!
+//! A pick or a variable that does not fit the input also stops with no
+//! verdict (exit 3), with the node, the input, the action and the reason.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use anyhow::{Context, Result, anyhow, bail};
+use serde_json::{Map, Value};
+
+use super::harness::{Leaf, LeafType, Val};
+use super::itf::{self, Trace};
+use crate::config::Project;
+use crate::exit;
+use crate::quint::Quint;
+
+/// Input field names and values for one call of `step`.
+pub type Input = Vec<(String, Val)>;
+
+type State = Map<String, Value>;
+
+pub struct Binding {
+    /// The system variable that holds the node state.
+    pub state_var: String,
+    /// Output fields that the system stores, with their variable.
+    pub outputs: Vec<(String, String)>,
+    /// Output fields with no variable in the trace. Replay does not compare them.
+    pub unmatched: Vec<String>,
+    /// Inputs that nothing in the trace or the spec gives, each with the
+    /// reason. See rule 6.
+    pub unknown: Vec<String>,
+    node: String,
+    feed: Feed,
+    /// Whether each system action calls this node's `step`.
+    action_steps: BTreeMap<String, bool>,
+}
+
+enum Feed {
+    /// One step per `<sensor>_msg` that arrived, then one for the tick.
+    Controller { sensors: Vec<String> },
+    /// One step on each action that calls the node's `step`, with the
+    /// inputs that action passes.
+    Steps {
+        inputs: BTreeMap<String, Vec<(String, Source)>>,
+    },
+}
+
+enum Source {
+    NowMs,
+    State(String, LeafType),
+    Const(Val),
+    /// `nondet` name, and the path inside the picked value.
+    Pick(String, String, LeafType),
+    /// System variable, and the path inside its value.
+    Var(String, String, LeafType),
+    Unknown(LeafType, String),
+}
+
+/// Values tried for an unknown input, one per replay.
+const FILLS: [i32; 4] = [0, 1, 1000, 1_000_000];
+
+/// Builds the binding for `node` from the manifest, the module shapes and the
+/// system spec. An unknown shape stops with an error; it is never guessed.
+#[allow(clippy::too_many_arguments)]
+pub fn for_node(
+    project: &Project,
+    quint: &Quint,
+    spec: &Path,
+    trace: &Trace,
+    node: &str,
+    input: &[Leaf],
+    state: &[Leaf],
+    output: &[Leaf],
+) -> Result<Binding> {
+    if !project.manifest.nodes.iter().any(|n| n.name == node) {
+        bail!("no node `{node}` in slop.toml");
+    }
+    let state_var = state_var(trace, node, state)?;
+    let scan = SystemIr::load(quint, spec)?.scan(node);
+    let vars: BTreeSet<String> = trace.states[0]
+        .keys()
+        .filter(|name| !name.starts_with("mbt::"))
+        .cloned()
+        .collect();
+    let feed = feed(node, input, state, &scan, &vars);
+    // Only the actions the trace takes matter: a wrapper such as
+    // `step = any { ... }` also calls `step`, but never shows in a trace.
+    let taken: BTreeSet<&str> = (1..trace.states.len()).map(|k| trace.action(k)).collect();
+    let mut unknown = Vec::new();
+    if let Feed::Steps { inputs } = &feed {
+        for (action, inputs) in inputs.iter().filter(|(a, _)| taken.contains(a.as_str())) {
+            for (path, source) in inputs {
+                let Source::Unknown(kind, why) = source else {
+                    continue;
+                };
+                if matches!(kind, LeafType::Enum(_)) {
+                    return Err(exit::error(
+                        exit::Code::NoVerdict,
+                        format!(
+                            "node `{node}`, input `{path}`, action `{action}`: cannot bind the \
+                             sum-type input: {why}. Replay cannot judge this node"
+                        ),
+                    ));
+                }
+                let entry = format!("{path} ({why})");
+                if !unknown.contains(&entry) {
+                    unknown.push(entry);
+                }
+            }
+        }
+    }
+    let (outputs, unmatched) = output_vars(output, trace)?;
+    Ok(Binding {
+        state_var,
+        outputs,
+        unmatched,
+        unknown,
+        node: node.to_string(),
+        feed,
+        action_steps: scan.actions,
+    })
+}
+
+impl Binding {
+    /// How many replays an unknown input needs: one value of `FILLS` each.
+    pub fn fills(&self) -> usize {
+        if self.unknown.is_empty() {
+            1
+        } else {
+            FILLS.len()
+        }
+    }
+
+    /// The inputs of the node for the step from `prev` to `next`, made by
+    /// `action`. `fill` picks the value of every unknown input.
+    pub fn inputs(
+        &self,
+        action: &str,
+        prev: &State,
+        next: &State,
+        fill: usize,
+    ) -> Result<Vec<Input>> {
+        if action.is_empty() {
+            bail!("the step has no action name. Name every action of the system spec");
+        }
+        if !self.action_steps.contains_key(action) {
+            bail!("unknown action `{action}`. Replay knows only the actions of this system spec");
+        }
+        // When power returns, the spec restarts the node in its init state.
+        // The harness keeps one logic state from start to end, so it cannot
+        // follow. Stop instead of reporting a false divergence.
+        if power_cut(prev, &self.node)? && !power_cut(next, &self.node)? {
+            return Err(exit::error(
+                exit::Code::NoVerdict,
+                super::Restart.to_string(),
+            ));
+        }
+        let action_steps = self.action_steps.get(action).copied().unwrap_or(false);
+        match &self.feed {
+            Feed::Controller { sensors } => {
+                if action != "tick" || !action_steps {
+                    return Ok(Vec::new());
+                }
+                if power_cut(prev, &self.node)? {
+                    return Ok(Vec::new());
+                }
+                controller_inputs(sensors, &self.state_var, prev, next)
+            }
+            Feed::Steps { inputs } => {
+                if !action_steps || power_cut(prev, &self.node)? {
+                    return Ok(Vec::new());
+                }
+                let now_ms = i32_of(int(var(next, "now_ms")?)?, "now_ms")?;
+                let node_state = var(next, &self.state_var)?;
+                // An action with no entry calls `step` only with inputs that
+                // need no binding.
+                let inputs = inputs.get(action).map(Vec::as_slice).unwrap_or(&[]);
+                let no_verdict = |path: &str, why: String| {
+                    exit::error(
+                        exit::Code::NoVerdict,
+                        format!(
+                            "node `{}`, input `{path}`, action `{action}`: {why}. Replay \
+                             cannot judge this node",
+                            self.node
+                        ),
+                    )
+                };
+                let mut values = Vec::new();
+                for (path, source) in inputs {
+                    let value = match source {
+                        Source::NowMs => Val::Int(now_ms),
+                        Source::State(path, kind) => read_path(node_state, path, kind)
+                            .ok_or_else(|| anyhow!("cannot read `{path}` in the node state"))?,
+                        Source::Const(value) => value.clone(),
+                        Source::Pick(name, rest, kind) => {
+                            let pick = itf::nondet_pick(next, name)
+                                .map_err(|e| no_verdict(path, format!("{e:#}")))?;
+                            fit(pick, rest, kind).map_err(|why| {
+                                no_verdict(path, format!("the pick `{name}` does not fit: {why}"))
+                            })?
+                        }
+                        Source::Var(name, rest, kind) => {
+                            let value =
+                                var(prev, name).map_err(|e| no_verdict(path, format!("{e:#}")))?;
+                            fit(value, rest, kind).map_err(|why| {
+                                no_verdict(
+                                    path,
+                                    format!("the variable `{name}` does not fit: {why}"),
+                                )
+                            })?
+                        }
+                        Source::Unknown(LeafType::Bool, _) => Val::Bool(fill % 2 == 1),
+                        Source::Unknown(..) => Val::Int(FILLS[fill % FILLS.len()]),
+                    };
+                    values.push((path.clone(), value));
+                }
+                Ok(vec![values])
+            }
+        }
+    }
+}
+
+fn feed(node: &str, input: &[Leaf], state: &[Leaf], scan: &Scan, vars: &BTreeSet<String>) -> Feed {
+    let mut sensors = Vec::new();
+    for leaf in input {
+        let Some(sensor) = leaf.path.strip_suffix("_msg") else {
+            continue;
+        };
+        if input.iter().any(|field| field.path == sensor)
+            && state
+                .iter()
+                .any(|field| field.path == format!("has_{sensor}"))
+            && state
+                .iter()
+                .any(|field| field.path == format!("{sensor}_at_ms"))
+        {
+            sensors.push(sensor.to_string());
+        }
+    }
+    if !sensors.is_empty() && input.iter().any(|field| field.path == "now_ms") {
+        return Feed::Controller { sensors };
+    }
+
+    let inputs = scan
+        .calls
+        .iter()
+        .map(|(action, args)| {
+            let inputs = input
+                .iter()
+                .map(|leaf| (leaf.path.clone(), source(node, leaf, state, args, vars)))
+                .collect();
+            (action.clone(), inputs)
+        })
+        .collect();
+    Feed::Steps { inputs }
+}
+
+/// Where one input comes from, in an action whose calls pass `args`.
+fn source(
+    node: &str,
+    leaf: &Leaf,
+    state: &[Leaf],
+    args: &BTreeMap<String, Arg>,
+    vars: &BTreeSet<String>,
+) -> Source {
+    let (top, rest) = leaf.path.split_once('.').unwrap_or((&leaf.path, ""));
+    let arg = args.get(top);
+    if leaf.path == "now_ms" {
+        return Source::NowMs;
+    }
+    match arg {
+        Some(Arg::Lit(value)) if rest.is_empty() => return Source::Const(value.clone()),
+        Some(Arg::Name(name, Bound::Nondet)) => {
+            return Source::Pick(name.clone(), rest.to_string(), leaf.kind.clone());
+        }
+        Some(Arg::Name(name, Bound::Free)) if vars.contains(name) => {
+            return Source::Var(name.clone(), rest.to_string(), leaf.kind.clone());
+        }
+        _ => {}
+    }
+    if let Some(field) = state
+        .iter()
+        .find(|field| field.path == leaf.path && same_kind(&field.kind, &leaf.kind))
+    {
+        return Source::State(field.path.clone(), field.kind.clone());
+    }
+    let why = match arg {
+        Some(Arg::Name(name, Bound::Local)) => format!(
+            "`{name}` is a `val`, a parameter or a local definition at the call, not a system \
+             variable or a nondet pick"
+        ),
+        Some(Arg::Name(name, _)) => {
+            format!("`{name}` is not a system variable or a nondet pick")
+        }
+        Some(Arg::Lit(_)) => format!("the step call passes a literal for the record `{top}`"),
+        Some(Arg::Expr) => {
+            "the step call computes it, it is not a system variable or a nondet pick".to_string()
+        }
+        Some(Arg::Mixed) => format!("the calls of `{node}::step` pass different values"),
+        None => "the system spec does not pass it as a field of a record".to_string(),
+    };
+    Source::Unknown(leaf.kind.clone(), why)
+}
+
+fn same_kind(a: &LeafType, b: &LeafType) -> bool {
+    matches!(
+        (a, b),
+        (LeafType::Int, LeafType::Int) | (LeafType::Bool, LeafType::Bool)
+    )
+}
+
+/// The trace variable that holds the node state: the record whose fields match
+/// the node's `State` in every state.
+fn state_var(trace: &Trace, node: &str, leaves: &[Leaf]) -> Result<String> {
+    let mut candidates = Vec::new();
+    for name in trace.states[0].keys() {
+        if trace.states.iter().all(|state| {
+            state
+                .get(name)
+                .is_some_and(|value| read_state(value, leaves).is_some())
+        }) {
+            candidates.push(name.clone());
+        }
+    }
+    if candidates.is_empty() {
+        bail!(
+            "the trace has no variable with the state of node `{node}` ({} fields)",
+            leaves.len()
+        );
+    }
+    // Prefer a variable named after the node (`tank_node` for `tank`). Take
+    // any other variable only when it is the only one with this shape.
+    let named: Vec<&String> = candidates
+        .iter()
+        .filter(|name| names_node(name, node))
+        .collect();
+    let pick = match (named.as_slice(), candidates.as_slice()) {
+        ([one], _) => (*one).clone(),
+        ([], [one]) => one.clone(),
+        _ => {
+            let shown = if named.is_empty() {
+                candidates.iter().collect::<Vec<_>>()
+            } else {
+                named
+            };
+            bail!(
+                "the trace has several variables that can hold node `{node}`: {}",
+                shown
+                    .iter()
+                    .map(|name| name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+    };
+    Ok(pick)
+}
+
+/// `tank_node`, `tank_state` and `tank` all name node `tank`.
+fn names_node(name: &str, node: &str) -> bool {
+    let name = identifier(name);
+    let stem = name.strip_suffix("node").unwrap_or(&name);
+    let stem = stem.strip_suffix("state").unwrap_or(stem);
+    stem == identifier(node)
+}
+
+/// The output fields with a trace variable, and the output fields without one.
+type OutputVars = (Vec<(String, String)>, Vec<String>);
+
+/// Output variables that the system stores, recognized by type and name.
+/// Returns the matches and the output fields that have no variable. A name
+/// that two variables match equally is an error: replay cannot pick one.
+fn output_vars(output: &[Leaf], trace: &Trace) -> Result<OutputVars> {
+    let mut found = Vec::new();
+    let mut unmatched = Vec::new();
+    for leaf in output {
+        let short = leaf.path.rsplit('.').next().unwrap_or(&leaf.path);
+        let mut candidates: Vec<(u8, &String)> = Vec::new();
+        for name in trace.states[0].keys() {
+            if !trace.states.iter().all(|state| {
+                state
+                    .get(name)
+                    .is_some_and(|value| value_matches(value, &leaf.kind))
+            }) {
+                continue;
+            }
+            let score = output_name_score(name, short);
+            if score < 2 {
+                candidates.push((score, name));
+            }
+        }
+        candidates.sort();
+        match candidates.as_slice() {
+            [] => unmatched.push(leaf.path.clone()),
+            [(_, name)] => found.push((leaf.path.clone(), (*name).clone())),
+            [(a, first), (b, second), ..] if a == b => bail!(
+                "output `{}` matches the trace variables `{first}` and `{second}` equally. \
+                 Name one of them after the output",
+                leaf.path
+            ),
+            [(_, name), ..] => found.push((leaf.path.clone(), (*name).clone())),
+        }
+    }
+    Ok((found, unmatched))
+}
+
+/// 0: the same name. 1: the variable name ends with the output name, on a
+/// word boundary (`ctrl_pump` for `pump`, not `preheat` for `heat`). 2: no match.
+fn output_name_score(name: &str, output: &str) -> u8 {
+    let words = |text: &str| -> Vec<String> {
+        text.split('_')
+            .filter(|part| !part.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let (name, output) = (words(name), words(output));
+    if name == output {
+        0
+    } else if !output.is_empty() && name.ends_with(&output) {
+        1
+    } else {
+        2
+    }
+}
+
+fn value_matches(value: &Value, kind: &LeafType) -> bool {
+    match kind {
+        LeafType::Int => itf::int(value).is_ok(),
+        LeafType::Bool => value.as_bool().is_some(),
+        LeafType::Enum(variants) => {
+            itf::tag(value).is_ok_and(|tag| variants.iter().any(|v| v == tag))
+        }
+    }
+}
+
+fn read_state(value: &Value, leaves: &[Leaf]) -> Option<Vec<Val>> {
+    leaves
+        .iter()
+        .map(|leaf| read_path(value, &leaf.path, &leaf.kind))
+        .collect()
+}
+
+fn read_path(record: &Value, path: &str, kind: &LeafType) -> Option<Val> {
+    fit(record, path, kind).ok()
+}
+
+/// The value at `path` in `record` as a `kind`, or why it does not fit.
+fn fit(record: &Value, path: &str, kind: &LeafType) -> std::result::Result<Val, String> {
+    let mut value = record;
+    for part in path.split('.').filter(|part| !part.is_empty()) {
+        value = value
+            .get(part)
+            .ok_or_else(|| format!("it has no field `{part}`"))?;
+    }
+    match kind {
+        LeafType::Int => {
+            let n = itf::int(value).map_err(|_| "it is not an int".to_string())?;
+            i32::try_from(n)
+                .map(Val::Int)
+                .map_err(|_| format!("{n} does not fit in a 32-bit int"))
+        }
+        LeafType::Bool => value
+            .as_bool()
+            .map(Val::Bool)
+            .ok_or_else(|| "it is not a bool".to_string()),
+        LeafType::Enum(variants) => {
+            let tag = itf::tag(value).map_err(|_| "it is not a sum-type value".to_string())?;
+            if variants.iter().any(|variant| variant == tag) {
+                Ok(Val::Enum(tag.to_string()))
+            } else {
+                Err(format!(
+                    "`{tag}` is not a variant of the input type ({})",
+                    variants.join(", ")
+                ))
+            }
+        }
+    }
+}
+
+fn controller_inputs(
+    sensors: &[String],
+    state_var: &str,
+    prev: &State,
+    next: &State,
+) -> Result<Vec<Input>> {
+    let now_ms = i32_of(int(var(next, "now_ms")?)?, "now_ms")?;
+    // The trace does not record which frames the bench delivered. It can only
+    // be derived when the network is quiet.
+    if let Ok(net) = var(prev, "net") {
+        for list in ["delayed", "held"] {
+            if !itf::items(itf::field(net, list)?)?.is_empty() {
+                bail!(
+                    "the bench holds frames in `net.{list}`, so the controller inputs are unknown"
+                );
+            }
+        }
+    }
+    if let Ok(faults) = var(prev, "faults") {
+        for fault in itf::items(faults)? {
+            let kind = itf::tag(fault)?;
+            if matches!(kind, "Delay" | "Dup" | "Reorder") {
+                bail!("a {kind} fault is on, so the controller inputs are unknown");
+            }
+        }
+    }
+    let ctrl = var(next, state_var)?;
+    let now = Val::Int(now_ms);
+    let mut inputs = Vec::new();
+    for sensor in sensors {
+        let arrived = itf::boolean(itf::field(ctrl, &format!("has_{sensor}"))?)?
+            && itf::int(itf::field(ctrl, &format!("{sensor}_at_ms"))?)? == i64::from(now_ms);
+        if arrived {
+            let value = i32_of(itf::int(itf::field(ctrl, sensor)?)?, sensor)?;
+            inputs.push(controller_input(sensors, &now, Some((sensor, value))));
+        }
+    }
+    inputs.push(controller_input(sensors, &now, None));
+    Ok(inputs)
+}
+
+fn controller_input(sensors: &[String], now: &Val, level: Option<(&str, i32)>) -> Input {
+    let mut input = vec![("now_ms".to_string(), now.clone())];
+    for sensor in sensors {
+        let value = level
+            .filter(|(from, _)| from == sensor)
+            .map(|(_, value)| value);
+        input.push((format!("{sensor}_msg"), Val::Bool(value.is_some())));
+        input.push((sensor.clone(), Val::Int(value.unwrap_or(0))));
+    }
+    input
+}
+
+/// Whether a `Power(<node>)` fault is on in `state`.
+fn power_cut(state: &State, node: &str) -> Result<bool> {
+    let Ok(faults) = var(state, "faults") else {
+        return Ok(false);
+    };
+    let node = identifier(node);
+    for fault in itf::items(faults)? {
+        if itf::tag(fault)? == "Power"
+            && fault
+                .get("value")
+                .map(itf::tag)
+                .transpose()?
+                .is_some_and(|tag| identifier(tag) == node)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn identifier(name: &str) -> String {
+    name.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Generated code uses 32-bit ints. A trace value outside that range cannot
+/// be replayed.
+pub fn i32_of(n: i64, what: &str) -> Result<i32> {
+    match i32::try_from(n) {
+        Ok(n) => Ok(n),
+        Err(_) => bail!("`{what}` = {n} does not fit in a 32-bit int"),
+    }
+}
+
+fn int(value: &Value) -> Result<i64> {
+    itf::int(value)
+}
+
+fn var<'a>(state: &'a State, name: &str) -> Result<&'a Value> {
+    itf::var(state, name)
+}
+
+// ---------------------------------------------------------------------------
+// System scan: which actions call this node's `step`, and with which literals.
+// ---------------------------------------------------------------------------
+
+struct Def {
+    module: String,
+    body: Value,
+}
+
+/// The definitions of the system spec, with the scope rules of Quint: a name
+/// resolves in its own module, then in the modules it imports with `*`. A
+/// `<alias>::<name>` resolves in the module that `alias` names. A same-named
+/// definition in another module never captures a call.
+struct SystemIr {
+    defs: Vec<Def>,
+    own: BTreeMap<(String, String), usize>,
+    wildcard: BTreeMap<String, Vec<String>>,
+    aliases: BTreeMap<(String, String), String>,
+    /// (module, name, expression) of every action.
+    actions: Vec<(String, String, Value)>,
+}
+
+/// What the calls of the node's `step` pass for one input field.
+#[derive(Clone, Debug, PartialEq)]
+enum Arg {
+    /// The same literal in every call.
+    Lit(Val),
+    /// The same bare name in every call, and what binds it there.
+    Name(String, Bound),
+    /// Another expression.
+    Expr,
+    /// Calls that disagree.
+    Mixed,
+}
+
+/// What a name means where `step` is called.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Bound {
+    /// A `nondet` binding: the trace records its pick.
+    Nondet,
+    /// A `val`, a local definition or a parameter. It hides a system
+    /// variable of the same name.
+    Local,
+    /// Nothing in scope binds it: a system variable or a top-level name.
+    Free,
+}
+
+#[derive(Default)]
+struct Scan {
+    actions: BTreeMap<String, bool>,
+    /// For each action that calls the node's `step`: what every call in it
+    /// passes for each input field. Empty when a call is opaque.
+    calls: BTreeMap<String, BTreeMap<String, Arg>>,
+}
+
+/// The calls of the node's `step` in one action.
+#[derive(Default)]
+struct Calls {
+    args: BTreeMap<String, Arg>,
+    /// A call whose input is not a record literal: its fields are unknown.
+    opaque: bool,
+}
+
+impl SystemIr {
+    fn load(quint: &Quint, spec: &Path) -> Result<Self> {
+        let scratch = tempfile::tempdir().context("cannot create a temporary folder")?;
+        let ir_path = scratch.path().join("ir.json");
+        let map_path = scratch.path().join("map.json");
+        quint.parse(spec, &ir_path, &map_path)?;
+        let ir: Value = serde_json::from_str(
+            &std::fs::read_to_string(&ir_path).context("cannot read the system IR")?,
+        )
+        .context("cannot parse the system IR")?;
+        let modules = ir["modules"]
+            .as_array()
+            .context("the system IR has no modules")?;
+
+        let mut this = Self {
+            defs: Vec::new(),
+            own: BTreeMap::new(),
+            wildcard: BTreeMap::new(),
+            aliases: BTreeMap::new(),
+            actions: Vec::new(),
+        };
+        for module in modules {
+            let module_name = module["name"].as_str().unwrap_or_default().to_string();
+            for decl in module["declarations"].as_array().into_iter().flatten() {
+                match decl["kind"].as_str() {
+                    Some("import") => {
+                        let Some(target) = decl["protoName"].as_str() else {
+                            continue;
+                        };
+                        if let Some(alias) = decl["qualifiedName"].as_str() {
+                            this.aliases.insert(
+                                (module_name.clone(), alias.to_string()),
+                                target.to_string(),
+                            );
+                        } else if decl["defName"] == "*" {
+                            this.wildcard
+                                .entry(module_name.clone())
+                                .or_default()
+                                .push(target.to_string());
+                        }
+                    }
+                    Some("def") => {
+                        let name = decl["name"].as_str().unwrap_or_default().to_string();
+                        // Keep the lambda of a parameterized definition: its
+                        // parameters hide system variables.
+                        let body = decl["expr"].clone();
+                        if decl["qualifier"] == "action" {
+                            this.actions
+                                .push((module_name.clone(), name.clone(), body.clone()));
+                        }
+                        let index = this.defs.len();
+                        this.defs.push(Def {
+                            module: module_name.clone(),
+                            body,
+                        });
+                        this.own.insert((module_name.clone(), name), index);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    fn resolve(&self, module: &str, opcode: &str) -> Option<usize> {
+        if let Some((alias, name)) = opcode.split_once("::") {
+            let target = self.aliases.get(&(module.to_string(), alias.to_string()))?;
+            return self.own.get(&(target.clone(), name.to_string())).copied();
+        }
+        if let Some(index) = self.own.get(&(module.to_string(), opcode.to_string())) {
+            return Some(*index);
+        }
+        self.wildcard
+            .get(module)?
+            .iter()
+            .find_map(|target| self.own.get(&(target.clone(), opcode.to_string())))
+            .copied()
+    }
+
+    /// Whether `name` in `module` is `<alias>::step` of the module `node`.
+    fn is_node_step(&self, module: &str, name: &str, node: &str) -> bool {
+        let Some((alias, step)) = name.split_once("::") else {
+            return false;
+        };
+        step == "step"
+            && self
+                .aliases
+                .get(&(module.to_string(), alias.to_string()))
+                .is_some_and(|target| target == node)
+    }
+
+    fn scan(&self, node: &str) -> Scan {
+        let mut scan = Scan::default();
+        for (module, name, body) in &self.actions {
+            let mut found = false;
+            let mut calls = Calls::default();
+            let mut walk = Walk {
+                node,
+                stack: Vec::new(),
+                scope: Vec::new(),
+                found: &mut found,
+                calls: &mut calls,
+            };
+            self.walk(module, body, &mut walk);
+            let entry = scan.actions.entry(name.clone()).or_insert(false);
+            *entry |= found;
+            if found {
+                if calls.opaque {
+                    calls.args.clear();
+                }
+                scan.calls.insert(name.clone(), calls.args);
+            }
+        }
+        scan
+    }
+
+    fn walk(&self, module: &str, expr: &Value, walk: &mut Walk) {
+        match expr {
+            Value::Array(items) => {
+                for item in items {
+                    self.walk(module, item, walk);
+                }
+            }
+            Value::Object(object) => match object.get("kind").and_then(Value::as_str) {
+                // `nondet x = e; body`, `val x = e; body`: `x` is bound in
+                // `body` only.
+                Some("let") => {
+                    let opdef = &object["opdef"];
+                    self.walk(module, opdef, walk);
+                    let bound = if opdef["qualifier"] == "nondet" {
+                        Bound::Nondet
+                    } else {
+                        Bound::Local
+                    };
+                    let name = opdef["name"].as_str().unwrap_or_default().to_string();
+                    walk.scope.push((name, bound));
+                    self.walk(module, &object["expr"], walk);
+                    walk.scope.pop();
+                }
+                Some("lambda") => {
+                    let params = object["params"]
+                        .as_array()
+                        .map(Vec::as_slice)
+                        .unwrap_or(&[]);
+                    for param in params {
+                        let name = param["name"].as_str().unwrap_or_default().to_string();
+                        walk.scope.push((name, Bound::Local));
+                    }
+                    self.walk(module, &object["expr"], walk);
+                    walk.scope.truncate(walk.scope.len() - params.len());
+                }
+                _ => {
+                    if let Some(opcode) = object.get("opcode").and_then(Value::as_str) {
+                        if self.is_node_step(module, opcode, walk.node) {
+                            *walk.found = true;
+                            let args = object.get("args").and_then(Value::as_array);
+                            record_call(args.and_then(|a| a.get(1)), &walk.scope, walk.calls);
+                        } else if let Some(index) = self.resolve(module, opcode)
+                            && !walk.stack.contains(&index)
+                        {
+                            // A definition sees only its own parameters and
+                            // the top-level names, not the caller's locals.
+                            let scope = std::mem::take(&mut walk.scope);
+                            walk.stack.push(index);
+                            self.walk(&self.defs[index].module, &self.defs[index].body, walk);
+                            walk.stack.pop();
+                            walk.scope = scope;
+                        }
+                    } else if let Some(name) = object.get("name").and_then(Value::as_str)
+                        && self.is_node_step(module, name, walk.node)
+                    {
+                        // `C::step` passed as a value: its inputs are built elsewhere.
+                        *walk.found = true;
+                        walk.calls.opaque = true;
+                    }
+                    for value in object.values() {
+                        self.walk(module, value, walk);
+                    }
+                }
+            },
+            _ => {}
+        }
+    }
+}
+
+/// The state of a walk through one action.
+struct Walk<'a> {
+    node: &'a str,
+    /// Definitions entered, to stop on recursion.
+    stack: Vec<usize>,
+    /// Names bound at this point, innermost last.
+    scope: Vec<(String, Bound)>,
+    found: &'a mut bool,
+    calls: &'a mut Calls,
+}
+
+/// Notes what one call `<node>::step(state, input)` passes.
+fn record_call(input: Option<&Value>, scope: &[(String, Bound)], calls: &mut Calls) {
+    let Some(input) = input else {
+        calls.opaque = true;
+        return;
+    };
+    if input["opcode"] != "Rec" {
+        calls.opaque = true;
+        return;
+    }
+    let args = input["args"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    for pair in args.chunks_exact(2) {
+        let Some(field) = pair[0]["value"].as_str() else {
+            continue;
+        };
+        let value = &pair[1]["value"];
+        let arg = match pair[1]["kind"].as_str() {
+            Some("bool") => value.as_bool().map(|b| Arg::Lit(Val::Bool(b))),
+            Some("int") => value
+                .as_i64()
+                .and_then(|n| i32::try_from(n).ok())
+                .map(|n| Arg::Lit(Val::Int(n))),
+            Some("name") => pair[1]["name"].as_str().map(|n| {
+                let bound = scope
+                    .iter()
+                    .rev()
+                    .find(|(name, _)| name == n)
+                    .map_or(Bound::Free, |(_, bound)| *bound);
+                Arg::Name(n.to_string(), bound)
+            }),
+            _ => None,
+        }
+        .unwrap_or(Arg::Expr);
+        calls
+            .args
+            .entry(field.to_string())
+            .and_modify(|seen| {
+                if *seen != arg {
+                    *seen = Arg::Mixed;
+                }
+            })
+            .or_insert(arg);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::replay::harness::LeafType;
+
+    fn leaf(path: &str, kind: LeafType) -> Leaf {
+        Leaf {
+            path: path.into(),
+            kind,
+        }
+    }
+
+    fn heater_state() -> Vec<Leaf> {
+        vec![
+            leaf("mode", LeafType::Enum(vec!["Off".into(), "Heating".into()])),
+            leaf("temp", LeafType::Int),
+        ]
+    }
+
+    fn heater_input() -> Vec<Leaf> {
+        vec![
+            leaf("now_ms", LeafType::Int),
+            leaf("has_temp", LeafType::Bool),
+            leaf("temp", LeafType::Int),
+        ]
+    }
+
+    #[test]
+    fn feed_comes_from_the_input_and_state_shapes() {
+        let controller = feed(
+            "controller",
+            &[
+                leaf("now_ms", LeafType::Int),
+                leaf("tank_msg", LeafType::Bool),
+                leaf("tank", LeafType::Int),
+                leaf("cistern_msg", LeafType::Bool),
+                leaf("cistern", LeafType::Int),
+            ],
+            &[
+                leaf("mode", LeafType::Enum(vec!["Off".into(), "On".into()])),
+                leaf("has_tank", LeafType::Bool),
+                leaf("tank_at_ms", LeafType::Int),
+                leaf("tank", LeafType::Int),
+                leaf("has_cistern", LeafType::Bool),
+                leaf("cistern_at_ms", LeafType::Int),
+                leaf("cistern", LeafType::Int),
+            ],
+            &Scan::default(),
+            &BTreeSet::new(),
+        );
+        assert!(matches!(controller, Feed::Controller { .. }));
+    }
+
+    /// The inputs that `feed` gives the action `tick`.
+    fn tick_inputs(
+        state: &[Leaf],
+        args: &[(&str, Arg)],
+        vars: &BTreeSet<String>,
+    ) -> Vec<(String, Source)> {
+        let mut scan = Scan::default();
+        scan.calls.insert(
+            "tick".into(),
+            args.iter()
+                .map(|(field, arg)| (field.to_string(), arg.clone()))
+                .collect(),
+        );
+        let Feed::Steps { mut inputs } = feed("heater", &heater_input(), state, &scan, vars) else {
+            panic!("heater is not a controller");
+        };
+        inputs.remove("tick").unwrap()
+    }
+
+    #[test]
+    fn an_input_comes_from_a_literal_or_the_state_and_is_otherwise_unknown() {
+        // `has_temp: true` is a literal in the call. `temp` is stored in the state.
+        let has_temp = ("has_temp", Arg::Lit(Val::Bool(true)));
+        let inputs = tick_inputs(&heater_state(), &[has_temp], &BTreeSet::new());
+        assert!(matches!(inputs[0].1, Source::NowMs));
+        assert!(matches!(inputs[1].1, Source::Const(Val::Bool(true))));
+        assert!(matches!(inputs[2].1, Source::State(..)));
+
+        // Without the literal, and with no `temp` in the state, nothing is guessed.
+        let state = vec![heater_state().remove(0)];
+        let inputs = tick_inputs(&state, &[], &BTreeSet::new());
+        assert!(matches!(inputs[1].1, Source::Unknown(LeafType::Bool, _)));
+        assert!(matches!(inputs[2].1, Source::Unknown(LeafType::Int, _)));
+    }
+
+    #[test]
+    fn an_input_named_after_a_system_variable_or_a_pick_is_read_from_the_trace() {
+        // `{ has_temp: sensor_ok, temp: reading }`: `sensor_ok` is a system
+        // variable, `reading` a `nondet` pick of the action.
+        let vars = BTreeSet::from(["sensor_ok".to_string(), "reading".to_string()]);
+        let state = vec![heater_state().remove(0)];
+        let inputs = tick_inputs(
+            &state,
+            &[
+                ("has_temp", Arg::Name("sensor_ok".into(), Bound::Free)),
+                ("temp", Arg::Name("reading".into(), Bound::Nondet)),
+            ],
+            &vars,
+        );
+        assert!(
+            matches!(&inputs[1].1, Source::Var(name, _, LeafType::Bool) if name == "sensor_ok")
+        );
+        assert!(matches!(&inputs[2].1, Source::Pick(name, _, LeafType::Int) if name == "reading"));
+
+        // A `val` or a parameter that hides the variable is not the variable.
+        let inputs = tick_inputs(
+            &state,
+            &[("has_temp", Arg::Name("sensor_ok".into(), Bound::Local))],
+            &vars,
+        );
+        assert!(matches!(&inputs[1].1, Source::Unknown(LeafType::Bool, _)));
+    }
+
+    #[test]
+    fn a_literal_that_calls_disagree_on_is_not_a_literal() {
+        let mut calls = Calls::default();
+        let call = |value: bool| {
+            serde_json::json!({
+                "opcode": "Rec",
+                "args": [{"kind": "str", "value": "has_temp"}, {"kind": "bool", "value": value}]
+            })
+        };
+        record_call(Some(&call(true)), &[], &mut calls);
+        record_call(Some(&call(true)), &[], &mut calls);
+        assert_eq!(calls.args["has_temp"], Arg::Lit(Val::Bool(true)));
+        record_call(Some(&call(false)), &[], &mut calls);
+        assert_eq!(calls.args["has_temp"], Arg::Mixed);
+    }
+
+    #[test]
+    fn a_name_is_bound_by_the_innermost_binding_in_scope() {
+        let call = serde_json::json!({
+            "opcode": "Rec",
+            "args": [{"kind": "str", "value": "temp"}, {"kind": "name", "name": "t"}]
+        });
+        let bound = |scope: &[(String, Bound)]| {
+            let mut calls = Calls::default();
+            record_call(Some(&call), scope, &mut calls);
+            calls.args["temp"].clone()
+        };
+        assert_eq!(bound(&[]), Arg::Name("t".into(), Bound::Free));
+        let scope = [
+            ("t".to_string(), Bound::Nondet),
+            ("t".to_string(), Bound::Local),
+        ];
+        assert_eq!(bound(&scope), Arg::Name("t".into(), Bound::Local));
+        assert_eq!(bound(&scope[..1]), Arg::Name("t".into(), Bound::Nondet));
+    }
+
+    /// A binding of the guard: `door` from a variable, `cmd` from a pick.
+    fn guard(action: &str) -> Binding {
+        let kind =
+            |variants: &[&str]| LeafType::Enum(variants.iter().map(|v| v.to_string()).collect());
+        let inputs = vec![
+            ("now_ms".to_string(), Source::NowMs),
+            (
+                "door".to_string(),
+                Source::Var("door".into(), String::new(), kind(&["Open", "Closed"])),
+            ),
+            (
+                "cmd".to_string(),
+                Source::Pick("cmd".into(), String::new(), kind(&["Run", "Halt"])),
+            ),
+        ];
+        Binding {
+            state_var: "guard".to_string(),
+            outputs: Vec::new(),
+            unmatched: Vec::new(),
+            unknown: Vec::new(),
+            node: "guard".to_string(),
+            feed: Feed::Steps {
+                inputs: BTreeMap::from([(action.to_string(), inputs)]),
+            },
+            action_steps: BTreeMap::from([(action.to_string(), true)]),
+        }
+    }
+
+    fn guard_state(door: &str, cmd: &str) -> State {
+        serde_json::json!({
+            "now_ms": {"#bigint": "100"},
+            "guard": {"mode": {"tag": "Stopped", "value": {"#tup": []}}},
+            "door": {"tag": door, "value": {"#tup": []}},
+            "mbt::nondetPicks": {
+                "cmd": {"tag": "Some", "value": {"tag": cmd, "value": {"#tup": []}}}
+            }
+        })
+        .as_object()
+        .unwrap()
+        .clone()
+    }
+
+    #[test]
+    fn a_variable_is_read_before_the_step_also_on_step_1() {
+        // State 0 holds the door before the first step; the step closes it.
+        let (prev, next) = (guard_state("Open", "Run"), guard_state("Closed", "Run"));
+        let inputs = guard("tick").inputs("tick", &prev, &next, 0).unwrap();
+        assert_eq!(inputs[0][1], ("door".to_string(), Val::Enum("Open".into())));
+        assert_eq!(inputs[0][2], ("cmd".to_string(), Val::Enum("Run".into())));
+    }
+
+    #[test]
+    fn a_pick_or_variable_that_does_not_fit_has_no_verdict_and_says_why() {
+        let prev = guard_state("Open", "Run");
+        let err = guard("tick")
+            .inputs("tick", &prev, &guard_state("Open", "Jog"), 0)
+            .unwrap_err();
+        assert_eq!(crate::exit::code(&err), crate::exit::Code::NoVerdict);
+        let text = format!("{err:#}");
+        for part in [
+            "node `guard`",
+            "input `cmd`",
+            "action `tick`",
+            "`Jog` is not a variant",
+            "Run, Halt",
+        ] {
+            assert!(text.contains(part), "{text}");
+        }
+
+        let mut next = guard_state("Open", "Run");
+        next.remove("mbt::nondetPicks");
+        let err = guard("tick").inputs("tick", &prev, &next, 0).unwrap_err();
+        assert_eq!(crate::exit::code(&err), crate::exit::Code::NoVerdict);
+
+        let mut prev = guard_state("Open", "Run");
+        prev.insert("door".into(), serde_json::json!({"#bigint": "1"}));
+        let err = guard("tick")
+            .inputs("tick", &prev, &next.clone(), 0)
+            .unwrap_err();
+        assert_eq!(crate::exit::code(&err), crate::exit::Code::NoVerdict);
+        assert!(format!("{err:#}").contains("input `door`"), "{err:#}");
+    }
+
+    #[test]
+    fn values_that_do_not_fit_say_why() {
+        let big = serde_json::json!({"#bigint": "4294967296"});
+        assert!(
+            fit(&big, "", &LeafType::Int)
+                .unwrap_err()
+                .contains("32-bit")
+        );
+        assert!(
+            fit(&big, "", &LeafType::Bool)
+                .unwrap_err()
+                .contains("not a bool")
+        );
+        let record = serde_json::json!({"a": true});
+        assert!(
+            fit(&record, "b", &LeafType::Bool)
+                .unwrap_err()
+                .contains("no field `b`")
+        );
+        assert_eq!(fit(&record, "a", &LeafType::Bool), Ok(Val::Bool(true)));
+    }
+
+    #[test]
+    fn output_names_match_on_word_boundaries() {
+        assert_eq!(output_name_score("heat", "heat"), 0);
+        assert_eq!(output_name_score("ctrl_pump", "pump"), 1);
+        assert_eq!(output_name_score("level", "pump"), 2);
+        // A longer word that merely ends with the output name is another thing.
+        assert_eq!(output_name_score("preheat", "heat"), 2);
+        assert_eq!(output_name_score("pre_heat", "heat"), 1);
+    }
+
+    #[test]
+    fn a_state_variable_is_named_after_its_node() {
+        assert!(names_node("tank_node", "tank"));
+        assert!(names_node("heater", "heater"));
+        assert!(!names_node("controller_prev", "controller"));
+    }
+
+    #[test]
+    fn a_same_named_definition_in_another_module_does_not_capture_a_call() {
+        let ir = SystemIr {
+            defs: vec![
+                Def {
+                    module: "other".into(),
+                    body: Value::Null,
+                },
+                Def {
+                    module: "system".into(),
+                    body: Value::Null,
+                },
+            ],
+            own: BTreeMap::from([
+                (("other".to_string(), "helper".to_string()), 0),
+                (("system".to_string(), "helper".to_string()), 1),
+            ]),
+            wildcard: BTreeMap::new(),
+            aliases: BTreeMap::new(),
+            actions: Vec::new(),
+        };
+        assert_eq!(ir.resolve("system", "helper"), Some(1));
+        // A module that does not define or import `helper` finds nothing.
+        assert_eq!(ir.resolve("third", "helper"), None);
+    }
+
+    fn power_states(node: &str) -> Vec<State> {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/power_faults.itf.json"
+        );
+        let text = std::fs::read_to_string(path).unwrap();
+        let fixture: Value = serde_json::from_str(&text).unwrap();
+        fixture["states"][node]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_object().unwrap().clone())
+            .collect()
+    }
+
+    fn dummy(node: &str) -> Binding {
+        Binding {
+            state_var: "plant".to_string(),
+            outputs: Vec::new(),
+            unmatched: Vec::new(),
+            unknown: Vec::new(),
+            node: node.to_string(),
+            feed: Feed::Steps {
+                inputs: BTreeMap::new(),
+            },
+            action_steps: BTreeMap::from([("tick".into(), true), ("fault_off".into(), false)]),
+        }
+    }
+
+    #[test]
+    fn a_power_cut_skips_the_node_and_power_back_has_no_verdict() {
+        for (node, other) in [("tank", "cistern"), ("cistern", "tank")] {
+            let states = power_states(node);
+            let (cut, later, back) = (&states[0], &states[1], &states[2]);
+            assert!(
+                dummy(node)
+                    .inputs("tick", cut, later, 0)
+                    .unwrap()
+                    .is_empty(),
+                "{node}"
+            );
+            assert_eq!(
+                dummy(other).inputs("tick", cut, later, 0).unwrap().len(),
+                1,
+                "{node}"
+            );
+            let err = dummy(node).inputs("fault_off", later, back, 0).unwrap_err();
+            assert_eq!(crate::exit::code(&err), crate::exit::Code::NoVerdict);
+        }
+    }
+}

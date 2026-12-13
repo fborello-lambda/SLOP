@@ -8,16 +8,15 @@ export function Coach() {
   const { v, setRev, revB } = useBench();
   const { tone, lead, rest } = v.coach;
 
-  // Announce a new lead sentence, but not the numbers that change while the recorded night replays.
+  // Announce a new lead sentence once.
   const [spoken, setSpoken] = useState("");
   const last = useRef<string | null>(null);
   useEffect(() => {
-    if (v.time) return;
-    const gist = lead.replace(/\d+ °C/, "").trim();
+    const gist = lead.trim();
     if (gist === last.current) return;
     last.current = gist;
     setSpoken(`${lead} ${rest}`);
-  }, [lead, rest, v.time]);
+  }, [lead, rest]);
 
   const tryRevB = () => {
     setRev("B");
@@ -27,12 +26,11 @@ export function Coach() {
   return (
     <>
       <div className={tone ? `coach ${tone}` : "coach"} id="coach">
-        <span className="mode" id="mode">{v.mode.toUpperCase()}</span>
+        <span className="mode" id="mode">{v.off ? "BOOT" : `COUNT ${v.count}`}</span>
         <p id="coach-text"><b>{lead}</b> {rest}</p>
         <div className="coach-acts">
-          <span className="coach-hint" hidden={!v.playing}>Recorded run. Move a slider to take over.</span>
-          <button className="act" id="coach-act" type="button" hidden={!v.offer} onClick={tryRevB}>Try the same inputs on Rev B</button>
-          <a className="act" id="coach-next" href="#machine" hidden={!v.solved}>See why: the state machine</a>
+          <button className="act" id="coach-act" type="button" hidden={!v.offer} onClick={tryRevB}>Try the same press on Rev B</button>
+          <a className="act" id="coach-next" href="#dose" hidden={!v.solved}>See the spec that fixed it</a>
         </div>
       </div>
       <p className="sr-only" role="status" id="coach-sr">{spoken}</p>

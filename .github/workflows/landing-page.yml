@@ -1,0 +1,51 @@
+# Tests the landing page and deploys it to Vercel. Runs only when landing-page/ changes.
+name: landing-page
+
+on:
+  push:
+    branches: [main]
+    paths: ["landing-page/**", ".github/workflows/landing-page.yml"]
+  workflow_dispatch:
+  pull_request:
+    paths: ["landing-page/**", ".github/workflows/landing-page.yml"]
+
+concurrency:
+  group: landing-page-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Not secret: they name the Vercel team and project. Only the token is a secret.
+  VERCEL_ORG_ID: team_WntGcRlnAdCJBjm5qYecfIpH
+  VERCEL_PROJECT_ID: prj_AfHy42L49urTBZGKCKOIVlZr3Oxw
+  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  VERCEL_ENV: ${{ github.ref == 'refs/heads/main' && 'production' || 'preview' }}
+  VERCEL_PROD: ${{ github.ref == 'refs/heads/main' && '--prod' || '' }}
+  # The app is not public yet, so the SLOP button is greyed out.
+  SLOP_APP_URL: "off"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: landing-page
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter landing-page...
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test
+      # The Vercel project's root directory is landing-page/, so the CLI runs from the repo root.
+      # Without the secrets (a fork, or before they are set) the tests still run and the deploy skips.
+      - name: Deploy
+        if: env.VERCEL_TOKEN != ''
+        working-directory: .
+        run: |
+          pnpm dlx vercel@68.0.0 pull --yes --environment=$VERCEL_ENV --token=$VERCEL_TOKEN
+          pnpm dlx vercel@68.0.0 build $VERCEL_PROD --token=$VERCEL_TOKEN
+          pnpm dlx vercel@68.0.0 deploy --prebuilt $VERCEL_PROD --token=$VERCEL_TOKEN

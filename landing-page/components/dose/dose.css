@@ -1,0 +1,41 @@
+/* ---------- the pill dispenser ---------- */
+
+.snip { background: var(--code-bg); color: var(--code-fg); border: var(--thick) solid var(--line); display: flex; flex-direction: column; }
+.snip header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 10px 16px 8px; border-bottom: var(--thin) solid var(--code-rule); }
+.snip header b { font-family: var(--draw); font-weight: 400; font-size: var(--d-md); letter-spacing: 0.04em; }
+.snip header span { font-size: var(--t-xs); color: var(--code-dim); }
+.snip.bad header b { color: var(--code-bad); }
+.snip.ok header b { color: var(--code-ok); }
+.snip pre { padding: 14px 0; overflow-x: auto; line-height: 1.7; font-size: var(--t-sm); }
+.snip .ln { display: grid; grid-template-columns: 2.8em minmax(0, 1fr); padding-right: 16px; min-width: max-content; border-left: 3px solid transparent; }
+.snip .ln > i { font-style: normal; color: var(--code-dim); text-align: right; padding-right: 1em; user-select: none; }
+.snip .ln.bad { background: oklch(60% 0.2 27 / 0.16); border-left-color: var(--code-bad); }
+.snip .ln.ok { background: oklch(70% 0.14 155 / 0.14); border-left-color: var(--code-ok); }
+.snip .kw { color: var(--syn-kw); }
+.snip .ty, .snip .k { color: var(--syn-ty); }
+.snip .n, .snip .s { color: var(--syn-n); }
+.snip .fn { color: var(--syn-fn); }
+.snip .pr { color: var(--syn-kw); font-weight: 700; }
+.snip .c { color: var(--code-dim); font-style: italic; }
+
+.dose .band-head { margin-bottom: clamp(28px, 4vh, 44px); }
+.dose-fix { margin-top: 20px; max-width: 46em; font-size: var(--t-md); }
+.cases-real { margin-top: clamp(32px, 5vh, 56px); border-top: var(--thick) solid var(--line); padding-top: 14px; }
+.cases-real h3 { font-size: var(--d-md); margin-bottom: 14px; }
+.cases-real ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 24px; }
+.cases-real li { display: grid; gap: 8px; align-content: start; font-size: var(--t-sm); line-height: 1.45; }
+.cases-real b { font-family: var(--draw); font-weight: 400; color: var(--red); letter-spacing: 0.04em; }
+.cases-real a { font-size: var(--t-xs); color: var(--ink-2); }
+
+@media (max-width: 900px) {
+  .cases-real ul { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+}
+@media (max-width: 720px) {
+  /* wrap long lines on a phone, so no code hides past the edge */
+  .snip pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--t-xs); }
+  .snip .ln { min-width: 0; padding-right: 10px; grid-template-columns: 2.2em minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  .snip header { flex-direction: column; gap: 2px; }
+}
+.dose .eyebrow { font-family: var(--draw); font-size: var(--t-sm); letter-spacing: 0.08em; text-transform: uppercase; color: var(--red); margin-bottom: -10px; }

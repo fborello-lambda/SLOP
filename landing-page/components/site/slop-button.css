@@ -9,14 +9,16 @@
 .slop span { font-size: var(--t-sm); line-height: 1.25; }
 .slop:active { transform: translateY(1px); }
 .slop:focus-visible { outline-offset: 4px; }
+.slop.off { background: var(--wash); color: var(--ink-2); cursor: not-allowed; }
 .slop.big { padding: 20px 40px 16px 44px; gap: 28px; }
 .slop.big b { font-size: 4.5rem; }
 .slop.big span { font-size: var(--t-md); }
 
 @media (hover: hover) {
-  .slop:hover { background: var(--line); color: var(--sheet); text-decoration: none; }
+  a.slop:hover { background: var(--line); color: var(--sheet); text-decoration: none; }
 }
 @media (max-width: 720px) {
-  .slop.big { padding: 16px 24px 12px 26px; gap: 18px; }
+  .slop.off { background: var(--wash); color: var(--ink-2); cursor: not-allowed; }
+.slop.big { padding: 16px 24px 12px 26px; gap: 18px; }
   .slop.big b { font-size: 3.2rem; }
 }

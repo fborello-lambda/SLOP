@@ -12,7 +12,19 @@
 .cmds li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 12px; font-size: var(--t-sm); }
 .chip { display: inline-block; font-size: var(--t-xs); line-height: 1; font-style: normal; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-2); border: var(--thin) solid var(--rule); padding: 4px 7px 2px; white-space: nowrap; }
 .chip.on { color: var(--sheet); background: var(--ink); border-color: var(--ink); }
-.proof { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--g); align-items: start; margin-top: clamp(40px, 6vh, 64px); }
+.proof { display: grid; justify-items: center; text-align: center; gap: 18px; max-width: 46rem; margin: clamp(48px, 7vh, 80px) auto 0; }
+.proof > h3 { font-size: clamp(1.6rem, 1rem + 1.2vw, 2.1rem); }
+.proof > p { font-size: var(--t-md); max-width: 34em; }
+.proof .report { width: min(100%, 32rem); text-align: left; }
+.registry { display: grid; justify-items: center; gap: 12px; width: 100%; margin-top: 22px; }
+.registry h3 { font-size: var(--d-md); display: inline-flex; align-items: center; gap: 10px; }
+.registry p { max-width: 38em; }
+.registry table { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--t-sm); border-top: var(--thick) solid var(--line); }
+.registry th { font-weight: 400; font-size: var(--t-xs); letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-2); padding: 8px 10px 6px 0; border-bottom: var(--thin) solid var(--rule); }
+.registry td { padding: 9px 10px 8px 0; border-bottom: var(--thin) solid var(--rule); }
+.registry td:first-child, .registry td:nth-child(2) { font-family: var(--code); font-size: var(--t-xs); }
+.registry tr.ok td:last-child { color: var(--green); }
+.registry tr.bad td { color: var(--red); background: var(--red-wash); }
 .demo { display: grid; gap: 14px; }
 .demo p { max-width: 36em; }
 .demo .chip { vertical-align: middle; margin-left: 4px; }
@@ -23,7 +35,7 @@
 .limits li { padding: 12px 0 11px; border-bottom: var(--thin) solid var(--rule); }
 
 @media (max-width: 1080px) {
-  .limits, .proof { grid-template-columns: minmax(0, 1fr); }
+  .limits { grid-template-columns: minmax(0, 1fr); }
   .steps > li { grid-template-columns: 9rem minmax(0, 1fr); }
   .steps > li > .cmds { grid-column: 2; max-width: 26rem; }
 }
@@ -33,4 +45,5 @@
   .steps > li { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .steps > li > .cmds { grid-column: 1; }
   .limits { margin-top: 48px; }
+  .registry table { display: block; overflow-x: auto; }
 }

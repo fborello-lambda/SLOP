@@ -1,51 +1,25 @@
-// The right column: the strip light and the buzzer.
+// The right column: the display that shows the count.
 
+import { BOARD_W, pinY } from "./layout";
 import type { Layout } from "./layout";
-import { Block, Name, Value } from "./primitives";
+import { Pad, Ref } from "./primitives";
 
-/** The strip light: eight cells, filled when it is on. */
-export function Strip({ m, on }: { m: Layout; on: boolean }) {
-  const { x, w } = m.out;
-  const cy = m.out.y.strip;
-  const left = x + m.sym - 17.5;
+/** DS1, an I2C OLED module. It shows the count. */
+export function Oled({ m, count, booting, bad }: { m: Layout; count: number; booting: boolean; bad: boolean }) {
+  const x = m.rx;
+  const scl = pinY(m.k.scl);
+  const y = scl - 43;
   return (
     <>
-      <Block x={x} cy={cy} w={w} />
-      <g className={on ? "px on" : "px"} data-id="b-strip">
-        {Array.from({ length: 8 }, (_, i) => (
-          <rect key={i} className="d pcb cell" x={left + (i % 4) * 9.5} y={cy - 8.5 + Math.floor(i / 4) * 9.5} width={7} height={7} />
-        ))}
-      </g>
-      <Name x={x + m.tx} cy={cy}>{m.compact ? "STRIP" : "STRIP LIGHT"}</Name>
-      <Value x={x + m.tx} cy={cy} id="v-strip">{on ? "on" : "off"}</Value>
-    </>
-  );
-}
-
-/** The buzzer. It rings while it is on. */
-export function Buzzer({ m, on }: { m: Layout; on: boolean }) {
-  const { x, w } = m.out;
-  const cy = m.out.y.buzz;
-  const cx = x + m.sym - 5;
-  const a = 0.6;
-  return (
-    <>
-      <Block x={x} cy={cy} w={w} />
-      <g className={on ? "buzz on" : "buzz"} data-id="b-buzz">
-        <circle className="d" cx={cx} cy={cy} r={11} />
-        <circle className="d pcb cone" cx={cx} cy={cy} r={4} />
-        <g>
-          {[16, 21].map((r) => (
-            <path
-              key={r}
-              className="d arc"
-              d={`M${(cx + Math.cos(-a) * r).toFixed(1)} ${(cy + Math.sin(-a) * r).toFixed(1)}A${r} ${r} 0 0 1 ${(cx + Math.cos(a) * r).toFixed(1)} ${(cy + Math.sin(a) * r).toFixed(1)}`}
-            />
-          ))}
-        </g>
-      </g>
-      <Name x={x + m.tx} cy={cy}>BUZZER</Name>
-      <Value x={x + m.tx} cy={cy} id="v-buzz">{on ? "on" : "off"}</Value>
+      <rect className="o pcb" x={x} y={y} width={BOARD_W} height={72} rx={2.5} />
+      <Ref x={x} y={y - 9}>DS1 · OLED</Ref>
+      {[0, 1, 2, 3].map((k) => <Pad key={k} x={x + 9} y={scl - 32 + 16 * k} />)}
+      <rect className="d" x={x + 46} y={y + 7} width={100} height={58} rx={1} />
+      <rect className="screen" x={x + 49} y={y + 10} width={94} height={42} />
+      <path className="hl" d={`M${x + 78} ${y + 52}v13m36 -13v13`} />
+      <text key={count} className={bad ? "screen-t big blink" : "screen-t big"} data-id="b-oled" x={x + 96} y={y + 42} textAnchor="middle">
+        {booting ? "BOOT…" : `COUNT ${count}`}
+      </text>
     </>
   );
 }

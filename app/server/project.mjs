@@ -188,6 +188,8 @@ function createProject(dir) {
     async stages() {
       const out = {};
       for (const s of STAGES) if (s.notYet) out[s.id] = { status: 'notyet', note: `not built yet (#${s.notYet})` };
+      // The LARP stage shows the live bench log. A board run of a trace is not saved to disk yet.
+      out.larp = { status: 'todo', note: 'no board run yet. The bench log is live in this stage' };
       let m;
       try {
         m = await manifest();

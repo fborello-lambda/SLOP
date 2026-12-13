@@ -1,43 +1,59 @@
-// The bench, drawn as a block diagram: what goes in, the firmware, what comes out.
+// The bench, drawn as a wiring drawing. Boards are drawn as boards and loose parts as parts.
 
 import type { DOMAttributes } from "react";
 import type { BenchView } from "@/lib/bench-state";
-import { Firmware } from "./Firmware";
-import { KeySwitch, LightSensor, TempSensor } from "./Inputs";
-import { NARROW, WIDE } from "./layout";
+import { Esp32 } from "./Esp32";
+import { Button, Scope } from "./Inputs";
+import { BOARD_W, layout } from "./layout";
 import { Marks } from "./Marks";
-import { Buzzer, Strip } from "./Outputs";
+import { Oled } from "./Outputs";
 import { Wires } from "./Wires";
 
+const WIDE = layout(false);
+const NARROW = layout(true);
+
+const Head = ({ x, w, children }: { x: number; w: number; children: string }) => (
+  <>
+    <text className="t-head" x={x} y={20}>{children}</text>
+    <path className="hl" d={`M${x} 27h${w}`} />
+  </>
+);
+
 interface Props {
-  /** The narrow drawing: the inputs are labels on their wires. */
+  /** The narrow drawing: no scope. */
   compact?: boolean;
   v: BenchView;
+  onReset: () => void;
   /** Press and hold handlers for the drawn key. */
   press: DOMAttributes<SVGGElement>;
 }
 
-export function BenchDrawing({ compact = false, v, press }: Props) {
+export function BenchDrawing({ compact = false, v, onReset, press }: Props) {
   const m = compact ? NARROW : WIDE;
   return (
     <svg
       id={compact ? "bench-svg-compact" : "bench-svg"}
       className={compact ? "narrow" : "wide"}
-      viewBox={m.view}
+      viewBox={compact ? "4 32 524 384" : "4 4 840 412"}
       role="group"
-      aria-label="Diagram of the bench: light, temperature and a key go into the firmware, which drives a strip light and a buzzer."
+      aria-label={
+        compact
+          ? "Wiring drawing of the button counter: a push button on the left, an ESP32 in the middle, the display on the right."
+          : "Wiring drawing of the button counter: a push button and a scope probe on the left, an ESP32 in the middle, the display on the right."
+      }
     >
-      <Wires m={m} v={v} />
-      <Firmware m={m} rev={v.rev} mode={v.mode} />
       {!compact && (
         <>
-          <LightSensor m={m} light={v.light} />
-          <TempSensor m={m} temp={v.temp} />
-          <KeySwitch m={m} down={v.key} press={press} />
+          <Head x={m.lx} w={236}>INPUT</Head>
+          <Head x={m.esp.x} w={m.esp.w}>CONTROLLER</Head>
+          <Head x={m.rx} w={BOARD_W}>OUTPUT</Head>
         </>
       )}
-      <Strip m={m} on={v.out.strip} />
-      <Buzzer m={m} on={v.out.buzzer} />
+      <Wires m={m} v={v} />
+      <Esp32 m={m} onReset={onReset} booting={v.off} />
+      {!compact && <Scope m={m} rev={v.rev} shot={v.presses} />}
+      <Button m={m} down={v.key} press={press} />
+      <Oled m={m} count={v.count} booting={v.off} bad={v.bug} />
       <Marks m={m} v={v} />
     </svg>
   );

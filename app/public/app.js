@@ -6,6 +6,9 @@ import { createLink } from './ui/net.js';
 import { railButtons, panelHead, notYetPanel, diagramFigures, specPanel, logicPanel, hardwarePanel, buildPanel, proofPanel } from './ui/views.js';
 import { initialResults, reduceResults, stageViews } from './lib/stages.mjs';
 import { createFlasher } from './ui/flasher.js';
+import { parseProposals } from './lib/proposals.mjs';
+import { createBenchView } from './ui/bench.js';
+import { checkEntry, createProposalGroup } from './ui/proposals.js';
 
 const WIDE = matchMedia('(min-width: 900px)');
 
@@ -15,16 +18,17 @@ const app = {
   project: null, // /api/project of the chosen project, or null without a slop.toml
   disk: null, // /api/stages
   loadError: null, // why the project data could not be read
-  chats: new Map(), // project id -> { log, results, calls, busy, spec }
+  chats: new Map(), // project id -> { log, results, calls, busy, spec, proposals }
   selected: 'chat', // the stage chosen in the rail
   shown: 'diagram', // the stage in the panel. On a wide screen the chat sits next to it.
   logicNode: null,
   link: null,
 };
 
-// `spec` is the spec of the project's slop.toml, once the page has read it.
+// `spec` is the spec of the project's slop.toml, once the page has read it. `proposals` holds the file
+// cards of the chat, one group per message of the agent.
 function chatOf(id = app.projectId) {
-  if (!app.chats.has(id)) app.chats.set(id, { log: h('ol', { class: 'chat-log', 'aria-live': 'polite' }), results: initialResults(), calls: new Map(), busy: false, spec: null });
+  if (!app.chats.has(id)) app.chats.set(id, { log: h('ol', { class: 'chat-log', 'aria-live': 'polite' }), results: initialResults(), calls: new Map(), busy: false, spec: null, proposals: [] });
   return app.chats.get(id);
 }
 
@@ -36,6 +40,14 @@ async function api(path, params = {}) {
 }
 
 const request = (msg) => app.link.request({ ...msg, project: app.projectId });
+
+// The file on disk, for the diff of a proposal. The backend says in plain text why it refuses a path.
+async function loadFile(id, path) {
+  const res = await fetch(`/api/file?${new URLSearchParams({ project: id, path })}`);
+  if (res.status === 400) throw new Error((await res.text()).trim() || 'the backend refused the path');
+  if (!res.ok) throw Object.assign(new Error(`/api/file: ${res.status}`), { status: res.status });
+  return res.json();
+}
 
 // ---------- connection ----------
 
@@ -74,7 +86,11 @@ async function refreshStatus() {
     const projects = app.status.projects ?? [];
     app.projectId ??= projects[0]?.id ?? null;
     // A page that opens in the middle of a turn still offers "Stop the turn".
-    for (const p of projects) chatOf(p.id).busy = p.busy;
+    for (const p of projects) {
+      const chat = chatOf(p.id);
+      chat.busy = p.busy;
+      for (const g of chat.proposals) g.draw();
+    }
     renderChatState();
     $('project-box').hidden = projects.length < 2;
     $('project').replaceChildren(...projects.map((p) => h('option', { value: p.id, selected: p.id === app.projectId ? true : null }, p.id === '.' ? 'this repo' : p.id)));
@@ -87,7 +103,9 @@ async function refreshStatus() {
 }
 
 function onServer(m) {
+  if (m.type === 'bench') return bench.add(m.line);
   if (m.type === 'error') return addChat('error', m.message);
+  if (m.type === 'files' || m.type === 'check') return onApplied(m);
   if (m.type !== 'agent' || !m.event) return;
   const id = m.project ?? app.projectId;
   const chat = chatOf(id);
@@ -100,6 +118,25 @@ function onServer(m) {
   // the turn ends, or when a tool of the shown stage passed. So a person who reads it is not disturbed.
   if (m.event.type === 'turn_end') loadProject();
   else if (m.event.type === 'tool_result' && m.event.ok) loadProject({ panel: before.calls[m.event.id]?.stage === app.shown });
+}
+
+// An Apply wrote files (`files`), and the backend runs slop check on them (`check`). Every browser gets
+// these, also one that did not press Apply.
+function onApplied(m) {
+  const id = m.project ?? app.projectId;
+  const chat = chatOf(id);
+  const before = chat.results;
+  chat.results = reduceResults(before, m);
+  if (m.type === 'files') {
+    const files = Array.isArray(m.files) ? m.files : [];
+    for (const g of chat.proposals) g.onFiles(files);
+    if (files.length > 0) addChat('system', `Written: ${files.map((f) => f.path).join(', ')}`, id);
+  } else if (m.state === 'running') addChat('system', 'slop check runs on the files on disk…', id);
+  else if (m.state === 'done') appendChat(checkEntry(m), id);
+  if (id !== app.projectId) return;
+  if (chat.results !== before) renderRail();
+  // The spec panel shows these files.
+  if (m.type === 'files') loadProject();
 }
 
 // ---------- stages ----------
@@ -157,7 +194,14 @@ const flasher = createFlasher({
   imageUrl: (node) => `/api/flash/image?${new URLSearchParams({ node, ...(app.projectId ? { project: app.projectId } : {}) })}`,
 });
 
+// The bench log lives across redraws of the LARP panel. Commands go through the WebSocket.
+const bench = createBenchView({
+  send: (cmd) => app.link.request({ type: 'bench_cmd', cmd }),
+  load: async () => (await app.link.request({ type: 'bench_log' })).lines,
+});
+
 const LOADERS = {
+  larp: () => bench.show(app.status.bench),
   async diagram() {
     const list = await api('/api/diagrams');
     const v = list.length ? await viz() : null;
@@ -207,12 +251,35 @@ async function renderPanel() {
 
 // ---------- chat ----------
 
-function addChat(kind, text, id = app.projectId) {
+function appendChat(li, id = app.projectId) {
   const { log } = chatOf(id);
-  const li = h('li', { class: `msg ${kind}` }, h('p', {}, text));
   log.append(li);
   log.scrollTop = log.scrollHeight;
   return li;
+}
+
+function addChat(kind, text, id = app.projectId) {
+  return appendChat(h('li', { class: `msg ${kind}` }, h('p', {}, text)), id);
+}
+
+// A text of the agent with file proposals: the words stay chat messages, each file becomes a card with
+// its diff and an Apply button. The page writes nothing by itself.
+function addProposals(parts, id) {
+  const chat = chatOf(id);
+  const group = createProposalGroup({
+    loadFile: (path) => loadFile(id, path),
+    apply: (files) => app.link.request({ type: 'apply', files, project: id }),
+    busy: () => chat.busy,
+  });
+  const last = parts.findLastIndex((p) => p.kind === 'file');
+  parts.forEach((p, i) => {
+    if (p.kind === 'text') addChat('agent', p.text, id);
+    else appendChat(group.add(p), id);
+    // "Apply all" sits right under the last card, above any words that follow.
+    const all = i === last ? group.finish() : null;
+    if (all) appendChat(all, id);
+  });
+  chat.proposals.push(group);
 }
 
 function renderChatState() {
@@ -230,9 +297,12 @@ function renderChatState() {
 function onAgent(e, id) {
   const chat = chatOf(id);
   switch (e.type) {
-    case 'text':
-      addChat('agent', e.text, id);
+    case 'text': {
+      const parts = parseProposals(e.text);
+      if (parts.some((p) => p.kind === 'file')) addProposals(parts, id);
+      else addChat('agent', e.text, id);
       break;
+    }
     case 'tool_call': {
       const name = e.server ? `${e.server} ${e.tool}` : e.tool;
       const args = Object.keys(e.input ?? {}).length ? JSON.stringify(e.input) : '';
@@ -262,12 +332,15 @@ function onAgent(e, id) {
     case 'reset':
       chat.log.replaceChildren();
       chat.calls.clear();
+      chat.proposals = [];
       chat.busy = false;
       addChat('system', 'A new chat. The agent has forgotten the last one.', id);
       break;
     default:
       break;
   }
+  // Apply waits for the end of a turn.
+  if (e.type === 'turn_start' || e.type === 'turn_end') for (const g of chat.proposals) g.draw();
   if (id === app.projectId) renderChatState();
 }
 
