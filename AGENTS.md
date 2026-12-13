@@ -501,6 +501,8 @@ Every other line is free-text ESP-IDF log output. The server ignores it.
 - `t` is bench uptime in milliseconds.
 - `act` is one of `fwd`, `drop`, `delay`, `dup`, `reorder`.
 - `plant` comes every 100 ms. It holds the true levels.
+- Line limits: the bench reads `@C` command lines into a 256-byte buffer (at most 255 bytes before `\n`, stripping a trailing `\r`); longer lines are dropped with a warning and get no `ack`. The host drops any incoming serial log line longer than 4096 bytes without a `\n`, discarding the rest up to the next `\n`.
+- HELLO bind rule: first sender wins. The bench binds each node id to the first MAC that sends `HELLO` for it and accepts frames for that id only from the bound MAC (frames from other MACs are dropped with `act` `drop`). A `HELLO` from another MAC for an already-bound id is ignored until the bound MAC has been silent for more than 10 s (`REBIND_SILENCE_US`); after that, the bench rebinds the id to the new MAC, deletes the old peer if no other node id uses it, and resets that node's sequence tracker.
 
 The server sends commands on the same port. Command lines start with `@C `:
 
@@ -512,13 +514,26 @@ The server sends commands on the same port. Command lines start with `@C `:
 @C {"id":16,"cmd":"fault","kind":"power","node":"tank","on":true}
 ```
 
-- Every command has an `id`. The bench answers each command with one `ack` line.
+- Every command carries an integer `id` in `0..2^32-1`. The bench answers every `@C` line with a readable integer `id` with exactly one `ack` (`"ok":false` on bad JSON, unknown `cmd`, or invalid arguments). A line with no readable integer `id` gets no `ack`.
 - LARP waits for the ack before the next step.
-- Fault kinds: `node_down`, `stuck_pump`, `drop`, `delay`, `dup`, `reorder`, `power`.
+- Fault command schema: `@C {"id":<u32>,"cmd":"fault","kind":"<kind>","node":"<node>","on":true|false}` (omit `"node"` when not scoping to one node). Every fault is deterministic; none uses random numbers.
+- Fault kinds: `node_down`, `stuck_pump`, `drop`, `delay`, `dup`, `reorder`, `power`. `on` is boolean.
+- `node` scoping: `node` is required for `node_down` (any node name from `slop.toml`: `tank`, `cistern`, `controller`) and `power` (`tank` or `cistern` only); optional for `drop`, `delay`, `dup`, `reorder` (when present, matches frames from or to that node; when omitted, applies to every node); and rejected (`ok` false) for `stuck_pump`. Bench id `4` (`bench`) never matches a node on its own.
+- On success, `fault` prints `@L {"t":...,"ev":"fault","kind":"<kind>",...,"on":true|false}` before the `ack`, repeating `node` only when the command included it.
+- Network fault precedence when several faults match: `node_down` and `drop` first (checked together in one bitmask check, producing `drop`), then `delay`, then `reorder`, then `dup`, otherwise `fwd`.
+- Frame applicability: network faults (`drop`, `delay`, `reorder`, `dup`) apply only to `LEVEL`, `PUMP_CMD`, and `PUMP_STATE`. They do not apply to `STATE` or `HELLO` frames; only `node_down` drops `STATE` and `HELLO` (`act` `drop`). `SIM` stands for the physical world and never goes through any fault, not even `node_down`.
+- The `act` of a `msg` line is decided when the frame arrives; delayed or reordered frames emit no second `msg` line when released.
+- `node_down`: drops every frame from the node and every network frame to it (`act` `drop`), including `HELLO` and `STATE`, while bench bookkeeping (`last_heard`, learning on `HELLO`, and sequence tracking) still runs.
+- `drop`: drops every matching frame (`act` `drop`).
+- `delay`: holds every matching frame for 500 ms (`FAULT_DELAY_MS`) in a 16-slot ring (`HOLD_LEN`), then sends it (`act` `delay`). When the ring is full, the arriving frame is dropped and its `act` is `drop`.
+- `reorder`: holds one matching frame per destination (`act` `reorder`) and sends it right after the next matching frame to the same destination (the overtaking frame gets `act` `fwd`, or `drop` if delivery fails). A held frame is released anyway after at most 2000 ms (`FAULT_REORDER_MAX_HOLD_MS`) or when `reorder` no longer applies to that `(src, dst)` pair.
+- `dup`: sends every matching frame twice (`act` `dup`, or `drop` if the first send fails).
+- `stuck_pump`: holds the pump relay (channel 3) in its current state, ignoring `PUMP_CMD` and its timeout until released; on release, the next plant tick sets the relay from the last fresh `PUMP_CMD`. Not a network fault.
 - The pump relay is channel 3. Channels 1 and 2 feed the 5 V of the tank and the cistern through their NC contacts (`POWER_RELAY_*` in `firmware/bench/main/relays.h`, schematic in `hardware/bench_rig/`). Relay on opens the feed.
 - `power` needs `node` `tank` or `cistern`. `on` true switches that node's feed relay on, so the node loses power and sends nothing. `on` false switches it off, and the node boots again in its init state. `clear` restores power to every node and prints one `fault` event per node, with `node`. A failed relay write acks `ok` false, and `clear` then prints events only for the nodes it restored. Only the `power` fault drives channels 1 and 2: `@C relay` on channel 1 or 2 acks `ok` false. A bench reboot switches every relay off, so it restores every node's power without a `fault` event.
-- `relay` on channel 3 lasts at most one plant tick (100 ms). The plant output drives channel 3 every tick, so a manual `@C relay` with `ch` 3 holds only while `stuck_pump` is on. Other channels keep what `@C relay` sets.
-- `plant` sets the true levels. It keeps the rest of the plant state, including the last PUMP_CMD and its age.
+- `clear` turns off every active fault and emits one `fault` event (`"on":false`, no `node`) per non-power fault kind that was active, plus one `fault` event with `node` per node whose `power` feed was restored.
+- `relay` takes integer `ch` in `1..8` and boolean `on`. `relay` on channel 3 lasts at most one plant tick (100 ms). The plant output drives channel 3 every tick, so a manual `@C relay` with `ch` 3 holds only while `stuck_pump` is on. Other channels keep what `@C relay` sets.
+- `plant` takes integer `tank` and `cistern` in `0..1000` (permille; boot values are 500 and 500) and sets the true levels. It keeps the rest of the plant state, including the last PUMP_CMD and its age.
 
 ### Serial OTA
 
@@ -677,7 +692,6 @@ Answer a question in the item issue that touches it, then remove it here.
 2. The web check must verify the Ed25519 signature, not only the hashes. [C, D]
 3. `now_ms` is a 32-bit millisecond counter. It wraps after 24.8 days. [A, B]
 4. HELLO and OTA frames have no authentication. [B, C]
-5. Do network faults (`drop`, `delay`, `dup`, `reorder`) apply to `STATE` frames? [C]
 6. The spec restarts a node on the next tick. A real board needs 1 s or more. [A, C]
 7. Tank and cistern send `STATE` only on change, so LARP compares only the controller. [B, C]
 8. The tank PCB pins IO3 and IO4 need a check on the real board. [C]
