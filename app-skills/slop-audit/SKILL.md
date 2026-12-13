@@ -1,6 +1,6 @@
 ---
 name: slop-audit
-description: Find and fix a safety bug in an existing C, C++ or Rust firmware repo with SLOP. Use when the user points at firmware they did not write with SLOP and asks whether it is safe, or asks to audit it. It triages the code, models its current logic as a v1 spec, gets a counterexample trace, checks a fixed v2 spec and generates drop-in logic.
+description: Find and fix a safety bug in an existing C, C++ or Rust firmware repo with SLOP. The generated logic is C. Use when the user points at firmware they did not write with SLOP and asks whether it is safe, or asks to audit it. It triages the code, models its current logic as a v1 spec, gets a counterexample trace, checks a fixed v2 spec and generates drop-in logic.
 ---
 
 # SLOP audit
@@ -18,8 +18,8 @@ Write every spec with the `quint-spec` skill.
 ## 1. Triage
 
 Read the repo before you model anything.
-Use your file tools when you have them.
-If you have none, ask the user for the files, one at a time.
+The tools in `tools.json` cannot read files.
+Ask the user to paste each file you need, one file per message.
 
 Look for a discrete safety decision that drives an actuator:
 
@@ -61,12 +61,27 @@ State what holds the output in the failure state, with file and line.
 
 ## 3. Model the current logic (v1)
 
-Make a system folder, for example `quint/<system>/`, next to a `slop.toml` at
-the repo root.
+Work in a SLOP project that the app lists, with its own `slop.toml`.
+Never replace the `slop.toml` of another system.
+If no free project exists, ask the user to add one.
+Propose every file as the "Files" section of the `slop-pipeline` skill says.
+
+Put the specs in `quint/<system>/`.
 Use one node per board that decides, and one plant module for the physical
 part (temperature, voltage, level).
-Set each node `project` to a folder of its own, for example
-`slop/<node>`, so `generate` never writes into the firmware under audit.
+
+In `slop.toml`:
+
+- `spec` names the v2 system spec. Pass v1 with the `spec` parameter.
+- Set `lang = "c"` on every node. A C++ or Rust firmware can link the C
+  logic: `logic.h` has `extern "C"` guards.
+- `target` accepts only `esp32s3` and `esp32c3`. If the audited chip is
+  another one, use `esp32s3` and tell the user that it is a placeholder.
+- Set each node `project` to a folder of its own, for example `slop/<node>`.
+- Add the `[bench]` table with `module`, `target` and `project`, for example
+  `slop/bench`. `generate` writes the plant model there.
+
+These folders keep `generate` out of the firmware under audit.
 
 Copy the decision as it is, bug included.
 Do not fix anything in v1.
@@ -137,10 +152,10 @@ stops:
 Then:
 
 1. Call `check` on the v2 system spec. Expect `holds`.
-2. Call `trace` on v1 again if the user wants a fresh trace for the report.
-3. Call `generate`, then `generate_check`.
-4. Call `replay_host` with the v1 trace on the v2 node. The node must leave
+2. Call `generate`, then `generate_check`.
+3. Call `replay_host` with the v1 trace on the v2 node. The node must leave
    the counterexample.
+4. Do not call `build`. `slop/<node>` holds no ESP-IDF project.
 
 The generated logic is a drop-in for the decision only.
 The firmware keeps its drivers.
@@ -151,7 +166,7 @@ The glue makes no safety decision.
 
 Give the user:
 
-- the repo, the commit and the files you modelled
+- the repo, the commit and the files you modeled
 - the invariant, in plain words
 - the counterexample, step by step, each step with its source line
 - the v2 change, and the `check` result on v2
