@@ -9,6 +9,7 @@
 #include "slop_loop.h"
 #include "slop_msg.h"
 #include "slop_node.h"
+#include "slop_ota.h"
 #include "slop_seq.h"
 #include "ui.h"
 
@@ -166,6 +167,7 @@ void app_main(void)
         ui_init(&lcd);
     }
     slop_node_init(SLOP_ID_CONTROLLER);
+    slop_ota_start();
 
     static glue_t g;  // seq trackers and view: keep them off the main task stack
     ui_view_init(&g.view, SLOP_ID_CONTROLLER);

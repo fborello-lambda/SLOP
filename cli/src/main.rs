@@ -4,6 +4,7 @@ mod config;
 mod emu;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod exit;
+mod ota;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod proc;
 mod quint;
@@ -236,7 +237,18 @@ fn run(cli: &Cli) -> Result<()> {
         Cmd::Devices => Err(exit::not_implemented()),
         Cmd::Replay { .. } => Err(exit::not_implemented()),
         Cmd::Larp { .. } => Err(exit::not_implemented()),
-        Cmd::Ota { .. } => Err(exit::not_implemented()),
+        Cmd::Ota {
+            node,
+            port,
+            image,
+            log,
+        } => ota::command(
+            &config::Project::load(cli.config.as_deref())?,
+            node,
+            port,
+            image,
+            *log,
+        ),
         Cmd::Report { .. } => Err(exit::not_implemented()),
         Cmd::Mcp => Err(exit::not_implemented()),
     }
