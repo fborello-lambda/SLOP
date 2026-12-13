@@ -80,6 +80,7 @@ test('the projects come from SLOP_PROJECTS, each a folder of the repo with a slo
   assert.throws(() => readConfig({ env: { SLOP_PROJECTS: 'systems' }, root }), /"systems" has no slop\.toml/);
   assert.throws(() => readConfig({ env: { SLOP_PROJECTS: '., ./' }, root }), /listed twice/);
   assert.throws(() => readConfig({ env: { SLOP_PROJECTS: ' , ' }, root }), /names no folder/);
+  assert.deepEqual(readConfig({ env: { SLOP_PROJECTS: '' }, root }).projects, [{ id: '.', dir: root }], 'empty means not set');
 });
 
 test('the agent gets the tools of tools.json and every skill as its prompt', () => {

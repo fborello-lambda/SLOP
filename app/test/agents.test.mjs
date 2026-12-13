@@ -239,10 +239,10 @@ test('close() kills a turn whose processes ignore SIGTERM, grandchild included',
 });
 
 test('the agent gets only allowlisted environment variables', () => {
-  const env = { PATH: '/bin', HOME: '/h', LC_ALL: 'C', ANTHROPIC_API_KEY: 'k', IDF_PATH: '/idf', SLOP_BIN: '/s', AWS_SECRET_ACCESS_KEY: 'x', GITHUB_TOKEN: 'y' };
-  assert.deepEqual(Object.keys(agentEnv(env)).sort(), ['HOME', 'IDF_PATH', 'LC_ALL', 'PATH', 'SLOP_BIN']);
+  const env = { PATH: '/bin', HOME: '/h', LC_ALL: 'C', ANTHROPIC_API_KEY: 'k', IDF_PATH: '/idf', QUINT: '/q', SLOP_ANYTHING: 's', AWS_SECRET_ACCESS_KEY: 'x', GITHUB_TOKEN: 'y' };
+  assert.deepEqual(Object.keys(agentEnv(env)).sort(), ['HOME', 'IDF_PATH', 'LC_ALL', 'PATH', 'QUINT']);
   // The login of an agent CLI comes in only through its own adapter.
-  assert.deepEqual(Object.keys(agentEnv(env, createClaudeAdapter().envPrefixes)).sort(), ['ANTHROPIC_API_KEY', 'HOME', 'IDF_PATH', 'LC_ALL', 'PATH', 'SLOP_BIN']);
+  assert.deepEqual(Object.keys(agentEnv(env, createClaudeAdapter().envPrefixes)).sort(), ['ANTHROPIC_API_KEY', 'HOME', 'IDF_PATH', 'LC_ALL', 'PATH', 'QUINT']);
 });
 
 test('session rejects an empty or oversized message', async (t) => {
@@ -376,6 +376,11 @@ test('reset forgets the conversation of one project only, also in the middle of 
   assert.equal((await ended).ok, false);
   assert.deepEqual([hung.pool.busy('tank'), hung.pool.busy('heater')], [false, true]);
   assert.ok(hung.events.some((e) => e.project === 'tank' && e.type === 'error' && /the chat was reset/.test(e.message)));
+
+  // A shutdown ends every turn. A message that arrives after it starts no new one.
+  await hung.pool.close(100);
+  assert.equal(hung.pool.busy('heater'), false);
+  assert.throws(() => hung.pool.chat('tank', 'late'), /the app is shutting down/);
 });
 
 test('the hub routes chat, cancel and reset to the session of the project', async (t) => {

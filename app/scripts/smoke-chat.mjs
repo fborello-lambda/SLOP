@@ -29,7 +29,7 @@ ws.on('message', (data) => {
   const m = JSON.parse(data.toString());
   console.log(JSON.stringify(m));
   if (m.type === 'error' && m.req === 1) process.exit(1);
-  if (m.type === 'agent' && m.event.type === 'turn_end') {
+  if (m.type === 'agent' && m.event.type === 'turn_end' && (project === undefined || m.project === project)) {
     clearTimeout(timer);
     ws.close();
     process.exitCode = m.event.ok ? 0 : 1;

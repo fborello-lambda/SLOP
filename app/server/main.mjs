@@ -64,7 +64,10 @@ if (process.stdin.isTTY) {
 
 let closing = false;
 async function shutdown(code) {
-  if (closing) process.exit(1); // a second Ctrl-C does not wait
+  if (closing) {
+    pool?.killNow(); // a second Ctrl-C does not wait, and leaves no turn behind
+    process.exit(1);
+  }
   closing = true;
   prompt?.close();
   // SIGTERM for the process group of each turn, then SIGKILL for what is left.
@@ -72,9 +75,9 @@ async function shutdown(code) {
   await app.close();
   process.exit(code);
 }
-process.on('SIGINT', () => shutdown(0));
-process.on('SIGTERM', () => shutdown(0));
-// A crash must not leave an agent, slop mcp or a build running.
+// SIGHUP: the terminal closed. A turn runs in its own process group, so it would live on.
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => shutdown(0));
+// A crash must not leave an agent or slop mcp running.
 function crash(err) {
   console.error(err);
   pool?.killNow();

@@ -20,6 +20,7 @@ export const MCP_SERVER = 'slop';
  */
 export function createAgentPool({ projects, adapter, slopBin, work, systemPromptPath, allowedTools, onEvent, env, turnTimeoutMs }) {
   const sessions = new Map();
+  let closed = false;
 
   function project(id = projects[0].id) {
     const p = projects.find((x) => x.id === id);
@@ -55,6 +56,7 @@ export function createAgentPool({ projects, adapter, slopBin, work, systemPrompt
     chat(id, text) {
       const p = project(id);
       checkChatText(text);
+      if (closed) throw new Error('the app is shutting down');
       if (!sessions.has(p.id)) sessions.set(p.id, open(p));
       const session = sessions.get(p.id);
       if (session.busy) throw new Error('the agent is busy with the previous message');
@@ -70,8 +72,13 @@ export function createAgentPool({ projects, adapter, slopBin, work, systemPrompt
       if (session) await session.reset();
       else onEvent(p.id, { type: 'reset' });
     },
-    close: (graceMs) => Promise.all(all().map((s) => s.close(graceMs))),
+    /** For shutdown: ends every turn and takes no new message. */
+    close(graceMs) {
+      closed = true;
+      return Promise.all(all().map((s) => s.close(graceMs)));
+    },
     killNow() {
+      closed = true;
       for (const s of all()) s.killNow();
     },
   };

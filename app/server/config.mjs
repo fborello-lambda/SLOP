@@ -20,6 +20,7 @@ function wholeNumber(env, name, fallback, min, max) {
 // separated by commas. The first one is the default. A browser names a project by its id only.
 function readProjects(root, list) {
   const projects = [];
+  if (!list) list = undefined; // empty means not set
   for (const part of (list ?? '.').split(',').map((s) => s.trim()).filter(Boolean)) {
     const dir = resolve(root, part);
     const id = relative(root, dir).split(sep).join('/') || '.';

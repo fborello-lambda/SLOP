@@ -13,14 +13,15 @@ import { checkChatText } from './message.mjs';
 export const KILL_GRACE_MS = 2000;
 const MAX_STDOUT_LINE = 8 * 1024 * 1024;
 const STDERR_TAIL = 4 * 1024;
-// On POSIX each turn leads its own process group, so a kill also reaches what the agent started:
-// slop mcp, quint, idf.py.
+// On POSIX each turn leads its own process group, so a kill also reaches what the agent started in
+// that group, such as slop mcp. A tool that slop runs in a group of its own must end with slop.
 const GROUP = process.platform !== 'win32';
 
 // The agent CLI gets only these variables of the backend: what a shell needs, and what slop needs to
-// run quint, cargo and ESP-IDF. The adapter adds the prefixes of its own login. Other secrets stay out.
-const ENV_NAMES = new Set(['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'TERM', 'TMPDIR', 'TZ', 'JAVA_HOME', 'CARGO_HOME', 'RUSTUP_HOME', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy', 'OPENOCD_SCRIPTS', 'ESP_ROM_ELF_DIR']);
-const ENV_PREFIXES = ['LC_', 'XDG_', 'SLOP_', 'IDF_', 'ESP_IDF_'];
+// run quint, cargo, ESP-IDF and the emulator. The adapter adds the prefixes of its own login. Other
+// secrets stay out.
+const ENV_NAMES = new Set(['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'TERM', 'TMPDIR', 'TZ', 'JAVA_HOME', 'CARGO_HOME', 'RUSTUP_HOME', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy', 'OPENOCD_SCRIPTS', 'ESP_ROM_ELF_DIR', 'QUINT', 'ESP_EMU']);
+const ENV_PREFIXES = ['LC_', 'XDG_', 'IDF_', 'ESP_IDF_'];
 
 export function agentEnv(env, prefixes = []) {
   const allowed = [...ENV_PREFIXES, ...prefixes];
@@ -85,7 +86,7 @@ export function createAgentSession({
       if (settled) return;
       if (!failure) failure = reason;
       signal('SIGTERM');
-      clearTimeout(killTimer);
+      if (killTimer) return; // a second cancel does not give the turn more time
       killTimer = setTimeout(() => signal('SIGKILL'), graceMs);
       killTimer.unref();
     };
@@ -123,6 +124,7 @@ export function createAgentSession({
         finish(null);
       });
     } catch (err) {
+      signal('SIGKILL'); // the child may run already
       finish(`could not start the agent: ${err.message}`);
     }
     return promise;
