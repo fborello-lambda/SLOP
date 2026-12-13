@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::io::{self, Write as _};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitStatus, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -621,12 +621,29 @@ pub fn trace(
     }
 }
 
+/// The trace that `slop trace` writes for `spec` when `--out` is not given:
+/// `quint/traces/<folder of the spec>/<spec name>.itf.json`, where the folder is the
+/// one of the spec under the project, without a leading `quint/`. So
+/// `quint/tank_pump/system_v1.qnt` gives `quint/traces/tank_pump/system_v1.itf.json`,
+/// and two systems that both name their spec `system_v1.qnt` never share a file.
+/// A spec outside the project (an absolute path) has no such folder: its trace goes
+/// straight under `quint/traces/`.
 pub(crate) fn default_trace_path(spec: &Path) -> Result<PathBuf> {
     let stem = spec
         .file_stem()
         .context("the spec path has no file name")?
         .to_string_lossy();
-    Ok(Path::new(TRACE_DIR).join(format!("{stem}.itf.json")))
+    let mut dir = PathBuf::from(TRACE_DIR);
+    if spec.is_relative() {
+        let parent = spec.parent().unwrap_or(Path::new(""));
+        let parent = parent.strip_prefix("quint").unwrap_or(parent);
+        for part in parent.components() {
+            if let Component::Normal(name) = part {
+                dir.push(name);
+            }
+        }
+    }
+    Ok(dir.join(format!("{stem}.itf.json")))
 }
 
 pub(crate) fn resolve_cli_out(root: &Path, path: &Path) -> Result<PathBuf> {
@@ -762,6 +779,40 @@ pub fn remove_if_present(path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_trace_is_namespaced_by_the_folder_of_the_spec() {
+        let path = |spec: &str| default_trace_path(Path::new(spec)).unwrap();
+        assert_eq!(
+            path("quint/tank_pump/system_v1.qnt"),
+            Path::new("quint/traces/tank_pump/system_v1.itf.json")
+        );
+        // Two systems with one spec name never share a file.
+        assert_ne!(path("quint/a/system_v1.qnt"), path("quint/b/system_v1.qnt"));
+        // A deeper folder keeps its whole path, so `a/x` and `b/x` differ too.
+        assert_eq!(
+            path("quint/audits/bldc/system.qnt"),
+            Path::new("quint/traces/audits/bldc/system.itf.json")
+        );
+        // A spec outside `quint/` keeps its folder, a spec at the root has none.
+        assert_eq!(
+            path("specs/fence/system.qnt"),
+            Path::new("quint/traces/specs/fence/system.itf.json")
+        );
+        assert_eq!(
+            path("system.qnt"),
+            Path::new("quint/traces/system.itf.json")
+        );
+        assert_eq!(
+            path("quint/system.qnt"),
+            Path::new("quint/traces/system.itf.json")
+        );
+        // A spec outside the project is an absolute path: no folder is invented from it.
+        assert_eq!(
+            path("/somewhere/else/system_v1.qnt"),
+            Path::new("quint/traces/system_v1.itf.json")
+        );
+    }
 
     fn touch(path: &Path) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();

@@ -57,14 +57,14 @@ pub enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Write a trace that violates the invariant, and its LARP script, to quint/traces/
+    /// Write a trace that violates the invariant, and its LARP script, under quint/traces/<spec folder>/
     Trace {
         #[command(flatten)]
         run: RunArgs,
         /// Write only the LARP script of this ITF trace, from the spec that made it
         #[arg(long, value_name = "ITF", conflicts_with_all = ["max_samples", "max_steps", "seed", "out"])]
         itf: Option<PathBuf>,
-        /// Write the ITF trace to this path [default: quint/traces/<spec name>.itf.json]
+        /// Write the ITF trace to this path [default: quint/traces/<spec folder>/<spec name>.itf.json]
         #[arg(long, value_name = "FILE")]
         out: Option<PathBuf>,
         /// Print the verdict as one JSON object on stdout

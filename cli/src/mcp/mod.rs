@@ -53,7 +53,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use crate::config::Project;
-use crate::quint::{self, Outcome as Simulation, Quint, TRACE_DIR};
+use crate::quint::{self, Outcome as Simulation, Quint};
 use crate::{RunArgs, build, exit, generate, larp, replay, report as signed_report};
 
 /// Default time limit of one tool call. `build` of a clean project takes the longest.
@@ -194,7 +194,7 @@ struct BuildParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct ReplayParams {
-    /// ITF trace, relative to the project root, for example quint/traces/system_v1.itf.json
+    /// ITF trace, relative to the project root, for example quint/traces/tank_pump/system_v1.itf.json
     trace: String,
     /// A node from slop.toml
     node: String,
@@ -487,7 +487,7 @@ impl Server {
 
     #[tool(
         description = "Write a trace that violates the invariant (`slop trace`). Writes \
-        quint/traces/<spec stem>.itf.json and, when every node has a LARP binding, the LARP script \
+        quint/traces/<spec folder>/<spec stem>.itf.json and, when every node has a LARP binding, the LARP script \
         <spec stem>.larp.json next to it. Verdict: violated with the trace path; holds with isError \
         when the simulator found no violation, like the CLI."
     )]
@@ -908,12 +908,7 @@ fn rendered(
 
 /// The trace `slop trace` writes for `spec`, relative to the project root.
 fn trace_path(project: &Project, spec: Option<&Path>) -> Result<PathBuf> {
-    let spec = project.spec(spec)?;
-    let stem = spec
-        .file_stem()
-        .context("the spec path has no file name")?
-        .to_string_lossy();
-    Ok(Path::new(TRACE_DIR).join(format!("{stem}.itf.json")))
+    quint::default_trace_path(&project.spec(spec)?)
 }
 
 /// The verdict of a simulation that ran to the end, if `e` carries one.

@@ -130,7 +130,7 @@ fn trace_json_reports_violated_and_holds() {
     assert_eq!(v["command"], "trace");
     assert_eq!(v["verdict"], "violated");
     assert_eq!(v["exit_code"], 0);
-    assert_eq!(v["trace"], "quint/traces/system_v1.itf.json");
+    assert_eq!(v["trace"], "quint/traces/thermostat/system_v1.itf.json");
 
     // Holds -> ok: false, verdict: "holds", exit 1
     let holds = common::slop(
