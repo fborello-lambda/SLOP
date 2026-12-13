@@ -185,7 +185,9 @@ else {
   const served = [...server.matchAll(/#\[tool\(([\s\S]*?)\)\]\s*(?:pub\s+)?async fn ([a-z_0-9]+)/g)].map((m) => ({ name: m[2], stub: /Not available yet/.test(m[1]) }));
   const live = served.filter((t) => !t.stub);
   const dead = served.filter((t) => t.stub);
+  const marks = server.match(/#\[tool\(/g)?.length ?? 0;
   if (served.length === 0) fail(`${MCP}: no #[tool] found`);
+  else if (marks !== served.length) fail(`${MCP}: ${marks} #[tool] attributes, but ${served.length} of them sit right above an \`async fn\``);
   else {
     if (sorted(tools) !== sorted(live)) fail(`slop-pipeline/tools.json: tools must be the available tools of slop mcp: ${sorted(live)}`);
     if (sorted(stubs) !== sorted(dead)) fail(`slop-pipeline/tools.json: not_available must be the stub tools of slop mcp: ${sorted(dead) || "none"}`);

@@ -34,9 +34,10 @@ one per `ask_user` call, and wait for each answer.
   that the board may lack, then ask `stock_board_fit` again. This counts as a
   re-ask. After 2 re-asks, record the answer as "no, assumed" and say so in
   the decision.
-- An unanswered environment question takes the worst choice (outdoors in the
-  open, in sun, the widest temperature range the user gave, water jets) and is
-  marked as an assumption in the decision.
+- An unanswered environment question takes the harsh outdoor choice (outdoors
+  in the open, in sun, the widest temperature range the user gave, water jets)
+  and is marked as an assumption in the decision. Immersion is never assumed:
+  ask.
 
 The stock boards:
 
@@ -72,8 +73,8 @@ outputs.
 ## Limits
 
 - This stage picks boards and a case. It does not check a circuit. A custom
-  board is a KiCad project in `hardware/<node>/`. The user checks it on the
-  hardware stage of the app: you have no tool for it. KiCad rule checks find
-  rule errors. They do not find a wrong circuit idea.
+  board is a KiCad project in `hardware/<node>/`. The user checks it outside
+  this chat: you have no tool for it. KiCad rule checks find rule errors.
+  They do not find a wrong circuit idea.
 - RF design is out of scope. The stock boards use modules with certified
   antennas.

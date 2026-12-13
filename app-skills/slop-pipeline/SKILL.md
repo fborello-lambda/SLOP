@@ -104,9 +104,10 @@ Run them in this order.
    `replay_host` with the trace on each changed node.
 7. **Hand over.** You have no tool for the next steps: the proof, the
    hardware check, the boot in the emulator, the flash, the replay on the
-   boards, the update over serial and the signed report. The user runs them in
-   the app, on the stages hardware, build, flash, LARP, proof and report. Say
-   which stage comes next. Never state the result of a step you did not run.
+   boards, the update over serial and the signed report. The user runs them
+   outside this chat: on a stage of the app where it has one, else with the
+   `slop` command. Say which step comes next. Never state the result of a
+   step you did not run.
 
 Report every tool result in plain words: what passed, what failed and what it
 means. Quote the tool's error line when a step fails.

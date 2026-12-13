@@ -56,6 +56,9 @@ error that names the line.
 - No fault, test hook or debug switch in a node module. Faults live in the
   bench.
 
+The plant module follows the same rules, except that it needs no `mode` and
+no `now_ms`.
+
 [node_template.qnt](node_template.qnt) follows these rules. Start from it.
 
 ## Map answers to the spec

@@ -69,6 +69,8 @@ test("the app skills pass against this repo, and against a repo that has every p
 
 test("a tool name that differs from the MCP server is an error", () => {
   expectError(run({ breakIt: replaceIn("slop-pipeline/tools.json", '"name": "replay_host"', '"name": "replay"') }), "tools must be the available tools of slop mcp");
+  // A #[tool] that the parser cannot name must not pass as "no such tool".
+  expectError(run({ breakIt: (skills) => appendFileSync(join(skills, "../root/cli/src/mcp/mod.rs"), '    #[tool(description = "x")]\n    fn flash(&self) {}\n') }), "12 #\\[tool\\] attributes, but 11");
   // A stub of the server may not be offered to the agent as a tool that works.
   expectError(
     run({

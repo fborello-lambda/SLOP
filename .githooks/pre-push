@@ -42,8 +42,8 @@ for pkg in app landing-page; do
   fi
 done
 
-if has '^(app-skills/|cli/src/mcp/)' && [ -f app-skills/validate.test.mjs ]; then
-  if ! command -v node >/dev/null; then skip "app-skills: node not found"
+if has '^(app-skills/|cli/src/mcp/)'; then
+  if [ ! -x node_modules/.bin/quint ]; then skip "app-skills: run pnpm install"
   else node --test app-skills/validate.test.mjs || bad "app-skills"
   fi
 fi
