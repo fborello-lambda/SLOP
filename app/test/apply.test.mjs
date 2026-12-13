@@ -319,15 +319,24 @@ test('runSlopCheck runs `slop check` of the project and reports its exit code', 
   // child, so it does not race the shell start, and only then ends the check.
   const pidFile = join(base, 'pid');
   const group = runSlopCheck({ slopBin: fake('hang-child', `sleep 60 &\necho $! > ${pidFile}\nwait`), dir });
-  for (let i = 0; i < 500 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 20));
-  assert.ok(existsSync(pidFile), 'the script started its child');
-  // `echo` creates the file before it writes: wait for the digits.
-  for (let i = 0; i < 500 && !/^\d+\s*$/.test(readFileSync(pidFile, 'utf8')); i++) await new Promise((r) => setTimeout(r, 20));
-  const pid = Number(readFileSync(pidFile, 'utf8'));
-  assert.ok(pid > 0, 'the pid was written');
-  group.stop('the test ends the check');
-  // If the child outlived the check it would hold the pipes open and the promise would never settle.
-  const ended = await Promise.race([group.promise, new Promise((r) => setTimeout(() => r('hung'), 5000))]);
+  let ended;
+  let pid;
+  let giveUp;
+  try {
+    for (let i = 0; i < 500 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(existsSync(pidFile), 'the script started its child');
+    // `echo` creates the file before it writes: wait for the digits.
+    for (let i = 0; i < 500 && !/^\d+\s*$/.test(readFileSync(pidFile, 'utf8')); i++) await new Promise((r) => setTimeout(r, 20));
+    pid = Number(readFileSync(pidFile, 'utf8'));
+    assert.ok(pid > 0, 'the pid was written');
+    group.stop('the test ends the check');
+    // If the child outlived the check it would hold the pipes open and the promise would never settle.
+    ended = await Promise.race([group.promise, new Promise((r) => { giveUp = setTimeout(() => r('hung'), 5000); })]);
+  } finally {
+    // Whatever happened above, no script and no `sleep 60` stays behind to hold the runner open.
+    clearTimeout(giveUp);
+    group.kill();
+  }
   assert.notEqual(ended, 'hung', 'ending the check also ends its child, so the check settles');
   assert.deepEqual(ended, { ok: null, code: null, text: 'the test ends the check. It gave no verdict.' });
   const alive = () => {
