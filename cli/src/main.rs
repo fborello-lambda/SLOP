@@ -1,3 +1,4 @@
+mod build;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod config;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
@@ -199,7 +200,16 @@ fn run(cli: &Cli) -> Result<()> {
         Cmd::Prove { .. } => Err(exit::not_implemented()),
         Cmd::Hw { .. } => Err(exit::not_implemented()),
         Cmd::Gen { .. } => Err(exit::not_implemented()),
-        Cmd::Build { .. } => Err(exit::not_implemented()),
+        Cmd::Build { target, json } => build::command(
+            &config::Project::load(cli.config.as_deref())?,
+            cli.spec.as_deref(),
+            target,
+            if *json {
+                build::Output::Json
+            } else {
+                build::Output::Text
+            },
+        ),
         Cmd::Emu { .. } => Err(exit::not_implemented()),
         Cmd::Devices => Err(exit::not_implemented()),
         Cmd::Replay { .. } => Err(exit::not_implemented()),
