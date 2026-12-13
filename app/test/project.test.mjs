@@ -54,7 +54,8 @@ test('every stage but the chat has a status from disk', async (t) => {
   });
   const stages = await p.get('/api/stages');
   for (const s of STAGES.filter((x) => x.id !== 'chat')) assert.ok(stages[s.id]?.status, `${s.id} has a status`);
-  assert.equal(stages.report.status, 'notyet');
+  assert.equal(stages.report.status, 'todo', 'no node has a signed report yet');
+  assert.equal(stages.report.note, '0 of 1 reports signed, signature and board not checked until you run the check');
   assert.equal(stages.flash.status, 'todo', 'no node has a build yet');
   assert.equal(stages.spec.status, 'ondisk');
   assert.equal(stages.diagram.status, 'sample', 'the reference diagram is marked, not passed off as generated');
@@ -80,6 +81,12 @@ test('every stage but the chat has a status from disk', async (t) => {
   ]);
 });
 
+test('a signed report on disk shows the Report stage on disk, never as checked', async (t) => {
+  const p = project(t, { 'slop.toml': TOML, 'out/tank/report.json': '{}' });
+  const stages = await p.get('/api/stages');
+  assert.equal(stages.report.status, 'ondisk');
+  assert.match(stages.report.note, /1 of 1 reports signed, signature and board not checked/);
+});
 test('a project without slop.toml still has a status for every stage', async (t) => {
   const p = project(t, {});
   const stages = await p.get('/api/stages');

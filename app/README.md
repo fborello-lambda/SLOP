@@ -110,7 +110,7 @@ Rules of the backend (`server/files.mjs`, `server/apply.mjs`):
 ## Stages
 
 The page lists every stage of the pipeline in one rail: chat, diagram, spec, logic, hardware, build, flash, LARP, proof and report.
-Every stage always shows a status. A stage with no backend yet says "not yet" and names its issue.
+Every stage always shows a status. A stage with no backend yet says "not yet" and names its issue. Every stage has a backend now.
 
 - A status comes from two places: what the backend finds on disk (`/api/stages`) and the results of the agent's `slop` tool calls in this chat. A new result turns the later results stale.
 - "on disk" means only that the files exist. The page does not compare generated logic, a build or a proof with the spec on disk.
@@ -120,6 +120,10 @@ Every stage always shows a status. A stage with no backend yet says "not yet" an
 - The hardware stage shows the SVG files of `out/hardware/<node>/` and the `hardware_sha256` of `out/<node>/manifest.json`.
 - The proof stage shows `spec`, `scope`, `result` and `beta` of `out/proof.json` as the file gives them. Its status is "proved" or "not proved", from `result`.
 - The flash stage flashes a node from Chrome or Edge over Web Serial with esptool-js. It reads `merged.file`, `merged.offset`, `merged.size` and `merged.md5` of `out/<node>/manifest.json`, checks the chip against the node's `target`, writes the image and compares `flashMd5sum` with `merged.md5`. It never offers the bench: the backend holds the bench port, so the bench is flashed with `idf.py`. A node with the same chip as the bench asks the person to confirm the board by its MAC. The backend never opens a serial port; a person picks the port in the browser.
+- The report stage checks the signed report of a node, `out/<node>/report.json`, against its board. The backend serves the report and the public key (`signing.pub`, from `SLOP_KEY_DIR`, then `XDG_CONFIG_HOME/slop`, then `~/.config/slop`) and checks nothing. The page does the checks, with Web Crypto and esptool-js:
+  - **Signature:** Ed25519 over the canonical JSON, and `key_id` must name the public key. A browser without Ed25519 gives "not checked", never a pass.
+  - **Board:** the chip ID (base MAC), the app slot that boots, and the MD5 of `firmware_size` bytes of that slot. The slot comes from the partition table at `0x8000` and the two `otadata` entries, by the rules of the ESP-IDF bootloader: the entry with the higher valid sequence wins and the slot is `(seq - 1) % number of OTA slots`. Without a valid entry the factory app runs, or else `ota_0`. An entry that is `PENDING_VERIFY` is reported: the next boot rolls back.
+  - **Colour:** green needs every check to pass. Any failed check is red, also a signed `fail` verdict. Anything that was not checked is "unverified". "Check the signature" runs without a board. Connecting resets the board, and the page only reads the flash.
 - A diagram is drawn in the browser from a DOT file. Links, event handlers and scripts are removed from the drawing.
 - On a phone the page has one column: the rail picks the chat or one stage. On a wide screen the chat stays next to the stage.
 
