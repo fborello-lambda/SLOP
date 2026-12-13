@@ -279,12 +279,38 @@ pub(super) fn is_constant(def: &Def) -> bool {
         )
 }
 
-fn global_ref(def: &Def) -> String {
+pub(super) fn global_ref(def: &Def) -> String {
     if is_constant(def) {
         format!("q_{}", def.name)
     } else {
         format!("q_{}()", def.name)
     }
+}
+
+pub(super) fn cmp_op(op: Cmp) -> &'static str {
+    match op {
+        Cmp::Lt => "<",
+        Cmp::Le => "<=",
+        Cmp::Gt => ">",
+        Cmp::Ge => ">=",
+        Cmp::Eq => "==",
+        Cmp::Ne => "!=",
+    }
+}
+
+pub(super) fn logic_op(is_and: bool) -> (&'static str, &'static str) {
+    if is_and {
+        (" && ", "true")
+    } else {
+        (" || ", "false")
+    }
+}
+
+pub(super) fn needs_member_parens(base: &Expr) -> bool {
+    !matches!(
+        base.kind,
+        Kind::Local(_) | Kind::Global(_) | Kind::Call(..) | Kind::Field(..)
+    )
 }
 
 /// Definitions that `init` and `step` reach. A `val` binding that nothing
@@ -577,9 +603,10 @@ impl Writer<'_> {
 
     fn member_base(&mut self, base: &Expr) -> String {
         let text = self.expr(base);
-        match base.kind {
-            Kind::Local(_) | Kind::Global(_) | Kind::Call(..) | Kind::Field(..) => text,
-            _ => format!("({text})"),
+        if needs_member_parens(base) {
+            format!("({text})")
+        } else {
+            text
         }
     }
 
@@ -617,27 +644,11 @@ impl Writer<'_> {
                 format!("{name}({}, {})", strip_parens(&a), strip_parens(&b))
             }
             Kind::Cmp(op, a, b) => {
-                let op = match op {
-                    Cmp::Lt => "<",
-                    Cmp::Le => "<=",
-                    Cmp::Gt => ">",
-                    Cmp::Ge => ">=",
-                    Cmp::Eq => "==",
-                    Cmp::Ne => "!=",
-                };
+                let op = cmp_op(*op);
                 format!("({} {op} {})", self.expr(a), self.expr(b))
             }
             Kind::And(items) | Kind::Or(items) => {
-                let op = if matches!(expr.kind, Kind::And(_)) {
-                    " && "
-                } else {
-                    " || "
-                };
-                let empty = if matches!(expr.kind, Kind::And(_)) {
-                    "true"
-                } else {
-                    "false"
-                };
+                let (op, empty) = logic_op(matches!(expr.kind, Kind::And(_)));
                 if items.is_empty() {
                     return empty.to_string();
                 }

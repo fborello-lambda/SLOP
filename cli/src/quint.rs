@@ -6,16 +6,27 @@ use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Output};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
 
 use crate::RunArgs;
 use crate::config::{Project, QuintSettings};
 use crate::exit;
+use crate::generate;
+use crate::json_out::JsonVerdict;
 
 const BIN: &str = if cfg!(windows) { "quint.cmd" } else { "quint" };
 const INSTALL_HINT: &str = "Run `pnpm install` at the repo root, or set QUINT to the quint binary";
 pub const TRACE_DIR: &str = "quint/traces";
+
+static QUIET_STDOUT: AtomicBool = AtomicBool::new(false);
+
+/// Redirects forwarded Quint stdout to stderr for the remainder of the process
+/// (used by `--json` commands that delegate through helpers like `larp::script`).
+pub fn set_quiet_stdout(quiet: bool) {
+    QUIET_STDOUT.store(quiet, Ordering::Relaxed);
+}
 
 /// The simulator ran to the end, with the verdict the command did not want:
 /// `slop check` found a violation, or `slop trace` found none. `slop` exits with 1.
@@ -73,6 +84,7 @@ pub enum VeilOutcome {
 pub struct Quint {
     program: PathBuf,
     root: PathBuf,
+    quiet_stdout: bool,
 }
 
 impl Quint {
@@ -82,7 +94,15 @@ impl Quint {
         Ok(Self {
             program,
             root: root.to_path_buf(),
+            quiet_stdout: QUIET_STDOUT.load(Ordering::Relaxed),
         })
+    }
+
+    /// Redirects forwarded Quint stdout to stderr so `--json` stdout stays a
+    /// single valid JSON object.
+    pub fn with_quiet_stdout(mut self, quiet: bool) -> Self {
+        self.quiet_stdout = quiet;
+        self
     }
 
     pub fn typecheck(&self, spec: &Path, verbose: bool) -> Result<()> {
@@ -147,18 +167,18 @@ impl Quint {
         let output = self.run_captured(args)?;
         if output.status.success() {
             if options.verbose {
-                forward_output(&output);
+                self.forward_output(&output);
             }
             Ok(Outcome::Holds)
         } else if itf_path.is_file() && is_invariant_violation(&output.stderr) {
             if options.verbose {
-                forward_output(&output);
+                self.forward_output(&output);
             }
             Ok(Outcome::Violated)
         } else {
             // Do not leave a runtime-error trace behind as if it were a violation.
             let _ = remove_if_present(&itf_path);
-            forward_output(&output);
+            self.forward_output(&output);
             Err(exit::child_failed(
                 output.status.code(),
                 format!(
@@ -198,7 +218,7 @@ impl Quint {
         }
         log_command(&args);
         let output = self.run_captured(args)?;
-        forward_output(&output);
+        self.forward_output(&output);
         Ok(classify_veil_output(
             output.status.success(),
             output.status.code(),
@@ -215,22 +235,41 @@ impl Quint {
     ) -> Result<()> {
         let (status, captured) = self.run_step(args, verbose)?;
         if status.success() {
+            if verbose && let Some(output) = captured {
+                self.forward_output(&output);
+            }
             return Ok(());
         }
         if let Some(output) = captured {
-            forward_output(&output);
+            self.forward_output(&output);
         }
         Err(exit::child_failed(status.code(), message()))
     }
 
     fn run_step(&self, args: Vec<OsString>, verbose: bool) -> Result<(ExitStatus, Option<Output>)> {
-        if verbose {
+        if verbose && !self.quiet_stdout {
             let status = self.run_streaming(args)?;
             Ok((status, None))
         } else {
+            if verbose {
+                log_command(&args);
+            }
             let output = self.run_captured(args)?;
             let status = output.status;
             Ok((status, Some(output)))
+        }
+    }
+
+    fn forward_output(&self, output: &Output) {
+        if self.quiet_stdout {
+            let _ = io::stderr().write_all(&output.stdout);
+            let _ = io::stderr().write_all(&output.stderr);
+            let _ = io::stderr().flush();
+        } else {
+            let _ = io::stdout().write_all(&output.stdout);
+            let _ = io::stdout().flush();
+            let _ = io::stderr().write_all(&output.stderr);
+            let _ = io::stderr().flush();
         }
     }
 
@@ -266,12 +305,36 @@ pub fn run_check(
     spec_override: Option<&Path>,
     args: &RunArgs,
     verbose: bool,
+    json: bool,
 ) -> Result<()> {
-    let project = Project::load(config)?;
-    let spec = project.spec(spec_override)?;
-    let quint = Quint::find(&project.root)?;
-    let settings = args.settings(project.manifest.quint);
-    check(&project, &quint, &spec, settings, args.seed, verbose)
+    let mut spec_label = None;
+    let mut invariant = None;
+    let result = (|| -> Result<()> {
+        let project = Project::load(config)?;
+        invariant = Some(project.manifest.invariant.clone());
+        let spec = project.spec(spec_override)?;
+        spec_label = Some(generate::slash(&spec));
+        let quint = Quint::find(&project.root)?.with_quiet_stdout(json);
+        let settings = args.settings(project.manifest.quint);
+        check(&project, &quint, &spec, settings, args.seed, verbose)
+    })();
+    if json {
+        let payload = match &result {
+            Ok(()) => JsonVerdict::ok("check", "holds"),
+            Err(err)
+                if err
+                    .downcast_ref::<Verdict>()
+                    .is_some_and(|v| v.outcome == Outcome::Violated) =>
+            {
+                JsonVerdict::fail("check", "violated", err)
+            }
+            Err(err) => JsonVerdict::fail("check", "error", err),
+        }
+        .spec(spec_label)
+        .invariant(invariant);
+        payload.print();
+    }
+    result
 }
 
 /// Runs `typecheck`, optional `test`, and `run --invariant` for one spec.
@@ -356,13 +419,7 @@ pub fn trace(
             validate_out_path(path)?;
             path.to_path_buf()
         }
-        None => {
-            let stem = spec
-                .file_stem()
-                .context("the spec path has no file name")?
-                .to_string_lossy();
-            Path::new(TRACE_DIR).join(format!("{stem}.itf.json"))
-        }
+        None => default_trace_path(spec)?,
     };
     let itf_abs = project.root.join(&itf);
     if itf_abs.is_dir() {
@@ -416,7 +473,15 @@ pub fn trace(
     }
 }
 
-fn resolve_cli_out(root: &Path, path: &Path) -> Result<PathBuf> {
+pub(crate) fn default_trace_path(spec: &Path) -> Result<PathBuf> {
+    let stem = spec
+        .file_stem()
+        .context("the spec path has no file name")?
+        .to_string_lossy();
+    Ok(Path::new(TRACE_DIR).join(format!("{stem}.itf.json")))
+}
+
+pub(crate) fn resolve_cli_out(root: &Path, path: &Path) -> Result<PathBuf> {
     validate_out_path(path)?;
     let abs = if path.is_absolute() {
         path.to_path_buf()
@@ -460,13 +525,6 @@ fn normalize_itf(path: &Path) -> Result<String> {
         meta.remove("timestamp");
     }
     Ok(serde_json::to_string(&json)? + "\n")
-}
-
-fn forward_output(output: &Output) {
-    let _ = io::stdout().write_all(&output.stdout);
-    let _ = io::stdout().flush();
-    let _ = io::stderr().write_all(&output.stderr);
-    let _ = io::stderr().flush();
 }
 
 /// Order: the QUINT variable, then `node_modules/.bin` in `root` or a parent, then PATH.

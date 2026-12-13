@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use common::{FIXTURE, REPO, copy_dir, require_quint, skip_tool_tests, slop, text};
+use common::{FIXTURE, GUARD, REPO, copy_dir, require_quint, skip_tool_tests, slop, text};
 
 /// Fails the test if no C compiler is available, unless tool tests are skipped.
 fn require_cc() -> bool {
@@ -380,7 +380,8 @@ fn replay_host_never_guesses_an_input_that_decides_the_verdict() {
         "heater",
         "quint/thermostat/system_v2.qnt",
     );
-    assert!(!out.status.success(), "{}", text(&out));
+    // No verdict, not a failure: the logic was never judged.
+    assert_eq!(out.status.code(), Some(3), "{}", text(&out));
     assert!(
         text(&out).contains("depends on the input(s) temp"),
         "{}",
@@ -458,4 +459,217 @@ fn replay_host_exits_3_on_power_return_restart() {
 
     let out = replay(repo, &quint, &path, "tank", "quint/tank_pump/system_v2.qnt");
     assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+}
+
+/// The guard reads `door` from a system variable and `cmd` from a `nondet`
+/// pick, both sum types. Replay reads both from the trace.
+#[test]
+fn replay_host_binds_inputs_from_system_variables_and_picks() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    if !require_cc() {
+        return;
+    }
+    let project = tempfile::tempdir().unwrap();
+    copy_dir(Path::new(GUARD), project.path());
+    let out = slop(
+        project.path(),
+        &quint,
+        &["trace", "--spec", "quint/guard/system_v1.qnt"],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let trace = project.path().join("quint/traces/system_v1.itf.json");
+
+    let v1 = replay(
+        project.path(),
+        &quint,
+        &trace,
+        "guard",
+        "quint/guard/system_v1.qnt",
+    );
+    assert_eq!(v1.status.code(), Some(1), "{}", text(&v1));
+    assert!(
+        text(&v1).contains("the logic reproduces the violation"),
+        "{}",
+        text(&v1)
+    );
+
+    let v2 = replay(
+        project.path(),
+        &quint,
+        &trace,
+        "guard",
+        "quint/guard/system_v2.qnt",
+    );
+    assert!(v2.status.success(), "{}", text(&v2));
+    assert!(text(&v2).contains("PASS"), "{}", text(&v2));
+}
+
+#[test]
+fn replay_host_names_a_sum_type_input_it_cannot_bind_and_exits_3() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    if !require_cc() {
+        return;
+    }
+    let project = tempfile::tempdir().unwrap();
+    copy_dir(Path::new(GUARD), project.path());
+    let out = slop(
+        project.path(),
+        &quint,
+        &["trace", "--spec", "quint/guard/system_v1.qnt"],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let trace = project.path().join("quint/traces/system_v1.itf.json");
+    // `cmd` is now an expression: neither a variable nor a pick.
+    let system = project.path().join("quint/guard/system_v2.qnt");
+    let source = fs::read_to_string(&system)
+        .unwrap()
+        .replace("cmd: cmd }", "cmd: if (t > 0) cmd else G::Halt }");
+    fs::write(&system, source).unwrap();
+
+    let out = replay(
+        project.path(),
+        &quint,
+        &trace,
+        "guard",
+        "quint/guard/system_v2.qnt",
+    );
+    assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+    assert!(text(&out).contains("input `cmd`"), "{}", text(&out));
+}
+
+/// Writes the guard trace of `spec` in a copy of the guard fixture.
+fn guard_trace(quint: &Path, spec: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+    let project = tempfile::tempdir().unwrap();
+    copy_dir(Path::new(GUARD), project.path());
+    let out = slop(project.path(), quint, &["trace", "--spec", spec]);
+    assert!(out.status.success(), "{}", text(&out));
+    let name = Path::new(spec).file_stem().unwrap().to_str().unwrap();
+    let trace = project.path().join(format!("quint/traces/{name}.itf.json"));
+    (project, trace)
+}
+
+/// `command` binds `nondet cmd`; `tick` passes the system variable `cmd` and
+/// clears it. Replay must read the variable before the tick: a pick of
+/// another action, or the variable after the tick, gives the wrong verdict.
+#[test]
+fn replay_host_reads_a_variable_that_a_pick_of_another_action_shares_a_name_with() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    if !require_cc() {
+        return;
+    }
+    let (project, trace) = guard_trace(&quint, "quint/guard/system_latch_v1.qnt");
+    let v1 = replay(
+        project.path(),
+        &quint,
+        &trace,
+        "guard",
+        "quint/guard/system_latch_v1.qnt",
+    );
+    assert_eq!(v1.status.code(), Some(1), "{}", text(&v1));
+    assert!(
+        text(&v1).contains("the logic reproduces the violation"),
+        "{}",
+        text(&v1)
+    );
+    let v2 = replay(
+        project.path(),
+        &quint,
+        &trace,
+        "guard",
+        "quint/guard/system_latch_v2.qnt",
+    );
+    assert!(v2.status.success(), "{}", text(&v2));
+}
+
+/// A helper's parameter `door` hides the system variable `door`. Replay must
+/// not read the variable: it names the input and exits 3.
+#[test]
+fn replay_host_does_not_read_a_variable_that_a_parameter_hides() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    if !require_cc() {
+        return;
+    }
+    let (project, trace) = guard_trace(&quint, "quint/guard/system_v1.qnt");
+    let out = replay(
+        project.path(),
+        &quint,
+        &trace,
+        "guard",
+        "quint/guard/system_param.qnt",
+    );
+    assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+    assert!(text(&out).contains("input `door`"), "{}", text(&out));
+    assert!(text(&out).contains("action `tick`"), "{}", text(&out));
+}
+
+/// A `val door` in the action hides the system variable `door`.
+#[test]
+fn replay_host_does_not_read_a_variable_that_a_val_hides() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    if !require_cc() {
+        return;
+    }
+    let (project, trace) = guard_trace(&quint, "quint/guard/system_v1.qnt");
+    let system = project.path().join("quint/guard/system_v2.qnt");
+    // The `val` scope ends before `door' = door`: Quint mixes up a primed
+    // variable with a local of the same name in scope.
+    let source = fs::read_to_string(&system).unwrap().replace(
+        "val r = G::step(guard, { now_ms: t, door: door, cmd: cmd })",
+        "val r = { val door = G::Closed G::step(guard, { now_ms: t, door: door, cmd: cmd }) }",
+    );
+    fs::write(&system, source).unwrap();
+    let out = replay(
+        project.path(),
+        &quint,
+        &trace,
+        "guard",
+        "quint/guard/system_v2.qnt",
+    );
+    assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+    assert!(text(&out).contains("input `door`"), "{}", text(&out));
+}
+
+/// A pick whose value is not a variant of the input type has no verdict.
+#[test]
+fn replay_host_exits_3_on_a_pick_that_does_not_fit_the_input() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    if !require_cc() {
+        return;
+    }
+    let (project, trace) = guard_trace(&quint, "quint/guard/system_v1.qnt");
+    let mut itf: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&trace).unwrap()).unwrap();
+    let mut tampered = false;
+    for state in itf["states"].as_array_mut().unwrap() {
+        let pick = &mut state["mbt::nondetPicks"]["cmd"];
+        if pick["tag"] == "Some" {
+            pick["value"]["tag"] = "Jog".into();
+            tampered = true;
+        }
+    }
+    assert!(tampered);
+    fs::write(&trace, serde_json::to_string(&itf).unwrap()).unwrap();
+    let out = replay(
+        project.path(),
+        &quint,
+        &trace,
+        "guard",
+        "quint/guard/system_v2.qnt",
+    );
+    assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+    let text = text(&out);
+    assert!(text.contains("input `cmd`"), "{text}");
+    assert!(text.contains("`Jog` is not a variant"), "{text}");
 }

@@ -30,8 +30,8 @@
 //! ([`Restart`]): the spec restarts the node in its init state, and the
 //! harness cannot restart the logic.
 //!
-//! Supports C nodes (`logic.c`/`logic.h`, built with `cc`). Rust nodes come
-//! with the Rust emitter in A10.
+//! Supports C nodes (`logic.c`/`logic.h`, built with `cc`) and Rust nodes
+//! (`logic.rs`, built with `rustc`).
 //!
 //! Why not the `quint-connect` crate: its runner always generates fresh
 //! traces with `quint run` from PATH, and its trace reader is private. It
@@ -44,10 +44,12 @@ pub(crate) mod itf;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::config::{Lang, Project};
+use crate::exit;
 use crate::generate;
+use crate::json_out::JsonVerdict;
 use crate::quint::Quint;
 use harness::{Harness, Leaf, LeafType, Val};
 use itf::Trace;
@@ -57,11 +59,60 @@ pub fn run_cli(
     spec_override: Option<&Path>,
     trace: &Path,
     node: &str,
+    json: bool,
 ) -> Result<()> {
-    let project = Project::load(config)?;
-    let spec = project.spec(spec_override)?;
-    let quint = Quint::find(&project.root)?;
-    host(&project, &quint, &spec, trace, node)
+    let mut spec_label = None;
+    let outcome = (|| -> Result<HostOutcome> {
+        let project = Project::load(config)?;
+        let spec = project.spec(spec_override)?;
+        spec_label = Some(generate::slash(&spec));
+        let quint = Quint::find(&project.root)?.with_quiet_stdout(json);
+        host_inner(&project, &quint, &spec, trace, node, json)
+    })();
+    if json {
+        let trace_label = generate::slash(trace);
+        let payload = match &outcome {
+            Ok(out) => match (&out.verdict, &out.result) {
+                (Verdict::Leaves { step }, Ok(())) => JsonVerdict::ok("replay host", "pass")
+                    .field("steps", json!(out.steps))
+                    .field("divergence_step", json!(step)),
+                (Verdict::Matches, Ok(())) => {
+                    JsonVerdict::ok("replay host", "pass").field("steps", json!(out.steps))
+                }
+                (Verdict::Unchanged, Ok(())) => {
+                    JsonVerdict::ok("replay host", "not_involved").field("steps", json!(out.steps))
+                }
+                (Verdict::Reproduces, Err(err)) => {
+                    JsonVerdict::fail("replay host", "fail", err).field("steps", json!(out.steps))
+                }
+                (Verdict::Differs { step }, Err(err)) => {
+                    JsonVerdict::fail("replay host", "fail", err)
+                        .field("steps", json!(out.steps))
+                        .field("divergence_step", json!(step))
+                }
+                (_, Err(err)) => JsonVerdict::fail("replay host", "error", err),
+                (_, Ok(())) => JsonVerdict::ok("replay host", "pass"),
+            },
+            Err(err) if exit::code(err) == exit::Code::NoVerdict => {
+                JsonVerdict::fail("replay host", "no_verdict", err)
+            }
+            Err(err) => JsonVerdict::fail("replay host", "error", err),
+        }
+        .spec(spec_label)
+        .field("node", json!(node))
+        .field("trace", json!(trace_label));
+        payload.print();
+    }
+    match outcome {
+        Ok(out) => out.result,
+        Err(err) => Err(err),
+    }
+}
+
+struct HostOutcome {
+    verdict: Verdict,
+    steps: usize,
+    result: Result<()>,
 }
 
 /// The replay ran, and the node logic failed the trace. `slop` exits with 1.
@@ -98,7 +149,19 @@ impl std::fmt::Display for Restart {
 
 impl std::error::Error for Restart {}
 
+#[allow(dead_code)] // Used by `slop mcp` (D6).
 pub fn host(project: &Project, quint: &Quint, spec: &Path, trace: &Path, node: &str) -> Result<()> {
+    host_inner(project, quint, spec, trace, node, false)?.result
+}
+
+fn host_inner(
+    project: &Project,
+    quint: &Quint,
+    spec: &Path,
+    trace: &Path,
+    node: &str,
+    quiet_stdout: bool,
+) -> Result<HostOutcome> {
     let manifest = &project.manifest;
     let Some(entry) = manifest.nodes.iter().find(|n| n.name == node) else {
         let names: Vec<&str> = manifest.nodes.iter().map(|n| n.name.as_str()).collect();
@@ -119,30 +182,39 @@ pub fn host(project: &Project, quint: &Quint, spec: &Path, trace: &Path, node: &
     let logic = replay(project, quint, spec, node, entry.lang, &trace)?;
     let source_logic = match &source {
         Some((name, path)) if !same_spec => Some(own_logic(
-            project, quint, node, entry.lang, &trace, name, path,
+            project,
+            quint,
+            node,
+            entry.lang,
+            &trace,
+            name,
+            path,
+            quiet_stdout,
         )?),
         _ => None,
     };
     let same_logic = source_logic.is_some_and(|own| own.code == logic.code);
 
     let last = trace.states.len() - 1;
-    println!("node `{node}` ({lang}), logic from {}", spec.display());
-    println!(
-        "trace {}: {last} steps, {}",
-        trace_path.display(),
-        match &source {
-            Some((name, _)) => format!("a counterexample from {name}"),
-            None => "no violation".to_string(),
-        }
-    );
-    if !logic.unmatched.is_empty() {
+    if !quiet_stdout {
+        println!("node `{node}` ({lang}), logic from {}", spec.display());
         println!(
-            "not compared: output {} has no variable in the trace",
-            logic.unmatched.join(", ")
+            "trace {}: {last} steps, {}",
+            trace_path.display(),
+            match &source {
+                Some((name, _)) => format!("a counterexample from {name}"),
+                None => "no violation".to_string(),
+            }
         );
-    }
-    if let Some((k, fields)) = &logic.divergence {
-        print_difference(&trace, *k, fields);
+        if !logic.unmatched.is_empty() {
+            println!(
+                "not compared: output {} has no variable in the trace",
+                logic.unmatched.join(", ")
+            );
+        }
+        if let Some((k, fields)) = &logic.divergence {
+            print_difference(&trace, *k, fields);
+        }
     }
     let failed = |why: String| -> Result<()> {
         Err(Fails(format!(
@@ -151,43 +223,61 @@ pub fn host(project: &Project, quint: &Quint, spec: &Path, trace: &Path, node: &
         ))
         .into())
     };
-    match verdict(
+    let v = verdict(
         trace.violation,
         same_spec,
         same_logic,
         logic.divergence.as_ref().map(|d| d.0),
-    ) {
+    );
+    let result = match &v {
         Verdict::Bug { step } => bail!(
             "the `{node}` logic differs from the trace of its own spec at step {step}. \
              The generator or the input rules in cli/src/replay/binding.rs are wrong"
         ),
         Verdict::Leaves { step } => {
-            println!(
-                "PASS: the logic leaves the counterexample at step {step}, before the violation at step {last}"
-            );
+            if !quiet_stdout {
+                println!(
+                    "PASS: the logic leaves the counterexample at step {step}, before the violation at step {last}"
+                );
+            }
             Ok(())
         }
         Verdict::Unchanged => {
-            println!(
-                "NOT INVOLVED: the node logic is the same in both specs, so this counterexample cannot judge it"
-            );
+            if !quiet_stdout {
+                println!(
+                    "NOT INVOLVED: the node logic is the same in both specs, so this counterexample cannot judge it"
+                );
+            }
             Ok(())
         }
         Verdict::Reproduces => {
-            println!("FAIL: the logic follows the counterexample to the violation at step {last}");
+            if !quiet_stdout {
+                println!(
+                    "FAIL: the logic follows the counterexample to the violation at step {last}"
+                );
+            }
             failed(format!(
                 ": the logic reproduces the violation at step {last}"
             ))
         }
         Verdict::Differs { step } => {
-            println!("FAIL: the logic differs from the trace at step {step}");
+            if !quiet_stdout {
+                println!("FAIL: the logic differs from the trace at step {step}");
+            }
             failed(format!(" at step {step}"))
         }
         Verdict::Matches => {
-            println!("PASS: the logic matches all {last} steps");
+            if !quiet_stdout {
+                println!("PASS: the logic matches all {last} steps");
+            }
             Ok(())
         }
-    }
+    };
+    Ok(HostOutcome {
+        verdict: v,
+        steps: last,
+        result,
+    })
 }
 
 /// The first step where the `node` logic of `spec` differs from `trace`, the
@@ -219,6 +309,7 @@ fn own_spec(project: &Project, trace: &Trace, label: &str) -> Result<Option<(Str
 /// The logic of the trace's own spec must follow the whole trace, or the
 /// input rules or the generator are wrong. Without that check a bug would
 /// read as PASS.
+#[allow(clippy::too_many_arguments)]
 fn own_logic(
     project: &Project,
     quint: &Quint,
@@ -227,10 +318,13 @@ fn own_logic(
     trace: &Trace,
     name: &str,
     path: &Path,
+    quiet_stdout: bool,
 ) -> Result<Replayed> {
     let own = replay(project, quint, path, node, lang, trace)?;
     if let Some((k, fields)) = &own.divergence {
-        print_difference(trace, *k, fields);
+        if !quiet_stdout {
+            print_difference(trace, *k, fields);
+        }
         bail!(
             "the `{node}` logic of {name}, the spec of the trace, differs from the trace at step {k}. \
              The generator or the input rules in cli/src/replay/binding.rs are wrong"
@@ -255,7 +349,7 @@ pub(crate) fn divergence(
         .map(|n| n.lang)
         .ok_or_else(|| anyhow!("no node `{node}` in slop.toml"))?;
     if let Some((name, path)) = own_spec(project, trace, "of the LARP script")? {
-        own_logic(project, quint, node, lang, trace, &name, &path)?;
+        own_logic(project, quint, node, lang, trace, &name, &path, false)?;
     }
     let logic = replay(project, quint, spec, node, lang, trace)?;
     if let Some((k, fields)) = &logic.divergence {
@@ -404,11 +498,16 @@ fn replay(
         match &divergence {
             None => divergence = Some(found),
             Some(first) if *first == found => {}
-            Some(_) => bail!(
-                "the verdict for node `{node}` depends on the input(s) {}, which neither the \
-                 trace nor the system spec gives. Replay cannot judge this node",
-                binding.unknown.join(", ")
-            ),
+            Some(_) => {
+                return Err(crate::exit::error(
+                    crate::exit::Code::NoVerdict,
+                    format!(
+                        "the verdict for node `{node}` depends on the input(s) {}, which neither \
+                         the trace nor the system spec gives. Replay cannot judge this node",
+                        binding.unknown.join(", ")
+                    ),
+                ));
+            }
         }
     }
     let divergence = divergence.unwrap_or(None);

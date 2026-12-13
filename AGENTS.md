@@ -14,8 +14,8 @@ It works for any agent. Do not rely on features of one vendor.
 
 Four slices build this repo in parallel. See [Work in parallel](#work-in-parallel).
 A directory that does not exist yet comes with the GitHub issue that owns it.
-The commands below show the full interface. These run today: `slop check`, `slop trace`, `slop gen`, `slop build`, `slop emu`, `slop devices`, `slop replay`, `slop ota` and `slop prove` (beta).
-These are still stubs: `slop hw check`, `slop larp`, `slop report` and `slop mcp`.
+The commands below show the full interface. These run today: `slop check`, `slop trace`, `slop gen`, `slop build`, `slop emu`, `slop devices`, `slop replay`, `slop larp`, `slop ota`, `slop report` and `slop prove` (beta).
+These are still stubs: `slop hw check` and `slop mcp`.
 The landing page is live at <https://slop.from.ar>. See `landing-page/README.md`.
 `slop trace` writes the ITF trace and its LARP script.
 `slop larp` replays the script on the boards.
@@ -46,6 +46,7 @@ A missing command or stub exits non-zero with `not implemented yet`.
 8. Never commit a secret. This includes the signing key and Wi-Fi credentials.
 9. Do not install tools system-wide without the maintainer's approval. Prefer project dependencies.
 10. Pipeline code calls the `slop` CLI or the MCP tools. It never calls one agent vendor's SDK directly.
+11. Every audit result on another repo, refuted and model-only ones included, gets one SLOP stamp v1 in the format of [fborello-lambda/SLOP#98](https://github.com/fborello-lambda/SLOP/issues/98). Post it there as one comment per target before anything goes upstream, and edit that comment to update it. Only a `CONFIRMED` stamp, or a `LATENT` one worded as a defensive fix, goes upstream, after an independent refuter in a clean context and a person's OK. The upstream post credits SLOP with a link to this repo, includes the stamp and does not lead with the Quint model.
 
 ## Repo layout
 
@@ -329,6 +330,34 @@ Defined once in `cli/src/exit.rs` (`exit::Code`):
 | `3` | `Code::NoVerdict` | Outcome could not be decided: `slop larp` incomplete/setup error, `slop replay host` node restart, `slop ota` state unknown after `END`, or `slop prove` skipped because Lean/Veil is not available. |
 | `<n>` | `Code::Child(n)` | Non-zero exit code forwarded from a child tool such as `quint` or `idf.py` (`0` maps to `1`). |
 
+### JSON output
+
+`slop check`, `slop trace`, `slop gen` and `slop replay host` accept `--json`.
+With `--json`, each command prints one JSON object to stdout on both success and failure, keeps human logs on stderr, and exits with the same code.
+
+Common verdict envelope:
+
+```json
+{
+  "ok": true,
+  "command": "check",
+  "verdict": "holds",
+  "exit_code": 0,
+  "spec": "quint/tank_pump/system_v2.qnt",
+  "invariant": "safe",
+  "message": "..."
+}
+```
+
+- `ok`: `true` iff `exit_code == 0`.
+- `command`: `"check"`, `"trace"`, `"gen"`, or `"replay host"`.
+- `verdict`:
+  - `check`: `"holds"` (`ok: true`), `"violated"` (`ok: false`), `"error"` (`ok: false`).
+  - `trace`: `"violated"` (`ok: true`, adds `trace` and optional `script`), `"holds"` (`ok: false`), `"written"` (`--itf`, `ok: true`, adds `trace` and `script`), `"error"` (`ok: false`).
+  - `gen`: `"written"` (`ok: true`, adds `check: false`, `files`, `diagrams`), `"fresh"` (`--check`, `ok: true`, adds `check: true`, `files`), `"stale"` (`--check`, `ok: false`, adds `check: true`, `stale`), `"error"` (`ok: false`). Optional `node` when `--node` is passed.
+  - `replay host`: `"pass"` (`ok: true`), `"not_involved"` (`ok: true`), `"fail"` (`ok: false`), `"no_verdict"` (`ok: false`, `exit_code: 3`), `"error"` (`ok: false`). Always includes `node` and `trace`; adds `steps` and optional `divergence_step` when replay ran.
+- `spec`, `invariant`, and `message` are omitted when not applicable.
+
 `slop trace` passes `--seed` from `[quint]` in `slop.toml` (default `1`) and strips wall-clock metadata so repeated runs write the same ITF trace byte for byte. `--out <file>` overrides the output path. `slop trace --itf <trace>` writes only the script of a committed trace.
 
 `slop larp <script or trace> --bench <port>`:
@@ -566,6 +595,15 @@ The server sends commands on the same port. Command lines start with `@C `:
 - `clear` turns off every active fault and emits one `fault` event (`"on":false`, no `node`) per non-power fault kind that was active, plus one `fault` event with `node` per node whose `power` feed was restored. It also resets the plant state to `init` (dropping any pending `PUMP_CMD`) and answers with its `ack` carrying bench uptime `t`, so LARP does not rely on a port-open reset.
 - `relay` takes integer `ch` in `1..8` and boolean `on`. `relay` on channel 3 lasts at most one plant tick (100 ms). The plant output drives channel 3 every tick, so a manual `@C relay` with `ch` 3 holds only while `stuck_pump` is on. Other channels keep what `@C relay` sets.
 - `plant` takes integer `tank` and `cistern` in `0..1000` (permille; boot values are 500 and 500) and sets the true levels. It keeps the rest of the plant state, including the last PUMP_CMD and its age.
+- Spec action to `@C` command mapping in LARP scripts:
+
+| Spec action (`mbt::actionTaken`) | Bench `@C` command | Notes |
+| --- | --- | --- |
+| `set_plant` | `@C {"id":...,"cmd":"plant","tank":...,"cistern":...}` | Establishes spec time `0` (`ack.t`). |
+| `fault_on` | `@C {"id":...,"cmd":"fault","kind":...,"node":...,"on":true}` | `node` omitted for global faults. |
+| `fault_off` | `@C {"id":...,"cmd":"fault","kind":...,"node":...,"on":false}` | `node` omitted for global faults. |
+| `tick` | none | Advances spec time by one fixed `tick_ms`. |
+| any other action | unbound (none) | Listed in `unbound_actions` with its step index; `slop larp` reports `no_verdict` (exit 3) if run on a bench. |
 
 ### Serial OTA
 
@@ -644,6 +682,16 @@ The server signs one JSON object per board. Keys are sorted. No extra whitespace
 | `traces` | List of `{ id, result, steps, divergence }`. `result` is `pass` or `fail`. |
 | `verdict` | `pass` only if every trace passes. |
 | `key_id`, `signature` | Ed25519 signature over the canonical JSON. |
+
+Each LARP run maps its named outcome to the report `result` and CLI exit code in one table:
+
+| Outcome | Meaning | Report `result` | Exit code |
+| --- | --- | --- | --- |
+| `reproduces_bug` | Counterexample trace: boards followed the trace to the end. | `fail` | `1` |
+| `leaves_trace` | Counterexample trace: boards left the trace within one tick of the host-replay divergence step and on the node host replay names. | `pass` | `0` |
+| `matches` | Non-counterexample trace: boards followed the trace to the end. | `pass` | `0` |
+| `differs` | Boards diverged from a non-counterexample trace, or diverged from a counterexample at a different step or on a different node than host replay. | `fail` | `1` |
+| `no_verdict` | Run incomplete, bench/setup error, zero compared fields, or compared step ratio below 50%. | none | `3` |
 
 The web app checks a report against the board:
 
@@ -725,9 +773,7 @@ Answer a question in the item issue that touches it, then remove it here.
 3. `now_ms` is a 32-bit millisecond counter. It wraps after 24.8 days. [A, B]
 4. HELLO and OTA frames have no authentication. [B, C]
 6. The spec restarts a node on the next tick. A real board needs 1 s or more. [A, C]
-7. Tank and cistern send `STATE` only on change, so LARP compares only the controller. [B, C]
 8. The tank PCB pins IO3 and IO4 need a check on the real board. [C]
-10. "PASS" means the boards leave the counterexample. It does not mean "the system is fixed". [C]
 
 ## Commits and pull requests
 
@@ -805,4 +851,8 @@ Keep these true in docs and in the UI:
 - Time on the boards is an int32 in milliseconds and wraps after about 24.8 days. The spec keeps every age it compares within that range: the plant forgets a stale PUMP_CMD, so a wrapped age cannot revive it.
 - The spec models a power cut and restart of the tank and the cistern (`power`). It does not model a restart of the controller or the bench.
 - In the spec a node whose power returns reports on the next tick. A real node must boot and hear a bench HELLO first, about 1 s or more. A LARP step right after power returns has this known timing gap. `slop replay host` gives no verdict on such a trace (exit code 3): it cannot restart the node logic.
+- `slop replay host` reads each node input from the first source that applies, per action that calls `step`: `now_ms`, a literal in the call, a `nondet` pick of the step, a system variable (its value before the step), then a node state field with the same name and type.
+- A pick or a system variable wins over a node state field with the same name. A `val`, a `nondet` or a parameter that hides a system variable is not that variable.
+- When the verdict depends on any other input, replay names the input and gives no verdict (exit code 3). A sum-type input of that kind, and a pick or a variable that does not fit its input, stop at once with exit code 3.
+- For such an unknown int or bool input, replay tries a few sample values. A verdict that holds for all of them is a sample, not a proof.
 - The spec holds reorder and delay frames more simply than the bench. A held frame goes out after its hold time. The delay queue has no size limit.
