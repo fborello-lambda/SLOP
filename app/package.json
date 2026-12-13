@@ -7,7 +7,9 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "node -e \"console.error('not implemented yet: #36'); process.exit(1)\""
+    "dev": "node server/main.mjs",
+    "start": "node server/main.mjs",
+    "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {
     "@viz-js/viz": "3.32.0",
