@@ -100,3 +100,18 @@ test("a shell block is an error: the chat agent runs no shell", () => {
 test("the name of an agent vendor is an error: the skills work for any agent", () => {
   expectError(run({ breakIt: (skills) => appendFileSync(join(skills, "hardware-intake/SKILL.md"), "\nAsk Codex for the board.\n") }), "names an agent vendor or product");
 });
+
+test("plugin manifest and .mcp.json reference app-skills and slop mcp without duplicating skills", () => {
+  const plugin = JSON.parse(readFileSync(join(repo, ".claude-plugin/plugin.json"), "utf8"));
+  const marketplace = JSON.parse(readFileSync(join(repo, ".claude-plugin/marketplace.json"), "utf8"));
+  const mcp = JSON.parse(readFileSync(join(repo, ".mcp.json"), "utf8"));
+
+  assert.equal(plugin.name, "slop");
+  assert.equal(plugin.skills, "./app-skills");
+  assert.equal(plugin.mcpServers, "./.mcp.json");
+  assert.equal(existsSync(join(repo, plugin.skills)), true);
+  assert.equal(existsSync(join(repo, plugin.mcpServers)), true);
+  assert.equal(marketplace.plugins[0].name, "slop");
+  assert.equal(marketplace.plugins[0].source, "./");
+  assert.deepEqual(mcp.mcpServers.slop, { command: "slop", args: ["mcp"] });
+});

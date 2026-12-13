@@ -1,12 +1,20 @@
 {
   "name": "slop",
   "version": "0.1.0",
-  "description": "Spec, Logic, Observe, Prove: turn a Quint safety spec into firmware logic and verify it on real hardware via MCP and guided skills.",
+  "description": "Spec, Logic, Observe, Prove: formally check Quint safety specs, generate C/Rust firmware logic, replay traces, and audit embedded firmware.",
   "author": {
     "name": "SLOP contributors"
   },
   "repository": "https://github.com/fborello-lambda/SLOP",
   "license": "MIT",
+  "keywords": [
+    "quint",
+    "formal-verification",
+    "firmware",
+    "esp32",
+    "safety",
+    "mcp"
+  ],
   "skills": "./app-skills",
   "mcpServers": "./.mcp.json"
 }
