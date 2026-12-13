@@ -1,0 +1,20 @@
+Executing action: all (aliases: build)
+Running ninja in directory /repo/firmware/tank/build
+[1/5] Building C object esp-idf/logic/CMakeFiles/__idf_logic.dir/logic.c.obj
+FAILED: esp-idf/logic/CMakeFiles/__idf_logic.dir/logic.c.obj
+/repo/firmware/tank/components/logic/logic.c: In function 'logic_step':
+/repo/firmware/tank/components/logic/logic.c:12:5: error: 'x' undeclared (first use in this function)
+   12 |     x = 1;
+      |     ^
+/repo/firmware/tank/components/logic/logic.c:12:5: error: 'x' undeclared (first use in this function)
+/repo/firmware/tank/components/logic/logic.c:14:1: warning: control reaches end of non-void function [-Wreturn-type]
+/repo/my firmware/tank/main/main.c:3:10: fatal error: logic.h: No such file or directory
+/opt/ld: main.c.obj: in function `app_main':
+main.c:20:(.text.app_main+0x8): undefined reference to `logic_step'
+/opt/ld: slop_tank.elf section `.iram0.text' will not fit in region `iram0_0_seg'
+/opt/ld: region `iram0_0_seg' overflowed by 1024 bytes
+collect2: error: ld returned 1 exit status
+CMake Error at CMakeLists.txt:4 (project):
+  Something went wrong.
+ninja: build stopped: subcommand failed.
+ninja failed with exit code 1, output of the command is in the /repo/firmware/tank/build/log/idf_py_stderr_output_1234 and /repo/firmware/tank/build/log/idf_py_stdout_output_1234
