@@ -1,0 +1,207 @@
+{
+ "#meta": {
+  "note": "Trimmed from quint test --out-itf of powerCutRestartsNodeTest and powerCutRestartsCisternTest in quint/tank_pump/system_v2.qnt (Quint 0.35.0). Only now_ms, plant and faults are kept, verbatim. Per node: cut (power on), still cut one tick later, power back."
+ },
+ "states": {
+  "tank": [
+   {
+    "now_ms": {
+     "#bigint": "1000"
+    },
+    "plant": {
+     "cistern": {
+      "#bigint": "980"
+     },
+     "cmd_at_ms": {
+      "#bigint": "1000"
+     },
+     "cmd_on": true,
+     "mode": {
+      "tag": "Pumping",
+      "value": {
+       "#tup": []
+      }
+     },
+     "tank": {
+      "#bigint": "320"
+     }
+    },
+    "faults": {
+     "#set": [
+      {
+       "tag": "Power",
+       "value": {
+        "tag": "Tank",
+        "value": {
+         "#tup": []
+        }
+       }
+      }
+     ]
+    }
+   },
+   {
+    "now_ms": {
+     "#bigint": "1100"
+    },
+    "plant": {
+     "cistern": {
+      "#bigint": "978"
+     },
+     "cmd_at_ms": {
+      "#bigint": "1100"
+     },
+     "cmd_on": true,
+     "mode": {
+      "tag": "Pumping",
+      "value": {
+       "#tup": []
+      }
+     },
+     "tank": {
+      "#bigint": "322"
+     }
+    },
+    "faults": {
+     "#set": [
+      {
+       "tag": "Power",
+       "value": {
+        "tag": "Tank",
+        "value": {
+         "#tup": []
+        }
+       }
+      }
+     ]
+    }
+   },
+   {
+    "now_ms": {
+     "#bigint": "2000"
+    },
+    "plant": {
+     "cistern": {
+      "#bigint": "960"
+     },
+     "cmd_at_ms": {
+      "#bigint": "2000"
+     },
+     "cmd_on": true,
+     "mode": {
+      "tag": "Pumping",
+      "value": {
+       "#tup": []
+      }
+     },
+     "tank": {
+      "#bigint": "340"
+     }
+    },
+    "faults": {
+     "#set": []
+    }
+   }
+  ],
+  "cistern": [
+   {
+    "now_ms": {
+     "#bigint": "1000"
+    },
+    "plant": {
+     "cistern": {
+      "#bigint": "980"
+     },
+     "cmd_at_ms": {
+      "#bigint": "1000"
+     },
+     "cmd_on": true,
+     "mode": {
+      "tag": "Pumping",
+      "value": {
+       "#tup": []
+      }
+     },
+     "tank": {
+      "#bigint": "320"
+     }
+    },
+    "faults": {
+     "#set": [
+      {
+       "tag": "Power",
+       "value": {
+        "tag": "Cistern",
+        "value": {
+         "#tup": []
+        }
+       }
+      }
+     ]
+    }
+   },
+   {
+    "now_ms": {
+     "#bigint": "1100"
+    },
+    "plant": {
+     "cistern": {
+      "#bigint": "978"
+     },
+     "cmd_at_ms": {
+      "#bigint": "1100"
+     },
+     "cmd_on": true,
+     "mode": {
+      "tag": "Pumping",
+      "value": {
+       "#tup": []
+      }
+     },
+     "tank": {
+      "#bigint": "322"
+     }
+    },
+    "faults": {
+     "#set": [
+      {
+       "tag": "Power",
+       "value": {
+        "tag": "Cistern",
+        "value": {
+         "#tup": []
+        }
+       }
+      }
+     ]
+    }
+   },
+   {
+    "now_ms": {
+     "#bigint": "2000"
+    },
+    "plant": {
+     "cistern": {
+      "#bigint": "960"
+     },
+     "cmd_at_ms": {
+      "#bigint": "2000"
+     },
+     "cmd_on": true,
+     "mode": {
+      "tag": "Pumping",
+      "value": {
+       "#tup": []
+      }
+     },
+     "tank": {
+      "#bigint": "340"
+     }
+    },
+    "faults": {
+     "#set": []
+    }
+   }
+  ]
+ }
+}
