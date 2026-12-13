@@ -72,6 +72,7 @@ Every stage always shows a status. A stage with no backend yet says "not yet" an
 - The diagram stage shows reference diagrams of the demo, marked as such, until `slop gen` writes `out/gen/*.dot`.
 - The hardware stage shows the SVG files of `out/hardware/<node>/` and the `hardware_sha256` of `out/<node>/manifest.json`.
 - The proof stage shows `spec`, `scope`, `result` and `beta` of `out/proof.json` as the file gives them. Its status is "proved" or "not proved", from `result`.
+- The flash stage flashes a node from Chrome or Edge over Web Serial with esptool-js. It reads `merged.file`, `merged.offset`, `merged.size` and `merged.md5` of `out/<node>/manifest.json`, checks the chip against the node's `target`, writes the image and compares `flashMd5sum` with `merged.md5`. It never offers the bench: the backend holds the bench port, so the bench is flashed with `idf.py`. A node with the same chip as the bench asks the person to confirm the board by its MAC. The backend never opens a serial port; a person picks the port in the browser.
 - A diagram is drawn in the browser from a DOT file. Links, event handlers and scripts are removed from the drawing.
 - On a phone the page has one column: the rail picks the chat or one stage. On a wide screen the chat stays next to the stage.
 
@@ -95,6 +96,7 @@ node app/scripts/screenshot.mjs "<launch link>" out/ui
 | `server/agents/` | The adapter registry, the one adapter, the session of one chat and the pool with one session per project. |
 | `server/lines.mjs` | Splits a stream into lines. |
 | `server/project.mjs` | Read-only project data for the stages, under `/api/`. |
+| `server/flash.mjs` | The flash plan of every board and the merged image of a node, under `/api/flash`. |
 | `server/reference/` | Reference diagrams of the demo, shown until `slop gen` writes diagrams. |
 | `public/app.js`, `public/ui/` | The page: state and backend calls in `app.js`, views without state in `ui/`. |
 | `public/lib/` | Decisions of the page with no DOM, with tests: stage status, reconnect, SVG cleaning. |

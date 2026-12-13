@@ -234,3 +234,12 @@ body[data-stage="chat"] .panel { display: none; }
   .limits li { display: inline; }
   .limits li + li::before { content: " / "; color: var(--rule); }
 }
+
+/* Flash stage (#42) */
+.flasher select { font: inherit; padding: .2rem .4rem; }
+.flash-progress { flex: 1 1 14rem; height: .9rem; }
+.flash-pct { min-width: 3.5rem; font-variant-numeric: tabular-nums; }
+.flash-verdict { font-weight: 600; margin: .6rem 0; }
+.flash-verdict.ok { color: var(--pass); }
+.flash-verdict.bad { color: var(--fail); }
+.flash-log { font-family: ui-monospace, monospace; font-size: .8rem; max-height: 16rem; overflow: auto; padding-left: 1.4rem; color: var(--muted); }

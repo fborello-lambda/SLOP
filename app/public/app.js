@@ -5,6 +5,7 @@ import { $, h } from './ui/dom.js';
 import { createLink } from './ui/net.js';
 import { railButtons, panelHead, notYetPanel, diagramFigures, specPanel, logicPanel, hardwarePanel, buildPanel, proofPanel } from './ui/views.js';
 import { initialResults, reduceResults, stageViews } from './lib/stages.mjs';
+import { createFlasher } from './ui/flasher.js';
 
 const WIDE = matchMedia('(min-width: 900px)');
 
@@ -152,6 +153,10 @@ async function boardImage(board, file) {
   return url;
 }
 
+const flasher = createFlasher({
+  imageUrl: (node) => `/api/flash/image?${new URLSearchParams({ node, ...(app.projectId ? { project: app.projectId } : {}) })}`,
+});
+
 const LOADERS = {
   async diagram() {
     const list = await api('/api/diagrams');
@@ -177,6 +182,7 @@ const LOADERS = {
     return hardwarePanel(boards, boardImage);
   },
   build: async () => buildPanel(await api('/api/build')),
+  flash: async () => (flasher.busy ? flasher.panel(null) : flasher.panel(await api('/api/flash'))),
   proof: async () => proofPanel(await api('/api/proof').catch((err) => (err.status === 404 ? null : Promise.reject(err)))),
 };
 

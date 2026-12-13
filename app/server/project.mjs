@@ -7,6 +7,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseToml } from 'smol-toml';
 import { STAGES } from '../public/lib/stages.mjs';
+import { flashPlan } from '../public/lib/flash.mjs';
 
 const NAME = /^[a-z][a-z0-9_]{0,31}$/;
 const DOT_FILE = /^[a-z][a-z0-9_]{0,31}\.dot$/;
@@ -21,7 +22,7 @@ const notFound = (what) => Object.assign(new Error(`not found: ${what}`), { stat
 
 // Resolves rel inside root. Refuses a path that leaves root or passes through a symlink, so a link in
 // out/ cannot show another file.
-async function safePath(root, rel) {
+export async function safePath(root, rel) {
   const file = resolve(root, String(rel));
   if (!file.startsWith(root + sep)) throw notFound(rel);
   let at = root;
@@ -33,7 +34,7 @@ async function safePath(root, rel) {
   return file;
 }
 
-async function readText(root, rel, max = MAX_TEXT_BYTES) {
+export async function readText(root, rel, max = MAX_TEXT_BYTES) {
   const file = await safePath(root, rel);
   const st = await lstat(file);
   if (!st.isFile() || st.size > max) throw notFound(rel);
@@ -192,7 +193,7 @@ function createProject(dir) {
         m = await manifest();
       } catch (err) {
         const note = err.problem ?? 'the project has no slop.toml yet';
-        for (const id of ['diagram', 'spec', 'logic', 'hardware', 'build', 'proof']) out[id] = { status: 'todo', note };
+        for (const id of ['diagram', 'spec', 'logic', 'hardware', 'build', 'flash', 'proof']) out[id] = { status: 'todo', note };
         return out;
       }
       const count = (n, of, what) => `${n} of ${of} ${what}`;
@@ -214,6 +215,17 @@ function createProject(dir) {
         : { status: b.every((x) => x.svgs.length > 0) ? 'ondisk' : 'todo', note: count(b.filter((x) => x.svgs.length > 0).length, b.length, 'boards drawn') };
       const built = (await builds(m)).filter((x) => x.built).length;
       out.build = { status: built === m.nodes.length && built > 0 ? 'ondisk' : 'todo', note: `${count(built, m.nodes.length, 'nodes built')}, hashes not compared with the spec` };
+      // Flash (#42): a node whose build manifest names a valid merged image. The bench is never flashed here.
+      let flashable = 0;
+      for (const n of m.nodes) {
+        const man = await tryText(m.r, `out/${n.name}/manifest.json`);
+        let parsed = null;
+        try {
+          parsed = JSON.parse(man);
+        } catch {}
+        if (flashPlan(n, parsed).ok) flashable++;
+      }
+      out.flash = { status: flashable > 0 ? 'ready' : 'todo', note: count(flashable, m.nodes.length, 'images ready to flash') };
       // The proof status is the result in the file, never more.
       const p = await proof(m).catch(() => null);
       out.proof = p?.result === 'proved' ? { status: 'pass', text: 'proved', note: 'beta, from out/proof.json' }

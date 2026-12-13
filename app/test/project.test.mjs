@@ -54,7 +54,8 @@ test('every stage but the chat has a status from disk', async (t) => {
   });
   const stages = await p.get('/api/stages');
   for (const s of STAGES.filter((x) => x.id !== 'chat')) assert.ok(stages[s.id]?.status, `${s.id} has a status`);
-  for (const id of ['flash', 'larp', 'report']) assert.equal(stages[id].status, 'notyet');
+  for (const id of ['larp', 'report']) assert.equal(stages[id].status, 'notyet');
+  assert.equal(stages.flash.status, 'todo', 'no node has a build yet');
   assert.equal(stages.spec.status, 'ondisk');
   assert.equal(stages.diagram.status, 'sample', 'the reference diagram is marked, not passed off as generated');
   assert.equal(stages.logic.status, 'todo', 'the plant of the bench is not generated');
