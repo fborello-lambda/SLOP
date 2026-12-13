@@ -463,7 +463,16 @@ impl Server {
         let config = self.config.clone();
         let step = call.and_then(|Call { spec, .. }| {
             let args = Self::run_args(&p)?;
-            Ok(move || quint::run_check(config.as_deref(), spec.as_deref(), &args, false, false))
+            Ok(move || {
+                quint::run_check(
+                    config.as_deref(),
+                    spec.as_deref(),
+                    &args,
+                    false,
+                    false,
+                    false,
+                )
+            })
         });
         Ok(self
             .tool(base, p.timeout_s, cancel, step, |result| match result {
@@ -766,8 +775,8 @@ impl Server {
 
     #[tool(
         description = "Sign the Ed25519 test report of one board (`slop report sign --node`). \
-        Writes out/<node>/report.json. Requires an out-of-repo signing key (SLOP_SIGNING_KEY or \
-        ~/.config/slop/signing.key) and out/<node>/manifest.json from `build`."
+        Writes out/<node>/report.json. Requires an out-of-repo signing key (SLOP_KEY_DIR or \
+        ~/.config/slop/) and out/<node>/manifest.json from `build`."
     )]
     async fn report_sign(
         &self,
@@ -797,8 +806,10 @@ impl Server {
         });
         Ok(self
             .tool(base, None, cancel, step, move |result| match result {
-                Ok(()) => Verdict::ok("signed")
-                    .with("writes", json!([format!("out/{node_for_out}/report.json")])),
+                Ok(()) => Verdict::ok("signed").with(
+                    "writes",
+                    json!([{ "path": format!("out/{node_for_out}/report.json"), "changed": true }]),
+                ),
                 Err(e) => Verdict::error(&e),
             })
             .await)
@@ -806,7 +817,7 @@ impl Server {
 
     #[tool(
         description = "Verify the signed Ed25519 report of one board (`slop report verify \
-        --node`). Checks both the Ed25519 signature and the file hashes. Writes no file."
+        --node`). Checks the Ed25519 signature, schema, and verdict consistency. Writes no file."
     )]
     async fn report_verify(
         &self,
