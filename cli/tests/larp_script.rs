@@ -207,8 +207,9 @@ fn trace_reports_missing_larp_actions_and_unbound_nodes() {
     };
     let repo = Path::new(REPO);
 
-    // Spec missing `fault_off`: the ITF is still written (issue 96), and the
-    // missing action is reported as the reason for no LARP script.
+    // Spec with a renamed action (`release_fault` instead of `fault_off`):
+    // both the ITF and the LARP script are written, with any `release_fault`
+    // steps recorded in `unbound` rather than failing the whole trace.
     let sandbox = tempfile::tempdir().unwrap();
     let root = sandbox.path();
     fs::copy(repo.join("slop.toml"), root.join("slop.toml")).unwrap();
@@ -227,7 +228,7 @@ fn trace_reports_missing_larp_actions_and_unbound_nodes() {
     fs::write(&common, common_text).unwrap();
 
     let bad_out = root.join("no_actions.itf.json");
-    let fail_sim = slop(
+    let sim = slop(
         root,
         &quint,
         &[
@@ -238,47 +239,44 @@ fn trace_reports_missing_larp_actions_and_unbound_nodes() {
             bad_out.to_str().unwrap(),
         ],
     );
-    assert!(fail_sim.status.success(), "{}", text(&fail_sim));
+    assert!(sim.status.success(), "{}", text(&sim));
+    assert!(bad_out.exists(), "the ITF trace must be written");
     assert!(
-        text(&fail_sim).contains("no LARP script for this trace")
-            && text(&fail_sim).contains("missing LARP action(s): fault_off"),
-        "{}",
-        text(&fail_sim)
-    );
-    assert!(
-        bad_out.exists(),
-        "the ITF trace comes before the LARP check"
-    );
-    assert!(!root.join("no_actions.larp.json").exists());
-
-    let dummy_itf = root.join("dummy.itf.json");
-    fs::copy(repo.join("quint/traces/v1.itf.json"), &dummy_itf).unwrap();
-    let fail_itf = slop(
-        root,
-        &quint,
-        &[
-            "trace",
-            "--spec",
-            "quint/tank_pump/system_v1.qnt",
-            "--itf",
-            dummy_itf.to_str().unwrap(),
-        ],
-    );
-    assert_eq!(fail_itf.status.code(), Some(1));
-    assert!(
-        text(&fail_itf).contains("missing LARP action(s): fault_off"),
-        "{}",
-        text(&fail_itf)
+        root.join("no_actions.larp.json").exists(),
+        "the LARP script must still be written for specs with custom actions"
     );
 
-    // `slop trace --itf` on an unbound node fixture (`thermostat`) fails naming the unbound node.
+    // Issue 88 acceptance: the thermostat fixture produces a LARP script with
+    // `heater` derived from `slop.toml` + IR and `sensor_break` in `unbound`.
     let thermo = tempfile::tempdir().unwrap();
     copy_dir(Path::new(FIXTURE), thermo.path());
     let thermo_dir = thermo.path().join("quint/thermostat");
     let gen_itf = slop(&thermo_dir, &quint, &["trace", "--spec", "system_v1.qnt"]);
     assert!(gen_itf.status.success(), "{}", text(&gen_itf));
     let thermo_itf = thermo.path().join("quint/traces/system_v1.itf.json");
-    let unbound_err = slop(
+    let thermo_larp = thermo.path().join("quint/traces/system_v1.larp.json");
+    assert!(thermo_itf.exists());
+    assert!(
+        thermo_larp.exists(),
+        "thermostat fixture must produce a LARP script: {}",
+        text(&gen_itf)
+    );
+    let script: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&thermo_larp).unwrap()).unwrap();
+    let steps = script["steps"].as_array().unwrap();
+    assert!(!steps.is_empty());
+    assert!(steps[0]["expect"]["heater"]["state"].is_string());
+    assert!(steps[0]["expect"]["heater"]["heat"].is_boolean());
+    let unbound = script["unbound"].as_array().unwrap();
+    assert!(
+        unbound.iter().any(|u| u["action"] == "sensor_break"),
+        "expected sensor_break in unbound: {script}"
+    );
+
+    // `--itf` on the thermostat trace regenerates the exact same LARP script.
+    let before = fs::read(&thermo_larp).unwrap();
+    fs::remove_file(&thermo_larp).unwrap();
+    let regen = slop(
         &thermo_dir,
         &quint,
         &[
@@ -289,10 +287,6 @@ fn trace_reports_missing_larp_actions_and_unbound_nodes() {
             thermo_itf.to_str().unwrap(),
         ],
     );
-    assert_eq!(unbound_err.status.code(), Some(1));
-    assert!(
-        text(&unbound_err).contains("heater"),
-        "{}",
-        text(&unbound_err)
-    );
+    assert!(regen.status.success(), "{}", text(&regen));
+    assert_eq!(fs::read(&thermo_larp).unwrap(), before);
 }

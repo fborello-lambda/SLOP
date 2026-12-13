@@ -136,6 +136,21 @@ pub fn run_cli(
         .with_context(|| format!("cannot read LARP script {}", script_path.display()))?;
     let script: Script = serde_json::from_str(&script_text)
         .with_context(|| format!("invalid LARP script {}", script_path.display()))?;
+    if !script.unbound.is_empty() {
+        let items: Vec<String> = script
+            .unbound
+            .iter()
+            .map(|u| format!("`{}` (step {})", u.action, u.step))
+            .collect();
+        return Err(exit::error(
+            exit::Code::NoVerdict,
+            format!(
+                "LARP script {} contains unbound in-model action(s) that the bench cannot drive: {}",
+                script_path.display(),
+                items.join(", ")
+            ),
+        ));
+    }
 
     if bench_port != "fake" {
         verify_bench_port(&project, &bench_port)?;
@@ -1040,6 +1055,7 @@ mod tests {
                     expect: mk_expect("On", true),
                 },
             ],
+            unbound: Vec::new(),
         }
     }
 

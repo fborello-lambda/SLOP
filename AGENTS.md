@@ -644,6 +644,17 @@ State 0 is the initial state. Do not read its `mbt::actionTaken`.
 ```
 
 `expect` holds what each node must show after the step: its state id and its outputs.
+Node state and output variables are derived from `slop.toml` and the spec IR, not hardcoded to the demo.
+
+Action-to-bench command mapping:
+
+| Spec action | Bench command |
+| --- | --- |
+| `set_plant` | `@C plant <args>` |
+| `fault_on` | `@C fault <kind> [<node>] on` |
+| `fault_off` | `@C fault <kind> [<node>] off` |
+| `tick` | none (advances spec time by `tick_ms`) |
+| other named action | listed in `unbound` (`{ step, action, reason }`); `slop trace` still writes the script, while `slop larp` stops with exit 3 |
 
 ### Report
 

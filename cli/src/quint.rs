@@ -326,6 +326,7 @@ pub fn check(
 }
 
 /// Entry point for `slop trace` (without `--itf`).
+#[allow(dead_code)]
 pub fn run_trace(
     config: Option<&Path>,
     spec_override: Option<&Path>,

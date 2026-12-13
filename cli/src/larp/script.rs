@@ -37,6 +37,18 @@ pub struct Script {
     pub invariant: String,
     pub tick_ms: i64,
     pub steps: Vec<Step>,
+    /// In-model actions that have no bench `@C` command equivalent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unbound: Vec<UnboundAction>,
+}
+
+/// One trace step whose action has no bench `@C` command equivalent.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct UnboundAction {
+    pub step: usize,
+    pub action: String,
+    pub reason: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -56,7 +68,7 @@ pub struct Step {
 }
 
 /// Entry point for `slop trace` without `--itf`. Writes the seeded ITF trace
-/// and, when every manifest node has a LARP binding, writes its `.larp.json`.
+/// and its `.larp.json` script derived from the manifest and spec IR.
 pub fn run_trace(
     config: Option<&Path>,
     spec_override: Option<&Path>,
@@ -64,46 +76,41 @@ pub fn run_trace(
     out: Option<&Path>,
 ) -> Result<()> {
     let project = Project::load(config)?;
-    let unbound = unbound_nodes(&project);
-    if !unbound.is_empty() {
-        quint::run_trace(config, spec_override, args, out)?;
-        eprintln!("slop: no LARP script for this trace: no binding for the nodes {unbound:?}");
-        return Ok(());
-    }
-
     let spec = project.spec(spec_override)?;
-    let root = project
-        .root
-        .canonicalize()
-        .with_context(|| format!("cannot resolve {}", project.root.display()))?;
-    let spec_name = relative(&root, &project.root.join(&spec))?;
     let quint = Quint::find(&project.root)?;
     let settings = args.settings(project.manifest.quint);
     let out = match out {
-        Some(path) => Some(resolve_cli_out(&project.root, path)?),
+        Some(path) => {
+            let resolved = resolve_cli_out(&project.root, path)?;
+            let _ = path_for(&resolved)?;
+            Some(resolved)
+        }
         None => None,
     };
-    let (ir, map_json) = parse_spec(&project.root, &spec)?;
-
-    // `node_layout` binds a node to the tank_pump layout by its name alone, so
-    // a node named `controller` in another system looks bound too. The binding
-    // holds only when the spec is really tank_pump-shaped: it defines every
-    // LARP action (`set_plant`, `tick`, `fault_on`, `fault_off`). Otherwise the
-    // ITF is still written first, and the missing actions are reported as the
-    // reason for no LARP script, like the unbound-node path above. A binding
-    // that comes from the system itself is issue 88.
-    if let Err(err) = validate_spec_actions(&ir, &spec_name) {
-        quint::trace(&project, &quint, &spec, settings, out.as_deref())?;
-        eprintln!("slop: no LARP script for this trace: {err:#}");
-        return Ok(());
-    }
-    if let Some(path) = &out {
-        let _ = path_for(path)?;
-    }
 
     let itf = quint::trace(&project, &quint, &spec, settings, out.as_deref())?;
-    let script = write_parsed(&project, &spec, &itf, Some((ir, map_json)))?;
-    eprintln!("slop: LARP script written to {}", script.display());
+    let (ir, map_json) = parse_spec(&project.root, &spec)?;
+    match write_parsed(&project, &spec, &itf, Some((ir, map_json))) {
+        Ok((script_path, unbound)) => {
+            if unbound.is_empty() {
+                eprintln!("slop: LARP script written to {}", script_path.display());
+            } else {
+                let summary: Vec<String> = unbound
+                    .iter()
+                    .map(|u| format!("{}@step {}", u.action, u.step))
+                    .collect();
+                eprintln!(
+                    "slop: LARP script written to {} ({} unbound action(s): {})",
+                    script_path.display(),
+                    unbound.len(),
+                    summary.join(", ")
+                );
+            }
+        }
+        Err(err) => {
+            eprintln!("slop: no LARP script for this trace: {err:#}");
+        }
+    }
     Ok(())
 }
 
@@ -131,16 +138,30 @@ pub fn run_itf(config: Option<&Path>, spec_override: Option<&Path>, itf: &Path) 
             .unwrap_or(abs_itf),
         _ => abs_itf,
     };
-    let script = write(&project, &spec, &itf_arg)?;
-    eprintln!("slop: LARP script written to {}", script.display());
+    let (script, unbound) = write_parsed(&project, &spec, &itf_arg, None)?;
+    if unbound.is_empty() {
+        eprintln!("slop: LARP script written to {}", script.display());
+    } else {
+        let summary: Vec<String> = unbound
+            .iter()
+            .map(|u| format!("{}@step {}", u.action, u.step))
+            .collect();
+        eprintln!(
+            "slop: LARP script written to {} ({} unbound action(s): {})",
+            script.display(),
+            unbound.len(),
+            summary.join(", ")
+        );
+    }
     Ok(())
 }
 
 /// Writes the LARP script of the ITF trace `itf` next to it, and returns its
 /// path. `spec` is the spec that made the trace: the script stores its path
 /// and hash, so `slop larp` can refuse a script whose spec changed.
+#[allow(dead_code)]
 pub fn write(project: &Project, spec: &Path, itf: &Path) -> Result<PathBuf> {
-    write_parsed(project, spec, itf, None)
+    write_parsed(project, spec, itf, None).map(|(path, _)| path)
 }
 
 fn write_parsed(
@@ -148,7 +169,7 @@ fn write_parsed(
     spec: &Path,
     itf: &Path,
     parsed: Option<(Value, Value)>,
-) -> Result<PathBuf> {
+) -> Result<(PathBuf, Vec<UnboundAction>)> {
     let path = path_for(itf)?;
     let root = project
         .root
@@ -162,9 +183,6 @@ fn write_parsed(
         .iter()
         .map(|n| n.name.as_str())
         .collect();
-    for node in &nodes {
-        let _ = node_layout(node)?;
-    }
 
     let trace = Trace::load(&project.root.join(itf))?;
     check_source(&trace, &itf.display().to_string(), &spec_name)?;
@@ -173,20 +191,21 @@ fn write_parsed(
         Some(pair) => pair,
         None => parse_spec(&project.root, spec)?,
     };
-    validate_spec_actions(&ir, &spec_name)?;
     let spec_sha256 = spec_sha256_from_source_map(&root, &map_json)?;
+    let layouts = derive_layouts(&ir, &trace, &nodes, &spec_name)?;
 
-    let script = Script::from_trace(
+    let script = Script::from_trace_with_layouts(
         &trace,
-        &nodes,
+        &layouts,
         &spec_name,
         &spec_sha256,
         &project.manifest.invariant,
     )?;
+    let unbound = script.unbound.clone();
     let out_path = project.root.join(&path);
     fs::write(&out_path, script.to_text()?)
         .with_context(|| format!("cannot write {}", path.display()))?;
-    Ok(path)
+    Ok((path, unbound))
 }
 
 /// A LARP script comes only from a counterexample of the spec it names:
@@ -213,6 +232,7 @@ pub fn check_source(trace: &Trace, itf: &str, spec_name: &str) -> Result<()> {
 
 /// Checks up front that the system module (and its unqualified imports) defines
 /// every action name LARP relies on (`set_plant`, `tick`, `fault_on`, `fault_off`).
+#[allow(dead_code)]
 pub fn validate_spec_actions(ir: &Value, spec_name: &str) -> Result<()> {
     let mut actions: BTreeSet<&str> = BTreeSet::new();
     if let Some(modules) = ir.get("modules").and_then(Value::as_array)
@@ -276,6 +296,7 @@ pub fn validate_spec_actions(ir: &Value, spec_name: &str) -> Result<()> {
     Ok(())
 }
 
+#[allow(dead_code)]
 fn module_defines_action(module: &Value, action_name: &str) -> bool {
     module
         .get("declarations")
@@ -291,6 +312,7 @@ fn module_defines_action(module: &Value, action_name: &str) -> bool {
 
 /// Checks every step's `mbt::actionTaken` up front once, failing clearly before
 /// any per-step field or binding parse runs.
+#[allow(dead_code)]
 pub fn validate_trace_actions(trace: &Trace) -> Result<()> {
     let mut has_tick = false;
     let mut unknown: BTreeMap<String, usize> = BTreeMap::new();
@@ -324,27 +346,287 @@ pub fn validate_trace_actions(trace: &Trace) -> Result<()> {
     Ok(())
 }
 
+/// Derives `(state_var, outputs)` for each manifest node from the Quint IR and trace.
+fn derive_layouts<'a>(
+    ir: &Value,
+    trace: &Trace,
+    nodes: &[&'a str],
+    spec_name: &str,
+) -> Result<Vec<(&'a str, NodeLayout)>> {
+    let modules = ir
+        .get("modules")
+        .and_then(Value::as_array)
+        .ok_or_else(|| anyhow!("spec {spec_name} IR has no modules"))?;
+    let main_module = modules
+        .last()
+        .ok_or_else(|| anyhow!("spec {spec_name} IR has no main module"))?;
+    let mut by_name: HashMap<&str, &Value> = HashMap::new();
+    for module in modules {
+        if let Some(name) = module.get("name").and_then(Value::as_str) {
+            by_name.insert(name, module);
+        }
+    }
+
+    // Walk main module and its unqualified `import *` targets.
+    let mut visited: BTreeSet<&str> = BTreeSet::new();
+    let mut queue: VecDeque<&Value> = VecDeque::new();
+    if let Some(name) = main_module.get("name").and_then(Value::as_str) {
+        visited.insert(name);
+    }
+    queue.push_back(main_module);
+
+    let mut aliases_by_proto: HashMap<String, Vec<String>> = HashMap::new();
+    let mut var_types: Vec<(String, String)> = Vec::new();
+
+    while let Some(module) = queue.pop_front() {
+        let Some(decls) = module.get("declarations").and_then(Value::as_array) else {
+            continue;
+        };
+        for decl in decls {
+            match decl.get("kind").and_then(Value::as_str) {
+                Some("import" | "export") => {
+                    let Some(proto) = decl.get("protoName").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    if let Some(alias) = decl.get("qualifiedName").and_then(Value::as_str) {
+                        aliases_by_proto
+                            .entry(proto.to_string())
+                            .or_default()
+                            .push(alias.to_string());
+                    } else if decl.get("defName").and_then(Value::as_str) == Some("*")
+                        && let Some(&target) = by_name.get(proto)
+                        && visited.insert(proto)
+                    {
+                        queue.push_back(target);
+                    }
+                }
+                Some("var") => {
+                    if let (Some(var_name), Some(ty_name)) = (
+                        decl.get("name").and_then(Value::as_str),
+                        decl.get("typeAnnotation")
+                            .and_then(|t| t.get("name"))
+                            .and_then(Value::as_str),
+                    ) {
+                        var_types.push((var_name.to_string(), ty_name.to_string()));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let first_state = trace
+        .states
+        .first()
+        .ok_or_else(|| anyhow!("trace has no states"))?;
+
+    let mut layouts = Vec::with_capacity(nodes.len());
+    for &node in nodes {
+        // 1. Find the system variable holding `<node>::State`.
+        let mut expected_types: Vec<String> = aliases_by_proto
+            .get(node)
+            .into_iter()
+            .flatten()
+            .map(|alias| format!("{alias}::State"))
+            .collect();
+        expected_types.push(format!("{node}::State"));
+
+        let state_fields: Option<BTreeSet<String>> = by_name
+            .get(node)
+            .and_then(|m| record_type_fields(m, "State"));
+
+        let state_var = var_types
+            .iter()
+            .find(|(var, ty)| {
+                expected_types.iter().any(|e| e == ty) && first_state.contains_key(var)
+            })
+            .map(|(var, _)| var.clone())
+            .or_else(|| {
+                // Match trace record variables whose keys match `<node>::State`'s fields.
+                let wanted = state_fields.as_ref()?;
+                let mut matches: Vec<&String> = first_state
+                    .iter()
+                    .filter(|(k, v)| {
+                        !k.starts_with("mbt::")
+                            && v.as_object().is_some_and(|obj| {
+                                obj.len() == wanted.len()
+                                    && wanted.iter().all(|f| obj.contains_key(f))
+                            })
+                    })
+                    .map(|(k, _)| k)
+                    .collect();
+                matches.sort();
+                if matches.len() == 1 {
+                    return Some(matches[0].clone());
+                }
+                // Multiple nodes share the same State shape (e.g. tank & cistern): tie-break by name.
+                let named: Vec<&String> = matches
+                    .into_iter()
+                    .filter(|var| var_names_node(var, node))
+                    .collect();
+                (named.len() == 1).then(|| named[0].clone())
+            })
+            .or_else(|| {
+                // Fallback: look for `<node>` or `<node>_node` record with `mode` in trace.
+                [node.to_string(), format!("{node}_node")]
+                    .into_iter()
+                    .find(|cand| {
+                        first_state
+                            .get(cand)
+                            .and_then(|v| itf::field(v, "mode").ok())
+                            .is_some()
+                    })
+            })
+            .ok_or_else(|| {
+                anyhow!(
+                    "cannot bind manifest node `{node}` (from slop.toml): no state variable of \
+                     type `{node}::State` found in {spec_name}"
+                )
+            })?;
+
+        // 2. Find scalar output fields from the node module's `type Output = { ... }`.
+        let output_fields = by_name
+            .get(node)
+            .map(|m| scalar_output_fields(m))
+            .unwrap_or_default();
+        let outputs = match_output_vars(&output_fields, trace);
+        layouts.push((node, (state_var, outputs)));
+    }
+    Ok(layouts)
+}
+
+type NodeLayout = (String, Vec<(String, String)>);
+
+#[derive(Clone, Copy)]
+enum ScalarKind {
+    Bool,
+    Int,
+}
+
+fn record_type_fields(module: &Value, type_name: &str) -> Option<BTreeSet<String>> {
+    let decls = module.get("declarations")?.as_array()?;
+    let ty = decls.iter().find(|d| {
+        d.get("kind").and_then(Value::as_str) == Some("typedef")
+            && d.get("name").and_then(Value::as_str) == Some(type_name)
+    })?;
+    let fields = ty.get("type")?.get("fields")?.get("fields")?.as_array()?;
+    let names: BTreeSet<String> = fields
+        .iter()
+        .filter_map(|f| {
+            f.get("fieldName")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .collect();
+    (!names.is_empty()).then_some(names)
+}
+
+fn var_names_node(var: &str, node: &str) -> bool {
+    let v = var.to_lowercase();
+    let n = node.to_lowercase();
+    v == n || v.starts_with(&format!("{n}_")) || v.ends_with(&format!("_{n}"))
+}
+
+fn scalar_output_fields(module: &Value) -> Vec<(String, ScalarKind)> {
+    let Some(decls) = module.get("declarations").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let Some(output_ty) = decls.iter().find(|d| {
+        d.get("kind").and_then(Value::as_str) == Some("typedef")
+            && d.get("name").and_then(Value::as_str) == Some("Output")
+    }) else {
+        return Vec::new();
+    };
+    let Some(fields) = output_ty
+        .get("type")
+        .and_then(|t| t.get("fields"))
+        .and_then(|f| f.get("fields"))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for field in fields {
+        let Some(name) = field.get("fieldName").and_then(Value::as_str) else {
+            continue;
+        };
+        let kind = match field
+            .get("fieldType")
+            .and_then(|t| t.get("kind"))
+            .and_then(Value::as_str)
+        {
+            Some("bool") => ScalarKind::Bool,
+            Some("int") => ScalarKind::Int,
+            _ => continue,
+        };
+        out.push((name.to_string(), kind));
+    }
+    out
+}
+
+fn match_output_vars(fields: &[(String, ScalarKind)], trace: &Trace) -> Vec<(String, String)> {
+    let Some(first) = trace.states.first() else {
+        return Vec::new();
+    };
+    let mut matched = Vec::new();
+    for (field, kind) in fields {
+        let mut candidates: Vec<(u8, &String)> = Vec::new();
+        for name in first.keys() {
+            if name.starts_with("mbt::") {
+                continue;
+            }
+            let type_ok = trace.states.iter().all(|s| {
+                s.get(name).is_some_and(|v| match kind {
+                    ScalarKind::Bool => v.as_bool().is_some(),
+                    ScalarKind::Int => itf::int(v).is_ok(),
+                })
+            });
+            if !type_ok {
+                continue;
+            }
+            let score = output_name_score(name, field);
+            if score < 2 {
+                candidates.push((score, name));
+            }
+        }
+        candidates.sort();
+        match candidates.as_slice() {
+            [(_, var)] => matched.push((field.clone(), (*var).clone())),
+            [(a, var), (b, _), ..] if a < b => matched.push((field.clone(), (*var).clone())),
+            _ => {}
+        }
+    }
+    matched
+}
+
+fn output_name_score(var_name: &str, field: &str) -> u8 {
+    let words = |text: &str| -> Vec<String> {
+        text.split('_')
+            .filter(|part| !part.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let (var_words, field_words) = (words(var_name), words(field));
+    if var_words == field_words {
+        0
+    } else if !field_words.is_empty() && var_words.ends_with(&field_words) {
+        1
+    } else {
+        2
+    }
+}
+
 /// Where the system spec keeps one node: the variable that holds its state,
 /// and its outputs that the system stores, as (output field, variable).
-pub fn node_layout(node: &str) -> Result<(String, Vec<(String, String)>)> {
+pub fn node_layout(node: &str) -> Result<NodeLayout> {
     match node {
         "controller" => Ok(("ctrl".into(), vec![("pump".into(), "ctrl_pump".into())])),
         "tank" | "cistern" => Ok((format!("{node}_node"), Vec::new())),
         _ => bail!(
             "the system spec has no known variable for node `{node}`. \
-             LARP only binds controller, tank and cistern"
+             Pass the spec IR via `slop trace` to derive node bindings from slop.toml"
         ),
     }
-}
-
-fn unbound_nodes(project: &Project) -> Vec<&str> {
-    project
-        .manifest
-        .nodes
-        .iter()
-        .map(|n| n.name.as_str())
-        .filter(|n| node_layout(n).is_err())
-        .collect()
 }
 
 fn resolve_cli_out(root: &Path, path: &Path) -> Result<PathBuf> {
@@ -498,7 +780,8 @@ pub fn itf_for(script: &Path) -> Result<PathBuf> {
 }
 
 impl Script {
-    /// Turns `trace` into a script. `nodes` are the node names from `slop.toml`.
+    /// Turns `trace` into a script using the default `tank_pump` layouts.
+    #[allow(dead_code)]
     pub fn from_trace(
         trace: &Trace,
         nodes: &[&str],
@@ -510,15 +793,42 @@ impl Script {
             .iter()
             .map(|node| Ok((*node, node_layout(node)?)))
             .collect::<Result<Vec<_>>>()?;
-        validate_trace_actions(trace)?;
+        Self::from_trace_with_layouts(trace, &layouts, spec, spec_sha256, invariant)
+    }
+
+    /// Turns `trace` into a script using manifest-derived node layouts.
+    /// Actions with no bench `@C` command are recorded in `unbound` instead of
+    /// failing the whole trace.
+    pub fn from_trace_with_layouts(
+        trace: &Trace,
+        layouts: &[(&str, NodeLayout)],
+        spec: &str,
+        spec_sha256: &str,
+        invariant: &str,
+    ) -> Result<Self> {
+        let mut has_tick = false;
+        for (k, _) in trace.states.iter().enumerate().skip(1) {
+            let action = trace.action(k);
+            ensure!(
+                !action.is_empty(),
+                "trace step {k} has no action name (`mbt::actionTaken` is empty). \
+                 Name every action in the system spec ({})",
+                KNOWN_ACTIONS.join(", ")
+            );
+            if action == "tick" {
+                has_tick = true;
+            }
+        }
+        ensure!(has_tick, "the trace has no `tick` step");
 
         let mut tick_ms = None;
         let mut steps = Vec::new();
+        let mut unbound = Vec::new();
         for (k, state) in trace.states.iter().enumerate().skip(1) {
-            let mut step = || -> Result<Step> {
+            let action = trace.action(k).to_string();
+            let step = || -> Result<Step> {
                 let t_ms = itf::int(itf::var(state, "now_ms")?)?;
                 let before = itf::int(itf::var(&trace.states[k - 1], "now_ms")?)?;
-                let action = trace.action(k).to_string();
                 let args = match action.as_str() {
                     "tick" => {
                         let dt = t_ms - before;
@@ -537,17 +847,21 @@ impl Script {
                     }
                     "set_plant" => plant_args(state)?,
                     "fault_on" | "fault_off" => fault_args(state)?,
-                    other => bail!(
-                        "LARP has no bench command for action `{other}` (expected {})",
-                        KNOWN_ACTIONS.join(", ")
-                    ),
+                    other => {
+                        unbound.push(UnboundAction {
+                            step: k,
+                            action: other.to_string(),
+                            reason: "no bench `@C` command for this in-model action".to_string(),
+                        });
+                        Map::new()
+                    }
                 };
                 ensure!(
                     action == "tick" || t_ms == before,
                     "action `{action}` moves time from {before} to {t_ms}. Only `tick` may"
                 );
                 let mut expect = BTreeMap::new();
-                for (node, (state_var, outputs)) in &layouts {
+                for (node, (state_var, outputs)) in layouts {
                     let mut fields = Map::new();
                     let mode = itf::field(itf::var(state, state_var)?, "mode")?;
                     fields.insert("state".into(), json!(itf::tag(mode)?));
@@ -572,6 +886,7 @@ impl Script {
             invariant: invariant.to_string(),
             tick_ms: tick_ms.ok_or_else(|| anyhow!("the trace has no `tick` step"))?,
             steps,
+            unbound,
         })
     }
 
@@ -587,8 +902,9 @@ impl Script {
         Ok(script)
     }
 
-    /// A script LARP can run: at least one step, a positive tick, steps
-    /// numbered from 1 in order, and only known bench actions.
+    /// A script LARP can read: at least one step, a positive tick, steps
+    /// numbered from 1 in order, and every step action either in `KNOWN_ACTIONS`
+    /// or explicitly listed in `unbound`.
     #[allow(dead_code)] // Used by `Script::load`.
     pub fn validate(&self) -> Result<()> {
         ensure!(!self.steps.is_empty(), "it has no steps");
@@ -599,8 +915,12 @@ impl Script {
         );
         for (k, step) in self.steps.iter().enumerate() {
             ensure!(step.i == k + 1, "step {} has i = {}", k + 1, step.i);
+            let is_unbound = self
+                .unbound
+                .iter()
+                .any(|u| u.step == step.i && u.action == step.action);
             ensure!(
-                KNOWN_ACTIONS.contains(&step.action.as_str()),
+                KNOWN_ACTIONS.contains(&step.action.as_str()) || is_unbound,
                 "step {} has unknown action `{}` (expected {})",
                 step.i,
                 step.action,
@@ -618,6 +938,21 @@ impl Script {
 
 fn plant_args(state: &Map<String, Value>) -> Result<Map<String, Value>> {
     let mut args = Map::new();
+    if let Some(picks) = state.get("mbt::nondetPicks").and_then(Value::as_object) {
+        let mut keys: Vec<&String> = picks.keys().collect();
+        keys.sort();
+        for name in keys {
+            if let Some(val) = picks.get(name)
+                && let Some(inner) = val.get("value")
+                && let Ok(n) = itf::int(inner)
+            {
+                args.insert(name.clone(), json!(n));
+            }
+        }
+    }
+    if !args.is_empty() {
+        return Ok(args);
+    }
     for name in ["tank", "cistern"] {
         args.insert(name.into(), json!(itf::int(nondet_pick(state, name)?)?));
     }
@@ -782,9 +1117,7 @@ mod tests {
             ]
         }))
         .unwrap();
-        let err = Script::from_trace(&unknown, &["controller"], "s.qnt", "h", "safe")
-            .unwrap_err()
-            .to_string();
+        let err = validate_trace_actions(&unknown).unwrap_err().to_string();
         assert!(
             err.contains("sensor_break")
                 && err.contains("step 1")

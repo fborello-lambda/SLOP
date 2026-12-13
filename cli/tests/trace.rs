@@ -77,10 +77,9 @@ fn trace_is_reproducible_byte_for_byte_and_fails_when_invariant_holds() {
     assert!(!stale_v2.exists());
 }
 
-/// Issue 96: a non-demo node named `controller` must not bind to the
-/// tank_pump layout. The ITF is written, then the missing LARP actions are
-/// reported as the reason for no script, with the exit code of the
-/// unbound-node path.
+/// Issue 88 & 96: a non-demo node named `controller` derives its layout from
+/// `slop.toml` and the spec IR, writes both the ITF and the LARP script, and
+/// records any in-model actions without a bench `@C` command in `unbound`.
 #[test]
 fn trace_writes_itf_for_a_controller_node_without_larp_actions() {
     let Some(quint) = require_quint() else {
@@ -96,16 +95,16 @@ fn trace_writes_itf_for_a_controller_node_without_larp_actions() {
     let log = text(&out);
     assert!(out.status.success(), "{log}");
     let itf = project.path().join("quint/traces/system.itf.json");
+    let larp = project.path().join("quint/traces/system.larp.json");
     assert!(itf.exists(), "{log}");
+    assert!(larp.exists(), "{log}");
+    let script: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&larp).unwrap()).unwrap();
+    let steps = script["steps"].as_array().unwrap();
+    assert!(!steps.is_empty());
+    assert!(steps[0]["expect"]["controller"]["state"].is_string());
     assert!(
-        log.contains("no LARP script for this trace")
-            && log.contains("missing LARP action(s): set_plant, fault_on, fault_off"),
-        "{log}"
-    );
-    assert!(
-        !project
-            .path()
-            .join("quint/traces/system.larp.json")
-            .exists()
+        !script["unbound"].as_array().unwrap().is_empty(),
+        "in-model actions without bench commands must be listed in `unbound`: {script}"
     );
 }
