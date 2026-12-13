@@ -465,7 +465,7 @@ impl Server {
         let config = self.config.clone();
         let step = call.and_then(|Call { spec, .. }| {
             let args = Self::run_args(&p)?;
-            Ok(move || quint::run_check(config.as_deref(), spec.as_deref(), &args, false))
+            Ok(move || quint::run_check(config.as_deref(), spec.as_deref(), &args, false, false))
         });
         Ok(self
             .tool(base, p.timeout_s, cancel, step, |result| match result {
