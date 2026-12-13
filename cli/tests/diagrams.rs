@@ -168,7 +168,9 @@ fn system_diagram_reads_a_route_from_a_frame_value_in_the_spec() {
          pure val OTHER_SRC: Node = if (CHOICE) Heater else Bench\n  \
          pure val OTHER_MSG: Msg = if (CHOICE) Ping else Pong\n  \
          pure val OTHER: Frame = mk(OTHER_SRC, OTHER_MSG)\n  \
-         pure val BAD: Frame = { src: Heater, dst: Bench, typ: OTHER_MSG, value: 0 }\n\
+         pure val BAD: Frame = { src: Heater, dst: Bench, typ: OTHER_MSG, value: 0 }\n  \
+         pure val LAMBDA: Set[Frame] =\n    \
+           Set(Ping).map(Pong => { src: Heater, dst: Bench, typ: Pong, value: 0 })\n\
          }\n",
     );
     fs::write(&system_path, changed).unwrap();
@@ -177,7 +179,7 @@ fn system_diagram_reads_a_route_from_a_frame_value_in_the_spec() {
     assert!(out.status.success(), "{}", text(&out));
     let dot = fs::read_to_string(project.path().join("out/gen/system.dot")).unwrap();
     assert!(dot.contains("PING"), "{dot}");
-    for phantom in ["SRC", "TYP", "MESSAGE", "OTHER_SRC", "OTHER_MSG"] {
+    for phantom in ["SRC", "TYP", "MESSAGE", "OTHER_SRC", "OTHER_MSG", "PONG"] {
         assert!(
             !dot.contains(phantom),
             "`{phantom}` became a route label:\n{dot}"
