@@ -23,12 +23,12 @@ export interface Layout {
   k: Record<Signal, number>;
 }
 
-/** The wide drawing has three columns. The narrow one drops the inputs: the controls under it stand in for them. */
+/** The wide drawing has three columns. The narrow one drops the scope and keeps the button. */
 export const layout = (compact: boolean): Layout => ({
   compact,
-  lx: 42,
-  esp: { x: compact ? 78 : 340, y: 54, w: 176, h: 344 },
-  rx: compact ? 304 : 676,
+  lx: compact ? 10 : 42,
+  esp: { x: compact ? 136 : 340, y: 54, w: 176, h: 344 },
+  rx: compact ? 362 : 676,
   k: {
     btn: at("L", "27"),
     scl: at("R", "22"), sda: at("R", "21"),

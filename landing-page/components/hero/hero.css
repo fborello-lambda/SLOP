@@ -19,4 +19,5 @@
   .hero h1 { font-size: 2.1rem; }
   .hero .lede { font-size: var(--t-md); }
   .hero .actions { justify-content: flex-start; }
+  .hero { padding-bottom: 8px; }
 }

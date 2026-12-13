@@ -16,21 +16,9 @@ export function Wires({ m, v }: { m: Layout; v: BenchView }) {
   const btn = v.key ? "wire hot" : "wire";
   return (
     <>
-      {m.compact ? (
-        // off-sheet connector: on a narrow screen the button is the control under the drawing
-        <g>
-          <path className={btn} data-id="w-btn" d={`M${m.esp.x - 54} ${y}H${ex}`} />
-          <path className="d" d={`M${m.esp.x - 54} ${y - 5}l-7 5l7 5z`} />
-          <Dot x={ex} y={y} />
-          <text className="t-net" x={m.esp.x - 51} y={y - 7}>BUTTON</text>
-        </g>
-      ) : (
-        <g>
-          <path className={btn} data-id="w-btn" d={`M${m.lx + 64} ${y}H${ex}`} />
-          <Dot x={ex} y={y} />
-          <text className="t-val" data-id="v-btn" x={m.esp.x - 12} y={y - 7} textAnchor="end">{v.key ? "LOW" : "HIGH"}</text>
-        </g>
-      )}
+      <path className={btn} data-id="w-btn" d={`M${m.lx + 64} ${y}H${ex}`} />
+      <Dot x={ex} y={y} />
+      <text className="t-val" data-id="v-btn" x={m.esp.x - 12} y={y - 7} textAnchor="end">{v.key ? "LOW" : "HIGH"}</text>
       <path className="wire" data-id="w-scl" d={`M${er} ${scl}H${to}`} />
       <Dot x={er} y={scl} />
       <Dot x={to} y={scl} />

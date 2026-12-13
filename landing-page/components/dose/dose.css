@@ -30,6 +30,11 @@
 @media (max-width: 900px) {
   .cases-real ul { grid-template-columns: minmax(0, 1fr); gap: 18px; }
 }
+@media (max-width: 720px) {
+  /* wrap long lines on a phone, so no code hides past the edge */
+  .snip pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--t-xs); }
+  .snip .ln { min-width: 0; padding-right: 10px; grid-template-columns: 2.2em minmax(0, 1fr); }
+}
 @media (max-width: 520px) {
   .snip header { flex-direction: column; gap: 2px; }
 }
