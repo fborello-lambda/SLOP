@@ -96,25 +96,40 @@ fn gen_rejects_constructs_outside_the_firmware_subset() {
     let Some(quint) = require_quint() else {
         return;
     };
-    let cases: &[(&str, &str, &str)] = &[
-        ("division", "temp < TEMP_LOW", "(temp / 2) < TEMP_LOW"),
-        ("reserved C field", "temp: int", "default: int"),
+    let cases: &[(&str, &str, &str, &str)] = &[
+        (
+            "division",
+            "temp < TEMP_LOW",
+            "(temp / 2) < TEMP_LOW",
+            "`/` is outside the subset",
+        ),
+        (
+            "reserved C field",
+            "temp: int",
+            "default: int",
+            "name that C reserves",
+        ),
         (
             "missing mode",
             "mode: Mode, temp: int",
             "state_mode: Mode, temp: int",
+            "must have a field `mode`",
         ),
-        ("missing now_ms", "now_ms: int,", "ts_ms: int,"),
+        (
+            "missing now_ms",
+            "now_ms: int,",
+            "ts_ms: int,",
+            "must have a field `now_ms: int`",
+        ),
     ];
 
-    for (label, from, to) in cases {
+    for (label, from, to, expected_error) in cases {
         let project = tempfile::tempdir().unwrap();
         copy_dir(Path::new(FIXTURE), project.path());
         let heater = project.path().join("quint/thermostat/heater_v2.qnt");
         let text_src = fs::read_to_string(&heater).unwrap().replace(from, to);
         fs::write(&heater, text_src).unwrap();
-        // Keep system_v2 typechecking when renaming fields if needed by using heater_v2 standalone?
-        // Actually `system_v2.qnt` references `now_ms`, so test standalone or update system_v2.
+        // Keep system_v2.qnt typechecking so the error comes from `model.rs`, not Quint.
         if *label == "reserved C field" {
             let sys = project.path().join("quint/thermostat/system_v2.qnt");
             let mut s = fs::read_to_string(&sys).unwrap();
@@ -151,8 +166,8 @@ fn gen_rejects_constructs_outside_the_firmware_subset() {
         );
         let msg = text(&out);
         assert!(
-            msg.contains("heater_v2.qnt:"),
-            "case `{label}` missing file:line location:\n{msg}"
+            msg.contains("heater_v2.qnt:") && msg.contains(expected_error),
+            "case `{label}` missing expected location or error `{expected_error}`:\n{msg}"
         );
     }
 }
