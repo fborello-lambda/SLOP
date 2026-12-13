@@ -1,6 +1,7 @@
 mod build;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod config;
+mod devices;
 mod emu;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod exit;
@@ -99,7 +100,11 @@ pub enum Cmd {
         timeout: u32,
     },
     /// List serial ports and chip IDs
-    Devices,
+    Devices {
+        /// Print discovered devices as JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Replay a trace on the node logic
     Replay {
         #[command(subcommand)]
@@ -234,7 +239,7 @@ fn run(cli: &Cli) -> Result<()> {
             target,
             *timeout,
         ),
-        Cmd::Devices => Err(exit::not_implemented()),
+        Cmd::Devices { json } => devices::run(cli.config.as_deref(), *json),
         Cmd::Replay { .. } => Err(exit::not_implemented()),
         Cmd::Larp { .. } => Err(exit::not_implemented()),
         Cmd::Ota {
