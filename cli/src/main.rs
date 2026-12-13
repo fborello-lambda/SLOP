@@ -6,6 +6,7 @@ mod emu;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod exit;
 mod generate;
+mod json_out;
 mod larp;
 mod ota;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
@@ -45,6 +46,9 @@ pub enum Cmd {
         /// Show the full Quint output
         #[arg(short, long)]
         verbose: bool,
+        /// Print the verdict as one JSON object on stdout
+        #[arg(long)]
+        json: bool,
     },
     /// Write a trace that violates the invariant, and its LARP script, to quint/traces/
     Trace {
@@ -56,6 +60,9 @@ pub enum Cmd {
         /// Write the ITF trace to this path [default: quint/traces/<spec name>.itf.json]
         #[arg(long, value_name = "FILE")]
         out: Option<PathBuf>,
+        /// Print the verdict as one JSON object on stdout
+        #[arg(long)]
+        json: bool,
     },
     /// Prove an invariant with Lean through Quint's Veil backend (beta)
     Prove {
@@ -85,6 +92,9 @@ pub enum Cmd {
         /// Fail if a committed generated file is stale
         #[arg(long)]
         check: bool,
+        /// Print the verdict as one JSON object on stdout
+        #[arg(long)]
+        json: bool,
     },
     /// Build the firmware of a node or the bench, and copy the images to out/<node>/
     Build {
@@ -159,6 +169,9 @@ pub enum ReplayCmd {
         trace: PathBuf,
         #[arg(long, value_name = "NODE")]
         node: String,
+        /// Print the verdict as one JSON object on stdout
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -210,29 +223,38 @@ fn main() -> ExitCode {
 fn run(cli: &Cli) -> Result<()> {
     // Each slice replaces its stub arm with `<module>::run(...)`.
     match &cli.command {
-        Cmd::Check { run, verbose } => {
-            quint::run_check(cli.config.as_deref(), cli.spec.as_deref(), run, *verbose)
-        }
+        Cmd::Check { run, verbose, json } => quint::run_check(
+            cli.config.as_deref(),
+            cli.spec.as_deref(),
+            run,
+            *verbose,
+            *json,
+        ),
         Cmd::Trace {
             run,
             itf: None,
             out,
-        } => larp::script::run_trace(
+            json,
+        } => run_trace_cmd(
             cli.config.as_deref(),
             cli.spec.as_deref(),
             run,
             out.as_deref(),
+            *json,
         ),
-        Cmd::Trace { itf: Some(itf), .. } => {
-            larp::script::run_itf(cli.config.as_deref(), cli.spec.as_deref(), itf)
-        }
+        Cmd::Trace {
+            itf: Some(itf),
+            json,
+            ..
+        } => run_trace_itf_cmd(cli.config.as_deref(), cli.spec.as_deref(), itf, *json),
         Cmd::Prove { .. } => Err(exit::not_implemented()),
         Cmd::Hw { .. } => Err(exit::not_implemented()),
-        Cmd::Gen { node, check } => generate::run_cli(
+        Cmd::Gen { node, check, json } => generate::run_cli(
             cli.config.as_deref(),
             cli.spec.as_deref(),
             node.as_deref(),
             *check,
+            *json,
         ),
         Cmd::Build { target, json } => build::command(
             &config::Project::load(cli.config.as_deref())?,
@@ -251,9 +273,13 @@ fn run(cli: &Cli) -> Result<()> {
         ),
         Cmd::Devices { json } => devices::run(cli.config.as_deref(), *json),
         Cmd::Replay { command } => match command {
-            ReplayCmd::Host { trace, node } => {
-                replay::run_cli(cli.config.as_deref(), cli.spec.as_deref(), trace, node)
-            }
+            ReplayCmd::Host { trace, node, json } => replay::run_cli(
+                cli.config.as_deref(),
+                cli.spec.as_deref(),
+                trace,
+                node,
+                *json,
+            ),
         },
         Cmd::Larp { .. } => Err(exit::not_implemented()),
         Cmd::Ota {
@@ -271,6 +297,92 @@ fn run(cli: &Cli) -> Result<()> {
         Cmd::Report { .. } => Err(exit::not_implemented()),
         Cmd::Mcp => Err(exit::not_implemented()),
     }
+}
+
+fn run_trace_cmd(
+    config: Option<&std::path::Path>,
+    spec_override: Option<&std::path::Path>,
+    run: &RunArgs,
+    out: Option<&std::path::Path>,
+    json: bool,
+) -> Result<()> {
+    if json {
+        quint::set_quiet_stdout(true);
+    }
+    let result = larp::script::run_trace(config, spec_override, run, out);
+    if json {
+        let project = config::Project::load(config).ok();
+        let invariant = project.as_ref().map(|p| p.manifest.invariant.clone());
+        let spec = project.as_ref().and_then(|p| p.spec(spec_override).ok());
+        let spec_label = spec.as_ref().map(|s| generate::slash(s));
+        let payload = match &result {
+            Ok(()) => {
+                let mut v = json_out::JsonVerdict::ok("trace", "violated");
+                let itf_path = match (project.as_ref(), out, spec.as_ref()) {
+                    (Some(p), Some(o), _) => quint::resolve_cli_out(&p.root, o).ok(),
+                    (Some(_), None, Some(s)) => quint::default_trace_path(s).ok(),
+                    _ => None,
+                };
+                if let Some(itf) = itf_path {
+                    v = v.field("trace", serde_json::json!(generate::slash(&itf)));
+                    if let (Some(p), Ok(script)) = (project.as_ref(), larp::script::path_for(&itf))
+                        && p.root.join(&script).is_file()
+                    {
+                        v = v.field("script", serde_json::json!(generate::slash(&script)));
+                    }
+                }
+                v
+            }
+            Err(err)
+                if err
+                    .downcast_ref::<quint::Verdict>()
+                    .is_some_and(|v| v.outcome == quint::Outcome::Holds) =>
+            {
+                json_out::JsonVerdict::fail("trace", "holds", err)
+            }
+            Err(err) => json_out::JsonVerdict::fail("trace", "error", err),
+        }
+        .spec(spec_label)
+        .invariant(invariant);
+        payload.print();
+    }
+    result
+}
+
+fn run_trace_itf_cmd(
+    config: Option<&std::path::Path>,
+    spec_override: Option<&std::path::Path>,
+    itf: &std::path::Path,
+    json: bool,
+) -> Result<()> {
+    if json {
+        quint::set_quiet_stdout(true);
+    }
+    let result = larp::script::run_itf(config, spec_override, itf);
+    if json {
+        let project = config::Project::load(config).ok();
+        let invariant = project.as_ref().map(|p| p.manifest.invariant.clone());
+        let spec_label = project
+            .as_ref()
+            .and_then(|p| p.spec(spec_override).ok())
+            .map(|s| generate::slash(&s));
+        let payload = match &result {
+            Ok(()) => {
+                let mut v = json_out::JsonVerdict::ok("trace", "written")
+                    .field("trace", serde_json::json!(generate::slash(itf)));
+                if let Ok(script) = larp::script::path_for(itf) {
+                    v = v.field("script", serde_json::json!(generate::slash(&script)));
+                }
+                v
+            }
+            Err(err) => json_out::JsonVerdict::fail("trace", "error", err)
+                .field("trace", serde_json::json!(generate::slash(itf))),
+        }
+        .spec(spec_label)
+        .invariant(invariant);
+        payload.print();
+    }
+    result
 }
 
 #[cfg(test)]

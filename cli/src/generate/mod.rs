@@ -18,18 +18,35 @@ mod dot;
 pub mod model;
 pub mod pins;
 
-use std::fmt::Write as _;
+use std::error::Error;
+use std::fmt::{self, Write as _};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::config::{Lang, Project};
 use crate::exit;
+use crate::json_out::JsonVerdict;
 use crate::quint::Quint;
 use model::{Module, SourceMap};
+
+/// One or more committed generated files are missing, stale, or unreadable.
+#[derive(Debug)]
+pub struct Stale {
+    pub items: Vec<String>,
+    pub message: String,
+}
+
+impl fmt::Display for Stale {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl Error for Stale {}
 
 /// Turns a checked module into files. Each file is a name and its content.
 pub trait Emitter {
@@ -104,19 +121,52 @@ struct Generated {
     undrawn: Vec<PathBuf>,
 }
 
+struct GenReport {
+    files: Vec<String>,
+    diagrams: Vec<String>,
+}
+
 /// Entry point for `slop gen`.
 pub fn run_cli(
     config: Option<&Path>,
     spec_override: Option<&Path>,
     only: Option<&str>,
     check: bool,
+    json: bool,
 ) -> Result<()> {
-    let project = Project::load(config)?;
-    let spec = project.spec(spec_override)?;
-    let quint = Quint::find(&project.root)?;
-    run(&project, &quint, &spec, only, check)
+    let mut spec_label = None;
+    let result = (|| -> Result<GenReport> {
+        let project = Project::load(config)?;
+        let spec = project.spec(spec_override)?;
+        spec_label = Some(slash(&spec));
+        let quint = Quint::find(&project.root)?.with_quiet_stdout(json);
+        run_report(&project, &quint, &spec, only, check)
+    })();
+    if json {
+        let mut payload = match &result {
+            Ok(report) if check => {
+                JsonVerdict::ok("gen", "fresh").field("files", json!(report.files))
+            }
+            Ok(report) => JsonVerdict::ok("gen", "written")
+                .field("files", json!(report.files))
+                .field("diagrams", json!(report.diagrams)),
+            Err(err) if err.downcast_ref::<Stale>().is_some() => {
+                let stale = err.downcast_ref::<Stale>().unwrap();
+                JsonVerdict::fail("gen", "stale", err).field("stale", json!(stale.items))
+            }
+            Err(err) => JsonVerdict::fail("gen", "error", err),
+        }
+        .spec(spec_label)
+        .field("check", json!(check));
+        if let Some(node) = only {
+            payload = payload.field("node", json!(node));
+        }
+        payload.print();
+    }
+    result.map(|_| ())
 }
 
+#[allow(dead_code)] // Used by `slop mcp` (D6).
 pub fn run(
     project: &Project,
     quint: &Quint,
@@ -124,15 +174,29 @@ pub fn run(
     only: Option<&str>,
     check: bool,
 ) -> Result<()> {
+    run_report(project, quint, spec, only, check).map(|_| ())
+}
+
+fn run_report(
+    project: &Project,
+    quint: &Quint,
+    spec: &Path,
+    only: Option<&str>,
+    check: bool,
+) -> Result<GenReport> {
     let generated = generate(project, quint, spec, only, !check)?;
     let logic_files: Vec<_> = generated
         .rendered
         .into_iter()
         .flat_map(|item| item.files)
         .collect();
+    let files = logic_files.iter().map(|(p, _)| slash(p)).collect();
     if check {
         check_files(&project.root, &logic_files)?;
-        return Ok(());
+        return Ok(GenReport {
+            files,
+            diagrams: Vec::new(),
+        });
     }
     write_files(&project.root, &logic_files)?;
     for path in &generated.undrawn {
@@ -146,10 +210,14 @@ pub fn run(
             );
         }
     }
-    if let Err(err) = write_files(&project.root, &generated.diagrams) {
-        eprintln!("slop: warning: cannot write the diagrams: {err:#}");
-    }
-    Ok(())
+    let diagrams = match write_files(&project.root, &generated.diagrams) {
+        Ok(()) => generated.diagrams.iter().map(|(p, _)| slash(p)).collect(),
+        Err(err) => {
+            eprintln!("slop: warning: cannot write the diagrams: {err:#}");
+            Vec::new()
+        }
+    };
+    Ok(GenReport { files, diagrams })
 }
 
 /// Generates the files of every target, or of `only`, without writing them.
@@ -351,10 +419,19 @@ fn relative(root: &Path, path: &Path) -> Result<String> {
 
 /// A path with `/` separators, so the generated files are the same on every OS.
 pub fn slash(path: &Path) -> String {
-    path.components()
-        .map(|c| c.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
+    let mut out = String::new();
+    for c in path.components() {
+        match c {
+            std::path::Component::RootDir => out.push('/'),
+            other => {
+                if !out.is_empty() && !out.ends_with('/') {
+                    out.push('/');
+                }
+                out.push_str(&other.as_os_str().to_string_lossy());
+            }
+        }
+    }
+    out
 }
 
 fn write_files(root: &Path, files: &[(PathBuf, String)]) -> Result<()> {
@@ -404,7 +481,12 @@ pub fn check_files(root: &Path, files: &[(PathBuf, String)]) -> Result<()> {
         eprintln!("slop: {} generated files are up to date", files.len());
         return Ok(());
     }
-    bail!("{}. Run `slop gen` and commit the result", stale.join(", "))
+    let message = format!("{}. Run `slop gen` and commit the result", stale.join(", "));
+    Err(Stale {
+        items: stale,
+        message,
+    }
+    .into())
 }
 
 #[cfg(test)]
