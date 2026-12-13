@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
+use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,6 +13,7 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use sha2::{Digest, Sha256};
 
 use crate::config::Project;
+use crate::exit;
 use crate::generate::{self, pins::PinBinding};
 use crate::proc;
 
@@ -58,15 +60,15 @@ pub fn run_check(config: Option<&Path>, node: &str) -> Result<()> {
     run_kicad(
         &kicad,
         &[
-            "sch",
-            "erc",
-            "--format",
-            "json",
-            "--severity-error",
-            "--exit-code-violations",
-            "-o",
-            erc_json.to_str().unwrap_or("erc.json"),
-            sch.to_str().unwrap_or(""),
+            OsStr::new("sch"),
+            OsStr::new("erc"),
+            OsStr::new("--format"),
+            OsStr::new("json"),
+            OsStr::new("--severity-error"),
+            OsStr::new("--exit-code-violations"),
+            OsStr::new("-o"),
+            erc_json.as_os_str(),
+            sch.as_os_str(),
         ],
         "ERC",
     )?;
@@ -76,16 +78,16 @@ pub fn run_check(config: Option<&Path>, node: &str) -> Result<()> {
     run_kicad(
         &kicad,
         &[
-            "pcb",
-            "drc",
-            "--format",
-            "json",
-            "--severity-error",
-            "--schematic-parity",
-            "--exit-code-violations",
-            "-o",
-            drc_json.to_str().unwrap_or("drc.json"),
-            pcb.to_str().unwrap_or(""),
+            OsStr::new("pcb"),
+            OsStr::new("drc"),
+            OsStr::new("--format"),
+            OsStr::new("json"),
+            OsStr::new("--severity-error"),
+            OsStr::new("--schematic-parity"),
+            OsStr::new("--exit-code-violations"),
+            OsStr::new("-o"),
+            drc_json.as_os_str(),
+            pcb.as_os_str(),
         ],
         "DRC + parity",
     )?;
@@ -96,12 +98,12 @@ pub fn run_check(config: Option<&Path>, node: &str) -> Result<()> {
     run_kicad(
         &kicad,
         &[
-            "sch",
-            "export",
-            "svg",
-            "-o",
-            svg_dir.to_str().unwrap_or("svg"),
-            sch.to_str().unwrap_or(""),
+            OsStr::new("sch"),
+            OsStr::new("export"),
+            OsStr::new("svg"),
+            OsStr::new("-o"),
+            svg_dir.as_os_str(),
+            sch.as_os_str(),
         ],
         "schematic SVG export",
     )?;
@@ -109,12 +111,14 @@ pub fn run_check(config: Option<&Path>, node: &str) -> Result<()> {
     run_kicad(
         &kicad,
         &[
-            "pcb",
-            "export",
-            "svg",
-            "-o",
-            pcb_svg.to_str().unwrap_or("pcb.svg"),
-            pcb.to_str().unwrap_or(""),
+            OsStr::new("pcb"),
+            OsStr::new("export"),
+            OsStr::new("svg"),
+            OsStr::new("--layers"),
+            OsStr::new("F.Cu,B.Cu,F.SilkS,B.SilkS,Edge.Cuts"),
+            OsStr::new("-o"),
+            pcb_svg.as_os_str(),
+            pcb.as_os_str(),
         ],
         "PCB SVG export",
     )?;
@@ -124,14 +128,14 @@ pub fn run_check(config: Option<&Path>, node: &str) -> Result<()> {
     run_kicad(
         &kicad,
         &[
-            "sch",
-            "export",
-            "netlist",
-            "--format",
-            "kicadsexpr",
-            "-o",
-            net_path.to_str().unwrap_or("board.net"),
-            sch.to_str().unwrap_or(""),
+            OsStr::new("sch"),
+            OsStr::new("export"),
+            OsStr::new("netlist"),
+            OsStr::new("--format"),
+            OsStr::new("kicadsexpr"),
+            OsStr::new("-o"),
+            net_path.as_os_str(),
+            sch.as_os_str(),
         ],
         "netlist export",
     )?;
@@ -387,11 +391,11 @@ fn locate_kicad() -> Result<PathBuf> {
 
 fn check_kicad_version(kicad: &Path) -> Result<()> {
     let mut cmd = Command::new(kicad);
-    cmd.arg("--version");
+    cmd.arg("version");
     let out = proc::output(&mut cmd).map_err(|e| proc::run_error(&e, kicad, INSTALL_HINT))?;
     ensure!(
         out.status.success(),
-        "kicad-cli --version failed: {}",
+        "kicad-cli version failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
     let ver = String::from_utf8_lossy(&out.stdout).trim().to_owned();
@@ -407,14 +411,17 @@ fn check_kicad_version(kicad: &Path) -> Result<()> {
     Ok(())
 }
 
-fn run_kicad(kicad: &Path, args: &[&str], step: &str) -> Result<()> {
+fn run_kicad(kicad: &Path, args: &[&OsStr], step: &str) -> Result<()> {
     let mut cmd = Command::new(kicad);
     cmd.args(args);
     let out = proc::output(&mut cmd).map_err(|e| proc::run_error(&e, kicad, INSTALL_HINT))?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         let stdout = String::from_utf8_lossy(&out.stdout);
-        bail!("kicad-cli {step} failed:\n{stdout}{stderr}");
+        return Err(exit::child_failed(
+            out.status.code(),
+            format!("kicad-cli {step} failed:\n{stdout}{stderr}"),
+        ));
     }
     Ok(())
 }
