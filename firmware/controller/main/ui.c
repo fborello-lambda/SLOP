@@ -126,6 +126,9 @@ bool ui_init(const board_lcd_t *lcd)
     if (xTaskCreatePinnedToCore(ui_task, "ui", TASK_STACK, NULL, TASK_PRIO, NULL, TASK_CORE) !=
         pdPASS) {
         ESP_LOGW(TAG, "no LVGL task, screen off");
+        lv_deinit();
+        heap_caps_free(buf);
+        s_label = NULL;
         return false;
     }
     board_lcd_backlight(true);
