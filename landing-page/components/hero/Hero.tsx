@@ -4,7 +4,7 @@ import { ReplayButton } from "@/components/bench/ReplayButton";
 import { SlopButton } from "@/components/site/SlopButton";
 
 /** The first screen: the claim on the left, the bench the visitor can break on the right. */
-export function Hero({ appUrl }: { appUrl: string }) {
+export function Hero({ appUrl }: { appUrl: string | null }) {
   return (
     <section className="hero" aria-labelledby="h-hero">
       <div className="wrap">

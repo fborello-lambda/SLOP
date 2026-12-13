@@ -12,7 +12,7 @@ cargo run -p slop -- check \\
 const CHECK = COMMANDS.find((c) => c.cmd === "slop check")!;
 
 /** The last screen: the SLOP button again, or the first command to run by hand. */
-export function Close({ appUrl }: { appUrl: string }) {
+export function Close({ appUrl }: { appUrl: string | null }) {
   return (
     <section className="close" aria-labelledby="h-close">
       <div className="wrap">

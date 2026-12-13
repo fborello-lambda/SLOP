@@ -12,6 +12,10 @@ test('SLOP_APP_URL changes the address', () => {
   assert.equal(appUrl({ SLOP_APP_URL: 'https://slop.example/app?a=1&b="2"' }), 'https://slop.example/app?a=1&b=%222%22');
 });
 
+test('SLOP_APP_URL=off turns the app link off', () => {
+  assert.equal(appUrl({ SLOP_APP_URL: 'off' }), null);
+});
+
 test('SLOP_APP_URL rejects bad values', () => {
   assert.throws(() => appUrl({ SLOP_APP_URL: 'javascript:alert(1)' }), /http or https/);
   assert.throws(() => appUrl({ SLOP_APP_URL: 'not a url' }), /not a valid URL/);

@@ -55,7 +55,7 @@ package.json           pnpm workspace root (with pnpm-workspace.yaml): Quint, ap
 .agents/skills/        Skills for agents that work on this repo. Source of truth.
 .claude/skills         Symlink to .agents/skills.
 CLAUDE.md              Symlink to AGENTS.md.
-.githooks/             pre-commit and pre-push checks. This repo has no cloud CI.
+.githooks/             pre-commit and pre-push checks. The only cloud CI deploys the landing page.
 landing-page/          Static landing page. One big SLOP button opens the app.
 app/                   Web app (chat, diagrams, code view, live log, devices) and its backend.
 quint/                 Quint specs, one folder per system, and trace fixtures.
@@ -764,9 +764,10 @@ A change is done when all of these hold:
 
 An item that does not exist yet skips its check. For example, item 5 skips until `slop hw check` exists.
 
-### Local checks, no cloud CI
+### Local checks, one cloud workflow
 
-This repo has no GitHub Actions and no other cloud CI. Do not add a workflow file.
+The only GitHub Actions workflow is `.github/workflows/landing-page.yml`. It runs when `landing-page/` changes: it tests the page, deploys a preview for a pull request, and deploys production from `main`. Do not add another workflow file.
+It needs the `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` repository secrets. It builds with `SLOP_APP_URL=off`, so the SLOP button stays greyed out until the app is public.
 Git hooks in `.githooks/` are the CI. `pnpm install` turns them on with `git config core.hooksPath .githooks`.
 
 - `pre-commit` checks the staged files in a few seconds: no secret or key, `cargo fmt --check` for Rust, `quint typecheck` for Quint, a syntax check for JavaScript and Python, and `slop gen --check` when a spec, the manifest, the generator or a generated file changes.
