@@ -10,9 +10,11 @@
   --water: #2f7fc1;
   --water-soft: #cfe3f4;
   --pass: #2e7d4a;
+  --pass-soft: #dcefe1;
   --stale: #8a5a06;
   --stale-soft: #f6e3bf;
   --fail: #b8322a;
+  --fail-soft: #f8dedb;
   --focus: #1f5fa0;
   --radius: 6px;
   --mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, monospace;
@@ -159,6 +161,52 @@ body[data-stage="chat"] .panel { display: none; }
 .msg .res { margin-top: .25rem; font-weight: 600; }
 .res.ok { color: var(--pass); }
 .res.fail { color: var(--fail); }
+
+/* A file the agent proposes: the diff against the disk, then Apply. The card is as wide as the chat.
+   A long diff scrolls inside the card, so the page never gets wider than the screen. */
+.proposal {
+  flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: .45rem; min-width: 0;
+  padding: .6rem .7rem; background: var(--surface); overflow-wrap: anywhere;
+  border: 1px solid var(--rule); border-left: 4px solid var(--water); border-radius: var(--radius);
+}
+.proposal.written { border-left-color: var(--pass); }
+.proposal.refused { border-left-color: var(--stale); }
+.proposal h3 { font-size: .9rem; }
+.proposal h3 code { font-weight: 400; }
+.proposal p { margin: 0; }
+.proposal-sum { font-size: .9rem; color: var(--muted); }
+.proposal-diff:empty { display: none; }
+.proposal-note.ok { color: var(--pass); font-weight: 600; }
+.proposal-note.bad { color: var(--fail); padding-left: .5rem; border-left: 3px solid var(--fail); }
+.proposal-all { flex: none; }
+.proposal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; }
+.proposal-actions button { min-height: 2.75rem; }
+.proposal-actions .hint { flex: 1 1 10rem; font-size: .85rem; color: var(--muted); }
+.proposal-actions .hint:empty { display: none; }
+
+/* One row per line. The sign is text, so the diff does not rely on colour. */
+.diff { max-height: 22rem; overflow: auto; background: #fff; border: 1px solid var(--rule); border-radius: var(--radius); font: 12px/1.5 var(--mono); }
+.diff-lines { width: max-content; min-width: 100%; }
+.dl { white-space: pre; padding-right: .6rem; }
+.dl .sign { display: inline-block; width: 1.6rem; text-align: center; font-weight: 700; }
+.dl.add { background: var(--pass-soft); }
+.dl.add .sign { color: var(--pass); }
+.dl.del { background: var(--fail-soft); }
+.dl.del .sign { color: var(--fail); }
+.dl.gap { padding-left: .6rem; background: var(--panel); color: var(--muted); font-style: italic; }
+
+/* The slop check after an Apply. The verdict is in words. The colour only repeats it. */
+.msg.check { max-width: 100%; border-left: 3px solid var(--stale); }
+.msg.check.pass { border-left-color: var(--pass); }
+.msg.check.fail { border-left-color: var(--fail); }
+.msg.check > p { font-weight: 600; }
+.proposal summary, .check summary { padding: .7rem 0; cursor: pointer; color: var(--focus); text-decoration: underline; }
+.proposal details pre, .check details pre {
+  margin: 0; padding: .5rem; max-height: 18rem; overflow: auto; background: #fff;
+  border: 1px solid var(--rule); border-radius: var(--radius); font-size: 12px; line-height: 1.5;
+}
+.check details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 400; }
+
 .chat-form { display: flex; flex-direction: column; gap: .4rem; }
 .chat-form textarea { resize: vertical; min-height: 4.5rem; width: 100%; }
 .chat-actions { display: flex; justify-content: flex-end; gap: .5rem; }
