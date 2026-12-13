@@ -419,10 +419,19 @@ fn relative(root: &Path, path: &Path) -> Result<String> {
 
 /// A path with `/` separators, so the generated files are the same on every OS.
 pub fn slash(path: &Path) -> String {
-    path.components()
-        .map(|c| c.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
+    let mut out = String::new();
+    for c in path.components() {
+        match c {
+            std::path::Component::RootDir => out.push('/'),
+            other => {
+                if !out.is_empty() && !out.ends_with('/') {
+                    out.push('/');
+                }
+                out.push_str(&other.as_os_str().to_string_lossy());
+            }
+        }
+    }
+    out
 }
 
 fn write_files(root: &Path, files: &[(PathBuf, String)]) -> Result<()> {

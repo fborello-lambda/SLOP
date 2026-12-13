@@ -306,6 +306,9 @@ fn run_trace_cmd(
     out: Option<&std::path::Path>,
     json: bool,
 ) -> Result<()> {
+    if json {
+        quint::set_quiet_stdout(true);
+    }
     let result = larp::script::run_trace(config, spec_override, run, out);
     if json {
         let project = config::Project::load(config).ok();
@@ -352,6 +355,9 @@ fn run_trace_itf_cmd(
     itf: &std::path::Path,
     json: bool,
 ) -> Result<()> {
+    if json {
+        quint::set_quiet_stdout(true);
+    }
     let result = larp::script::run_itf(config, spec_override, itf);
     if json {
         let project = config::Project::load(config).ok();

@@ -65,6 +65,25 @@ fn check_json_reports_holds_violated_and_error() {
     assert_eq!(v["exit_code"], 1);
     assert!(v["message"].as_str().is_some());
 
+    // Holds with --verbose -> stdout still strictly one valid JSON object
+    let verbose = common::slop(
+        dir.path(),
+        &quint,
+        &[
+            "check",
+            "--verbose",
+            "--max-samples",
+            "50",
+            "--max-steps",
+            "10",
+            "--json",
+        ],
+    );
+    assert_eq!(verbose.status.code(), Some(0));
+    let v = parse_stdout_json(&verbose);
+    assert_eq!(v["ok"], true);
+    assert_eq!(v["verdict"], "holds");
+
     // Setup error -> ok: false, verdict: "error", exit 1
     let err = common::slop(
         dir.path(),
@@ -132,6 +151,34 @@ fn trace_json_reports_violated_and_holds() {
     assert_eq!(v["command"], "trace");
     assert_eq!(v["verdict"], "holds");
     assert_eq!(v["exit_code"], 1);
+    assert!(v["message"].as_str().is_some());
+
+    // Runtime error during simulation -> stdout still strictly one valid JSON object
+    let crash_spec = dir.path().join("quint/thermostat/crash.qnt");
+    fs::write(
+        &crash_spec,
+        "module crash {\n  var x: int\n  action init = x' = 0\n  action step = x' = 1 / 0\n  val safe = x >= 0\n}\n",
+    )
+    .unwrap();
+    let crash = common::slop(
+        dir.path(),
+        &quint,
+        &[
+            "trace",
+            "--spec",
+            "quint/thermostat/crash.qnt",
+            "--max-samples",
+            "10",
+            "--max-steps",
+            "5",
+            "--json",
+        ],
+    );
+    assert_ne!(crash.status.code(), Some(0));
+    let v = parse_stdout_json(&crash);
+    assert_eq!(v["ok"], false);
+    assert_eq!(v["command"], "trace");
+    assert_eq!(v["verdict"], "error");
     assert!(v["message"].as_str().is_some());
 }
 
@@ -285,4 +332,5 @@ fn replay_host_json_reports_pass_fail_not_involved_and_no_verdict() {
     assert_eq!(v["command"], "replay host");
     assert_eq!(v["verdict"], "no_verdict");
     assert_eq!(v["exit_code"], 3);
+    assert!(!v["trace"].as_str().unwrap().starts_with("//"));
 }

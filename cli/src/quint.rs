@@ -6,6 +6,7 @@ use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Output};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
 
@@ -18,6 +19,14 @@ use crate::json_out::JsonVerdict;
 const BIN: &str = if cfg!(windows) { "quint.cmd" } else { "quint" };
 const INSTALL_HINT: &str = "Run `pnpm install` at the repo root, or set QUINT to the quint binary";
 pub const TRACE_DIR: &str = "quint/traces";
+
+static QUIET_STDOUT: AtomicBool = AtomicBool::new(false);
+
+/// Redirects forwarded Quint stdout to stderr for the remainder of the process
+/// (used by `--json` commands that delegate through helpers like `larp::script`).
+pub fn set_quiet_stdout(quiet: bool) {
+    QUIET_STDOUT.store(quiet, Ordering::Relaxed);
+}
 
 /// The simulator ran to the end, with the verdict the command did not want:
 /// `slop check` found a violation, or `slop trace` found none. `slop` exits with 1.
@@ -63,7 +72,7 @@ impl Quint {
         Ok(Self {
             program,
             root: root.to_path_buf(),
-            quiet_stdout: false,
+            quiet_stdout: QUIET_STDOUT.load(Ordering::Relaxed),
         })
     }
 
