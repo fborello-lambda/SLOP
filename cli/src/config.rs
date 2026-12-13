@@ -15,7 +15,8 @@ pub struct Manifest {
     pub invariant: String,
     #[serde(default, rename = "node")]
     pub nodes: Vec<Node>,
-    pub bench: Bench,
+    #[serde(default)]
+    pub bench: Option<Bench>,
     #[serde(default)]
     pub quint: QuintSettings,
     #[serde(default)]
@@ -117,10 +118,13 @@ impl Manifest {
             "`quint.max_steps` must be at least 1"
         );
         ensure!(self.quint.seed > 0, "`quint.seed` must be at least 1");
-        check_module_name("bench module", &self.bench.module)?;
 
         let mut names = HashSet::new();
-        let mut ids = HashMap::from([(self.bench.id, "the bench".to_string())]);
+        let mut ids = HashMap::new();
+        if let Some(bench) = &self.bench {
+            check_module_name("bench module", &bench.module)?;
+            ids.insert(bench.id, "the bench".to_string());
+        }
         for node in &self.nodes {
             check_module_name("node name", &node.name)?;
             ensure!(
@@ -156,7 +160,11 @@ impl Manifest {
             .nodes
             .iter()
             .map(|n| (format!("node `{}`", n.name), &n.project))
-            .chain([("bench".to_string(), &self.bench.project)]);
+            .chain(
+                self.bench
+                    .as_ref()
+                    .map(|b| ("bench".to_string(), &b.project)),
+            );
         for (board, project) in boards {
             let normal = relative_path(&board, "project", project)?;
             if let Some(other) = projects.insert(normal, board.clone()) {
@@ -373,8 +381,9 @@ proofs = "quint/tank_pump/controller_proof_v2.lean"
             manifest.nodes[1].hardware.as_deref(),
             Some(Path::new("hardware/tank"))
         );
-        assert_eq!(manifest.bench.id, 4);
-        assert_eq!(manifest.bench.module, "plant");
+        let bench = manifest.bench.as_ref().expect("bench present");
+        assert_eq!(bench.id, 4);
+        assert_eq!(bench.module, "plant");
         assert_eq!(manifest.quint.max_samples, 1000);
         assert_eq!(manifest.quint.max_steps, 400);
         assert_eq!(manifest.quint.seed, 1);
@@ -390,8 +399,28 @@ proofs = "quint/tank_pump/controller_proof_v2.lean"
         assert_eq!(manifest.nodes[0].name, "heater");
         assert_eq!(manifest.nodes[0].lang, Lang::Rust);
         assert_eq!(manifest.nodes[0].target, Target::Esp32c3);
-        assert_eq!(manifest.bench.module, "room");
+        assert_eq!(manifest.bench.as_ref().unwrap().module, "room");
         assert_eq!(manifest.quint, QuintSettings::default());
+    }
+
+    #[test]
+    fn parses_a_manifest_without_bench() {
+        let manifest = Manifest::parse(
+            r#"
+spec = "quint/audit/system.qnt"
+invariant = "safe"
+
+[[node]]
+name = "router"
+id = 1
+target = "esp32c3"
+lang = "c"
+project = "firmware/router"
+"#,
+        )
+        .unwrap();
+        assert!(manifest.bench.is_none());
+        assert_eq!(manifest.nodes.len(), 1);
     }
 
     #[test]

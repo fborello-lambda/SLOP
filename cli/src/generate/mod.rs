@@ -371,21 +371,27 @@ fn targets(project: &Project, only: Option<&str>) -> Result<Vec<Target>> {
         });
     }
     if only.is_none_or(|name| name == "bench") {
-        targets.push(Target {
-            label: "bench".to_string(),
-            module: manifest.bench.module.clone(),
-            dir: manifest.bench.project.join("components/plant"),
-            lang: Lang::C,
-            emitter: Box::new(c::C {
-                prefix: "plant",
-                state_id: false,
-            }),
-            node: false,
-        });
+        if let Some(bench) = &manifest.bench {
+            targets.push(Target {
+                label: "bench".to_string(),
+                module: bench.module.clone(),
+                dir: bench.project.join("components/plant"),
+                lang: Lang::C,
+                emitter: Box::new(c::C {
+                    prefix: "plant",
+                    state_id: false,
+                }),
+                node: false,
+            });
+        } else if only == Some("bench") {
+            bail!("no [bench] table in slop.toml");
+        }
     }
     if targets.is_empty() {
         let mut names: Vec<&str> = manifest.nodes.iter().map(|n| n.name.as_str()).collect();
-        names.push("bench");
+        if manifest.bench.is_some() {
+            names.push("bench");
+        }
         bail!(
             "no node `{}` in slop.toml. Nodes: {}",
             only.unwrap_or_default(),

@@ -6,6 +6,7 @@ mod emu;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
 mod exit;
 mod generate;
+mod hw;
 mod json_out;
 mod larp;
 mod ota;
@@ -283,7 +284,9 @@ fn run(cli: &Cli) -> Result<()> {
             inductive: *inductive,
             synthesize: *synthesize,
         }),
-        Cmd::Hw { .. } => Err(exit::not_implemented()),
+        Cmd::Hw { command } => match command {
+            HwCmd::Check { node } => hw::run_check(cli.config.as_deref(), node),
+        },
         Cmd::Gen { node, check, json } => generate::run_cli(
             cli.config.as_deref(),
             cli.spec.as_deref(),

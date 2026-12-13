@@ -533,15 +533,20 @@ pub fn listing_sha256(files: &[(PathBuf, Vec<u8>)]) -> String {
 pub fn board(project: &Project, name: &str) -> Result<Board> {
     let manifest = &project.manifest;
     if name == "bench" {
+        let Some(bench) = &manifest.bench else {
+            bail!("no [bench] table in slop.toml");
+        };
         return Ok(Board {
             name: name.to_string(),
-            target: manifest.bench.target,
-            project: manifest.bench.project.clone(),
+            target: bench.target,
+            project: bench.project.clone(),
         });
     }
     let Some(node) = manifest.nodes.iter().find(|n| n.name == name) else {
         let mut names: Vec<&str> = manifest.nodes.iter().map(|n| n.name.as_str()).collect();
-        names.push("bench");
+        if manifest.bench.is_some() {
+            names.push("bench");
+        }
         bail!(
             "no node `{name}` in slop.toml. Boards: {}",
             names.join(", ")
