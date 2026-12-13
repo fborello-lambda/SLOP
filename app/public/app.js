@@ -5,6 +5,7 @@ import { $, h } from './ui/dom.js';
 import { createLink } from './ui/net.js';
 import { railButtons, panelHead, notYetPanel, diagramFigures, specPanel, logicPanel, hardwarePanel, buildPanel, proofPanel } from './ui/views.js';
 import { initialResults, reduceResults, stageViews } from './lib/stages.mjs';
+import { createFlasher } from './ui/flasher.js';
 import { parseProposals } from './lib/proposals.mjs';
 import { createBenchView } from './ui/bench.js';
 import { checkEntry, createProposalGroup } from './ui/proposals.js';
@@ -191,6 +192,10 @@ async function boardImage(board, file) {
   return url;
 }
 
+const flasher = createFlasher({
+  imageUrl: (node) => `/api/flash/image?${new URLSearchParams({ node, ...(app.projectId ? { project: app.projectId } : {}) })}`,
+});
+
 // The bench log lives across redraws of the LARP panel. Commands go through the WebSocket.
 const bench = createBenchView({
   send: (cmd) => app.link.request({ type: 'bench_cmd', cmd }),
@@ -223,6 +228,7 @@ const LOADERS = {
     return hardwarePanel(boards, boardImage);
   },
   build: async () => buildPanel(await api('/api/build')),
+  flash: async () => (flasher.busy ? flasher.panel(null) : flasher.panel(await api('/api/flash'))),
   proof: async () => proofPanel(await api('/api/proof').catch((err) => (err.status === 404 ? null : Promise.reject(err)))),
 };
 
