@@ -354,7 +354,11 @@ console = "auto"       # optional: auto, uart0, usb-jtag or usb-cdc
 i2c = ["0:0x20"]       # read-back I2C devices, as esp-emu --i2c-dev takes them
 ```
 
-It passes when the ready line shows and the log has no crash and no second boot.
+It passes when the ready line shows and the log has no crash.
+The ready line is an ESP-IDF info line (`I (`) outside the bootloader that holds the `ready` text.
+A second boot passes only when its `slop_boot` line says `reset=sw`, as after `esp_restart()` at the end of an OTA, the ROM reset line agrees, and the ready line shows again. At most 2 such restarts pass; more is a restart loop. A missing or other `reset=`, or a reboot after a panic, a watchdog or a brownout, fails.
+It stops the emulator 2 s after the ready line, 1 s after a crash line, at `--timeout` (default 60 s) and on Ctrl-C. A restart after those 2 s is not observed.
+Exit codes: 0 ready and settled for 2 s, 1 crash or setup error, 3 timeout or Ctrl-C, even after a ready line.
 It writes the full log to `out/<board>.emu.log`.
 It finds `esp-emu` in the `ESP_EMU` variable, then in `~/.local/bin`, then on `PATH`.
 The emulator has no radio between instances. A board that needs ESP-NOW only shows that it boots.
