@@ -323,13 +323,22 @@ fn drive_session(
         }
     }
 
-    // Check sensor LEVEL alignment within half a tick.
-    if sensors.len() >= 2 {
-        check_sensor_alignment(&sensors, &sensor_levels, script.tick_ms)?;
+    // Check sensor LEVEL alignment within half a tick and compute when the
+    // plant tick before the next LEVEL of every sensor arrives.
+    let send_plant_at = compute_set_plant_time(&sensors, &sensor_levels, script.tick_ms)?;
+
+    // Phase 2: wait until the plant tick before the next LEVEL of every sensor,
+    // then send step 0 (`set_plant`) and establish anchor = ack.t.
+    let first = &script.steps[0];
+    if let Some(target_t) = send_plant_at
+        && first.action == "set_plant"
+    {
+        while state.last_bench_t.unwrap_or(0) < target_t {
+            check_interrupt_and_overrun(stop, run_start, max_wall)?;
+            let _ = read_event(link, logger, state, opts.stall_timeout, stop)?;
+        }
     }
 
-    // Phase 2: send step 0 (`set_plant`) and establish anchor = ack.t.
-    let first = &script.steps[0];
     let anchor = if first.action == "set_plant" {
         let cmd_id = alloc_id(state);
         let cmd_line = bench::format_cmd(cmd_id, &first.action, &first.args).map_err(|err| {
@@ -503,32 +512,67 @@ pub fn evaluate(
     })
 }
 
-fn check_sensor_alignment(
+/// Checks sensor `LEVEL` phase alignment modulo their measured period, and
+/// returns the bench timestamp (`earliest_next_level - tick_ms`) at which to
+/// send `set_plant` so it lands before the plant tick preceding the next
+/// `LEVEL` of every sensor.
+fn compute_set_plant_time(
     sensors: &[String],
     sensor_levels: &BTreeMap<String, Vec<i64>>,
     tick_ms: i64,
-) -> Result<()> {
+) -> Result<Option<i64>> {
+    let mut stats: Vec<(&String, i64, i64)> = Vec::new();
+    for s in sensors {
+        if let Some(ts) = sensor_levels.get(s)
+            && ts.len() >= 2
+        {
+            let last = ts[ts.len() - 1];
+            let prev = ts[ts.len() - 2];
+            let period = (last - prev).max(tick_ms);
+            stats.push((s, last, period));
+        }
+    }
+    if stats.is_empty() {
+        return Ok(None);
+    }
+
     let half_tick = tick_ms / 2;
-    let latest: Vec<(&String, i64)> = sensors
+    if stats.len() >= 2 {
+        // Measure pairwise circular phase distance modulo the reference period.
+        let period = stats[0].2;
+        let mut max_gap = 0i64;
+        for i in 0..stats.len() {
+            for j in (i + 1)..stats.len() {
+                let d = (stats[i].1 - stats[j].1).rem_euclid(period);
+                let gap = d.min(period - d);
+                max_gap = max_gap.max(gap);
+            }
+        }
+        if max_gap > half_tick {
+            return Err(exit::error(
+                exit::Code::NoVerdict,
+                format!(
+                    "sensor LEVEL frames are {max_gap} ms apart (limit {half_tick} ms). \
+                     Run `.agents/skills/boards/reset_sensors.py <tank> <cistern>`, wait 3 s and run again"
+                ),
+            ));
+        }
+    }
+
+    let now_t = stats.iter().map(|(_, last, _)| *last).max().unwrap_or(0);
+    let earliest_next = stats
         .iter()
-        .filter_map(|s| sensor_levels.get(s)?.last().map(|t| (s, *t)))
-        .collect();
-    if latest.len() < 2 {
-        return Ok(());
-    }
-    let min_t = latest.iter().map(|(_, t)| *t).min().unwrap_or(0);
-    let max_t = latest.iter().map(|(_, t)| *t).max().unwrap_or(0);
-    let gap = max_t - min_t;
-    if gap > half_tick {
-        return Err(exit::error(
-            exit::Code::NoVerdict,
-            format!(
-                "sensor LEVEL frames are {gap} ms apart (limit {half_tick} ms). \
-                 Run `.agents/skills/boards/reset_sensors.py <tank> <cistern>`, wait 3 s and run again"
-            ),
-        ));
-    }
-    Ok(())
+        .map(|(_, last, period)| {
+            let mut next = *last + *period;
+            while next <= now_t {
+                next += *period;
+            }
+            next
+        })
+        .min()
+        .unwrap_or(now_t);
+
+    Ok(Some(earliest_next - tick_ms))
 }
 
 fn read_event(
@@ -565,7 +609,7 @@ fn read_event(
     let _ = writeln!(logger, "{line}");
     let ev = match bench::parse_line(&line) {
         Ok(Some(ev)) => ev,
-        Ok(None) => {
+        Ok(None) | Err(_) => {
             if state.last_event_at.elapsed() >= stall_timeout {
                 return Err(exit::error(
                     exit::Code::NoVerdict,
@@ -577,7 +621,6 @@ fn read_event(
             }
             return Ok(None);
         }
-        Err(_) => return Ok(None),
     };
 
     state.last_event_at = Instant::now();
@@ -661,6 +704,9 @@ fn send_clear(
     state: &mut SessionState,
     timeout: Duration,
 ) -> Result<()> {
+    state.anchor = None;
+    state.last_bench_t = None;
+    state.last_event_at = Instant::now();
     let cmd_id = alloc_id(state);
     let line = bench::format_cmd(cmd_id, "clear", &Map::new())?;
     link.write_line(&line)?;
@@ -703,11 +749,21 @@ fn check_interrupt_and_overrun(
     Ok(())
 }
 
+/// Passive prober used during port discovery so `slop larp` never opens or
+/// resets any board other than `--bench`.
+struct PassiveProber;
+
+impl devices::Prober for PassiveProber {
+    fn probe(&self, _port: &str) -> Result<Option<devices::ProbeResult>> {
+        Ok(None)
+    }
+}
+
 fn verify_bench_port(project: &Project, port: &str) -> Result<()> {
     let boards = BoardMap::load(&project.root)?;
     let raw_ports = devices::enumerate_ports().unwrap_or_default();
     let discovered =
-        devices::discover_devices(&raw_ports, boards.as_ref(), &EsptoolProber).unwrap_or_default();
+        devices::discover_devices(&raw_ports, boards.as_ref(), &PassiveProber).unwrap_or_default();
     devices::verify_board_identity(
         boards.as_ref(),
         Some(&project.manifest),
@@ -1256,5 +1312,27 @@ mod tests {
 
         assert_eq!(exit::code(&err), exit::Code::NoVerdict);
         assert!(link.sent.iter().any(|c| c.contains(r#""cmd":"clear""#)));
+    }
+
+    #[test]
+    fn sensor_alignment_uses_phase_modulo_period_and_schedules_set_plant() {
+        let sensors = vec!["tank".into(), "cistern".into()];
+        // Tank is on cycle 2 (2000 ms), cistern last sample was on cycle 1 (1010 ms),
+        // period = 1000 ms -> circular phase gap is 10 ms <= 50 ms.
+        let levels = BTreeMap::from([
+            ("tank".into(), vec![1000, 2000]),
+            ("cistern".into(), vec![10, 1010]),
+        ]);
+        let send_at = compute_set_plant_time(&sensors, &levels, 100).unwrap();
+        // Next LEVEL after now_t=2000: cistern at 2010, tank at 3000 -> earliest 2010, minus 100 = 1910.
+        assert_eq!(send_at, Some(1910));
+
+        // Misaligned sensors: 400 ms apart modulo 1000 ms -> NoVerdict (exit 3).
+        let misaligned = BTreeMap::from([
+            ("tank".into(), vec![1000, 2000]),
+            ("cistern".into(), vec![400, 1400]),
+        ]);
+        let err = compute_set_plant_time(&sensors, &misaligned, 100).unwrap_err();
+        assert_eq!(exit::code(&err), exit::Code::NoVerdict);
     }
 }

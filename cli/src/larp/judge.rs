@@ -98,7 +98,7 @@ impl Judge {
         }
     }
 
-    /// Judges one LARP step against events observed in `[E - tick_ms, E + tick_ms]`
+    /// Judges one LARP step against events observed in `(E - tick_ms, E + tick_ms]`
     /// where `E = anchor + step.t_ms`.
     pub fn judge_step(&self, step: &Step, anchor: i64, tick_ms: i64) -> Outcome {
         let expected_t = anchor + step.t_ms;
