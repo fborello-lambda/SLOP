@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SLOP flash test (esptool-js 0.7.1)</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 1.5rem; max-width: 60rem; }
+  fieldset { margin-bottom: 1rem; }
+  label { display: inline-block; margin: .25rem .5rem .25rem 0; }
+  input[type=text] { width: 7rem; font-family: monospace; }
+  table { border-collapse: collapse; margin-top: .5rem; }
+  td, th { border: 1px solid #ccc; padding: 2px 6px; font-family: monospace; }
+  #log { background: #111; color: #ddd; height: 18rem; overflow: auto; padding: .5rem; white-space: pre-wrap; font: 12px monospace; }
+  .ok { color: #0a0; font-weight: bold; } .bad { color: #c00; font-weight: bold; }
+  progress { width: 25rem; }
+</style>
+</head>
+<body>
+<h1>SLOP flash test</h1>
+<p>Chrome or Edge only (Web Serial). Use the CH343 UART USB-C port of each board.</p>
+
+<fieldset>
+  <legend>1. Connect</legend>
+  <label>Baud <select id="baud"><option>115200</option><option>460800</option><option selected>921600</option></select></label>
+  <button id="connect">Connect</button>
+  <button id="disconnect" disabled>Disconnect</button>
+  <div id="chipinfo"></div>
+</fieldset>
+
+<fieldset>
+  <legend>2. Flash</legend>
+  <div id="images"></div>
+  <button id="addimg">Add image</button>
+  <label><input type="checkbox" id="eraseall"> Erase all flash first</label>
+  <br>
+  <button id="flash" disabled>Flash and hard reset</button>
+  <progress id="progress" max="100" value="0"></progress>
+  <span id="elapsed"></span>
+</fieldset>
+
+<fieldset>
+  <legend>3. Verify the booting app slot</legend>
+  <label>App .bin <input type="file" id="appbin" accept=".bin"></label>
+  <label>or size in bytes <input type="text" id="appsize" placeholder="e.g. 0x12340"></label>
+  <label>expected MD5 <input type="text" id="appmd5" style="width:18rem" placeholder="optional if a .bin is chosen"></label>
+  <br>
+  <button id="verify" disabled>Read partitions + otadata, MD5 the boot slot</button>
+  <div id="parts"></div>
+  <div id="verdict"></div>
+</fieldset>
+
+<fieldset>
+  <legend>Log</legend>
+  <button id="clearlog">Clear</button>
+  <div id="log"></div>
+</fieldset>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>

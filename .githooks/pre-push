@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Tests of the parts that changed against origin/main. This repo has no cloud CI: see AGENTS.md.
+set -u
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+fail=0
+skip() { echo "skip: $*"; }
+bad() { echo "FAIL: $*"; fail=1; }
+
+if base=$(git merge-base HEAD origin/main 2>/dev/null); then
+  changed=$(git diff --name-only "$base" HEAD)
+else
+  skip "no origin/main: checking every part"
+  changed=$(git ls-files)
+fi
+[ -n "$changed" ] || exit 0
+has() { printf '%s\n' "$changed" | grep -Eq "$1"; }
+
+find_slop() {
+  for p in target/debug/slop target/release/slop; do
+    [ -x "$p" ] && { echo "$p"; return; }
+  done
+  command -v slop
+}
+
+if has '^(cli/|Cargo\.(toml|lock)$|firmware/common/slop_ota/)'; then
+  if [ ! -f Cargo.toml ]; then skip "cargo: no Cargo.toml yet"
+  elif ! command -v cargo >/dev/null; then skip "cargo: cargo not found"
+  else
+    cargo clippy --all-targets -- -D warnings || bad "cargo clippy"
+    cargo test || bad "cargo test"
+  fi
+fi
+
+for pkg in app landing-page; do
+  has "^($pkg/|package\.json$|pnpm-(lock|workspace)\.yaml$)" || continue
+  if [ ! -f "$pkg/package.json" ]; then continue
+  elif [ ! -d "$pkg/node_modules" ]; then skip "$pkg: run pnpm install"
+  else
+    pnpm --filter "$pkg" run --if-present typecheck || bad "$pkg typecheck"
+    pnpm --filter "$pkg" run --if-present test || bad "$pkg test"
+  fi
+done
+
+if has '^(quint/|slop\.toml$)'; then
+  slop=$(find_slop)
+  if [ ! -f slop.toml ]; then skip "slop check: no slop.toml yet"
+  elif [ -z "$slop" ]; then skip "slop check: build slop first (cargo build)"
+  else
+    echo "slop check with $slop"
+    "$slop" check || bad "slop check"
+  fi
+fi
+
+if has '^firmware/'; then
+  skip "firmware: the hook builds no image. Run slop build <node> and put the result in the pull request."
+fi
+
+[ "$fail" -eq 0 ] || { echo "pre-push failed. Fix it, or use --no-verify on a draft only."; exit 1; }
