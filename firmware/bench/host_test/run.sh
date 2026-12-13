@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Host test of bench_proto, sim, and the copied plant model. Needs only a C compiler (cc).
+# Host test of bench_proto, faults, sim, and the copied plant model. Needs only a C compiler (cc).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 bench="$here/.."
@@ -19,6 +19,6 @@ flags=(-std=c11 -Wall -Wextra -Werror)
 
 "$cc" "${flags[@]}" \
   -I "$main_dir" -I "$plant_dir" -I "$msg_inc" \
-  "$here/test_bench.c" "$main_dir/bench_proto.c" "$main_dir/sim.c" "$plant_dir/plant.c" \
+  "$here/test_bench.c" "$main_dir/bench_proto.c" "$main_dir/faults.c" "$main_dir/sim.c" "$plant_dir/plant.c" \
   -o "$out/test_bench"
 "$out/test_bench"
