@@ -226,8 +226,6 @@ function excerptMismatch(excerpt, source) {
   return `excerpt line ${best.len + 1} \`${ex[best.len]}\` differs from source line ${best.at + best.len + 1} \`${src[best.at + best.len] ?? "<end of file>"}\``;
 }
 
-const hasSpecs = existsSync(join(root, "quint"));
-let unchecked = 0;
 for (const p of files) {
   const rel = relative(here, p).split(sep).join("/");
   if (rel === "validate.mjs" || rel === "validate.test.mjs") continue;
@@ -252,10 +250,6 @@ for (const p of files) {
       fail(`${rel}: an excerpt of ${srcPath} is shorter than ${MIN_EXCERPT} characters`);
       continue;
     }
-    if (!hasSpecs && srcPath.startsWith("quint/")) {
-      unchecked++;
-      continue;
-    }
     if (!existsSync(src)) {
       fail(`${rel}: source ${srcPath} does not exist`);
       continue;
@@ -264,7 +258,6 @@ for (const p of files) {
     if (why) fail(`${rel}: an excerpt no longer matches ${srcPath}: ${why}`);
   }
 }
-if (unchecked > 0) skips.push(`quint/ is missing, so ${unchecked} Quint excerpts are not compared with their files`);
 
 // ---------- Quint template ----------
 

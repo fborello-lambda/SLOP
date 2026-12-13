@@ -19,7 +19,9 @@ For a system called `<system>`, all in `quint/<system>/`:
 
 Keep a version of the spec that must break the invariant, so the check can
 show a real trace. The demo keeps `system_v1.qnt` (stale-reading bug) next to
-`system_v2.qnt` (fixed).
+`system_v2.qnt` (fixed). Both are thin wrappers over `system_common.qnt`,
+which holds the shared model: the plant, the network, time, the faults and
+the invariants. Only the controller module differs.
 
 No tool writes these files. You propose the full text of each file, with its
 path, and every `slop.toml` change in the chat. The app writes them only after
@@ -116,15 +118,28 @@ freshness, so the screen shows the same rule that stops the pump:
 ```
 
 The system spec imports each node module under a name. `import controller.*`
-fails, because every node module defines `State` and `step`:
+fails, because every node module defines `State` and `step`. The shared model
+imports the nodes that do not change between versions:
 
-<!-- source: quint/tank_pump/system_v2.qnt -->
+<!-- source: quint/tank_pump/system_common.qnt -->
 ```quint
-  import controller as C from "./controller_v2"
   import tank as T from "./tank"
   import cistern as K from "./cistern"
   import plant as P from "./plant"
   import network.* from "./network"
+```
+
+Each version picks its controller and binds it to the shared actions:
+
+<!-- source: quint/tank_pump/system_v2.qnt -->
+```quint
+  import controller as C from "./controller_v2"
+  import plant as P from "./plant"
+  import network.* from "./network"
+  import system_common.* from "./system_common"
+
+  action init = init_with(C::init)
+  action tick = tick_with(C::step)
 ```
 
 Every action has a name. An anonymous branch gives an empty action name in the
@@ -144,7 +159,7 @@ The invariants. `safe` reads the true level in the plant (`hazard`).
 `pump_fresh` lists the conditions under which the pump may run (`safe_state`,
 `sensor_loss`, `stale_data`):
 
-<!-- source: quint/tank_pump/system_v2.qnt -->
+<!-- source: quint/tank_pump/system_common.qnt -->
 ```quint
   val safe = overflow_exempt or plant.tank <= P::TANK_MAX
 
@@ -178,9 +193,9 @@ The relay drops out when its commands stop (`comm_loss`):
   example `TICK_MS = 100`.
 - A check covers at most `max_steps` times `TICK_MS` of spec time. Propose a
   `[quint] max_steps` in `slop.toml` so that every timeout in the spec can
-  expire, with room for the hazard to develop. For example, 400 steps of
-  100 ms cover 40 s. Until the change is applied, pass the same value as
-  `max_steps` to `check` and `trace`.
+  expire, with room for the hazard to develop. The demo uses 400 steps, 40 s:
+  its v1 overflow needs about 25 s. Until the change is applied, pass the same
+  value as `max_steps` to `check` and `trace`.
 
 ## Then
 
