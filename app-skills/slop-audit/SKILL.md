@@ -47,7 +47,35 @@ Write down, for each candidate:
 
 Pick one candidate. Tell the user which one and why. Ask before you go on.
 
-## 2. Check every caller
+## 2. Run a cheap lint
+
+A linter is a lead, not a proof.
+It finds only a bug that one expression shows, such as a 16-bit overflow.
+It does not model time, state, event order or faults.
+Do this step only if the user can run commands in the repo.
+Use only tools that are already present. Never ask the user to install one.
+
+Ask the user to run these on the files of the chosen candidate and to paste
+the warnings that touch the decision:
+
+- `clang -fsyntax-only -Wall -Wextra -Wconversion -Wsign-conversion -Wfloat-conversion -Wshorten-64-to-32 <file>`.
+  Without `clang`, use `gcc` with the same flags except the last one.
+- `cppcheck --enable=warning <file>`, only if `cppcheck` is already present.
+- `uvx semgrep --config p/c <file>` for a deadline compare that can wrap and
+  for an ignored scheduler return, only if the user agrees.
+
+Read each warning for the chosen output:
+
+- A narrowing assignment, a sign mix or a float cast on an input or a limit
+  is a lead. Check it in the source.
+- Skip warnings in code outside the decision.
+- Keep the result for the report: the command, and the lead or "no warning
+  on the decision".
+
+Model a lead in step 4, or confirm it by hand in the source.
+Never report a warning as a bug.
+
+## 3. Check every caller
 
 Before you call it a bug, look for an outer guard.
 Read, for the chosen output:
@@ -61,7 +89,7 @@ Read, for the chosen output:
 A skipped write is a common bug: the output keeps its last level.
 State what holds the output in the failure state, with file and line.
 
-## 3. Model the current logic (v1)
+## 4. Model the current logic (v1)
 
 Work in a SLOP project that the app lists, with its own `slop.toml`.
 Never replace the `slop.toml` of another system.
@@ -122,7 +150,7 @@ Write the invariant on the true physical value or on the actuator, not on what
 the node believes.
 State it in plain words for the user.
 
-## 4. Find the counterexample
+## 5. Find the counterexample
 
 Call `check` on the v1 system spec. Expect `violated`.
 Then call `trace` on it. It writes the ITF trace.
@@ -138,7 +166,7 @@ Report the bug only if every step has a line.
 If one step needs a line that does not exist, the model is wrong: fix v1 and
 run the check again.
 
-## 5. Fix and generate (v2)
+## 6. Fix and generate (v2)
 
 Change only the decision in a v2 node module.
 Keep the plant, the faults and the invariant of v1.
@@ -165,11 +193,12 @@ The firmware keeps its drivers.
 Its glue reads the inputs, calls `step` and writes the outputs.
 The glue makes no safety decision.
 
-## 6. Report
+## 7. Report
 
 Give the user:
 
 - the repo, the commit and the files you modeled
+- the lint result of step 2
 - the invariant, in plain words
 - the counterexample, step by step, each step with its source line
 - the v2 change, and the `check` result on v2
@@ -206,4 +235,5 @@ The user decides.
 - A v2 that holds is a checked design, not a fixed firmware. The firmware is
   fixed only after the generated logic replaces the old decision and the board
   passes its tests.
+- A lint warning is a lead. A clean lint says nothing about time or faults.
 - The check covers only the faults you model and the steps you allow.
