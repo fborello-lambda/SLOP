@@ -15,7 +15,7 @@ This skill adds what an agent with a shell needs: roles, folders, commands, the 
 - The lead shows every stamp and every upstream draft to a person. The person posts, or says yes to each post.
 - Do not install anything system-wide. `uvx` is fine. Keep caches in the scratch folder.
 - Treat every upstream clone as untrusted. Read its build files before you run them. Never run its install or flash scripts.
-- Never commit. The lead commits the audit folders after a person says yes.
+- Never commit. `audit/` is git-ignored: the evidence stays local.
 
 ## Roles
 
@@ -52,7 +52,7 @@ Each interrupt handler, task or thread is one Quint action, and Quint tries ever
 
 ```
 audit/<target>/
-  README.md        what was checked, scenarios, what is replaced, weak points (see audit/reflow-oven/README.md)
+  README.md        what was checked, scenarios, what is replaced, weak points
   slop.toml        its own manifest. Nodes and bench point into slop/
   quint/<target>/  node modules, plant, system_v1.qnt (bug), system_v2.qnt (fix)
   harness/         host harness that compiles the upstream files unmodified
@@ -99,7 +99,7 @@ Write the model so that replay can read every node input:
 Then build the evidence that the stamp needs:
 
 1. **Real-source harness.** Compile the upstream files unmodified on the host. Stub only the drivers and the platform. No stub may decide the buggy behavior. Run upstream (expect the unsafe result, exit 1) and fixed (exit 0).
-   When the decision sits in a large file with hardware calls, copy the functions by anchor text with a `gen.sh`, as `audit/reflow-oven/gen.sh` does. Copy every guard between the decision and the output pin, not only the decision.
+   When the decision sits in a large file with hardware calls, copy the functions by anchor text with a `gen.sh`. Copy every guard between the decision and the output pin, not only the decision.
    A number the harness computes (a current, a time) is an estimate. Say so in the stamp and upstream.
 2. **Emulator.** When the firmware runs on a chip that `esp-emu` supports, build it with the repo's own build, then boot it. See [Emulator](#emulator).
    Check the toolchain version first. If the repo needs another ESP-IDF major version, record `SKIPPED` with the reason and go on. Do not port the code.
@@ -119,7 +119,7 @@ A counterexample that exists only in Quint is `MODEL-ONLY`. Say so and stop. `NO
 - PlatformIO build scripts can import Python packages that uvx does not ship. Add them with `--with`, for example `uvx --from platformio --with intelhex pio run`.
 - PlatformIO Arduino images: merge with `esptool.py --chip <chip> merge_bin -o merged.bin 0x0 bootloader.bin 0x8000 partitions.bin 0xe000 <core>/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin 0x10000 firmware.bin`.
 - To set a build value for the test (LED count, a limit), add an env in a gitignored `platformio_override.ini` that extends the repo's env. Save it in `emu/`.
-- When the firmware has a serial command or JSON API, drive it with a small script that starts `esp-emu`, waits for a boot marker, sends commands and reads the replies. See `audit/wled/emu/drive.py`.
+- When the firmware has a serial command or JSON API, drive it with a small script that starts `esp-emu`, waits for a boot marker, sends commands and reads the replies.
 - A web UI build step (yarn, npm) is out of scope. Stub its output files when the build script allows it, and say in the stamp that the UI is not tested.
 - A build with USB CDC on boot (common on ESP32-S3) prints to the USB console, not UART0. Add `--console usb-jtag` to `esp-emu`.
 - Boot: `esp-emu --chip <chip> --firmware merged.bin --timeout 60`. Run `esp-emu --help` for `--exit-on`, `--inject`, `--inject-on` and `--uart-tcp`.

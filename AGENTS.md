@@ -744,7 +744,7 @@ The labels `must`, `should` and `nice` give the priority. Work on `must` first.
 
 ### Open questions
 
-Answer a question in the item issue that touches it, then remove it here.
+Answer a question in the issue that touches it, then remove it here.
 
 1. Nothing checks that the board runs the expected `firmware_sha256` during LARP.
 3. `now_ms` is a 32-bit millisecond counter. It wraps after 24.8 days.
