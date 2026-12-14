@@ -57,7 +57,7 @@ pub enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Write a trace that violates the invariant, and its LARP script, to quint/traces/
+    /// Write a trace that violates the invariant, and its LARP script, to quint/traces/<system folder>/
     Trace {
         #[command(flatten)]
         run: RunArgs,
@@ -398,7 +398,7 @@ fn run_trace_cmd(
                 let mut v = json_out::JsonVerdict::ok("trace", "violated");
                 let itf_path = match (project.as_ref(), out, spec.as_ref()) {
                     (Some(p), Some(o), _) => quint::resolve_cli_out(&p.root, o).ok(),
-                    (Some(_), None, Some(s)) => quint::default_trace_path(s).ok(),
+                    (Some(p), None, Some(s)) => quint::default_trace_path(p, s).ok(),
                     _ => None,
                 };
                 if let Some(itf) = itf_path {

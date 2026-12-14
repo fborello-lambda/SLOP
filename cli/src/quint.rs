@@ -567,7 +567,7 @@ pub fn trace(
             validate_out_path(path)?;
             path.to_path_buf()
         }
-        None => default_trace_path(spec)?,
+        None => default_trace_path(project, spec)?,
     };
     let itf_abs = project.root.join(&itf);
     if itf_abs.is_dir() {
@@ -622,12 +622,12 @@ pub fn trace(
 }
 
 /// `quint/traces/<system folder>/<spec stem>.itf.json`, so two systems never share a file.
-pub(crate) fn default_trace_path(spec: &Path) -> Result<PathBuf> {
+pub(crate) fn default_trace_path(project: &Project, spec: &Path) -> Result<PathBuf> {
     let stem = spec
         .file_stem()
         .context("the spec path has no file name")?
         .to_string_lossy();
-    let mut dir = PathBuf::from(TRACE_DIR);
+    let mut dir = project.out_path(Path::new(TRACE_DIR));
     if let Some(folder) = spec.parent().and_then(Path::file_name) {
         dir.push(folder);
     }
@@ -770,8 +770,9 @@ mod tests {
 
     #[test]
     fn default_trace_path_names_the_system_folder() {
-        let a = default_trace_path(Path::new("quint/tank_pump/system_v1.qnt")).unwrap();
-        let b = default_trace_path(Path::new("quint/bldc/system_v1.qnt")).unwrap();
+        let project = Project::load(Some(Path::new("../slop.toml"))).unwrap();
+        let a = default_trace_path(&project, Path::new("quint/tank_pump/system_v1.qnt")).unwrap();
+        let b = default_trace_path(&project, Path::new("quint/bldc/system_v1.qnt")).unwrap();
         assert_eq!(a, Path::new("quint/traces/tank_pump/system_v1.itf.json"));
         assert_ne!(a, b);
     }

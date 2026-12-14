@@ -13,6 +13,9 @@ pub const FILE_NAME: &str = "slop.toml";
 pub struct Manifest {
     pub spec: PathBuf,
     pub invariant: String,
+    /// Folder that holds every output of `slop trace` and `slop gen`.
+    #[serde(default)]
+    pub out_dir: Option<PathBuf>,
     #[serde(default, rename = "node")]
     pub nodes: Vec<Node>,
     #[serde(default)]
@@ -108,6 +111,9 @@ impl Manifest {
             !self.invariant.trim().is_empty(),
             "`invariant` must not be empty"
         );
+        if let Some(out_dir) = &self.out_dir {
+            relative_path("manifest", "out_dir", out_dir)?;
+        }
         ensure!(!self.nodes.is_empty(), "no [[node]] entries");
         ensure!(
             self.quint.max_samples > 0,
@@ -264,6 +270,14 @@ impl Project {
         Ok(Self { root, manifest })
     }
 
+    /// `rel` under `out_dir`, or `rel` itself when the manifest sets no `out_dir`.
+    pub fn out_path(&self, rel: &Path) -> PathBuf {
+        match &self.manifest.out_dir {
+            Some(dir) => dir.join(rel),
+            None => rel.to_path_buf(),
+        }
+    }
+
     /// The spec to use, relative to the project root when it lies inside it.
     pub fn spec(&self, replacement: Option<&Path>) -> Result<PathBuf> {
         let (given, path, source) = match replacement {
@@ -401,6 +415,16 @@ proofs = "quint/tank_pump/controller_proof_v2.lean"
         assert_eq!(manifest.nodes[0].target, Target::Esp32c3);
         assert_eq!(manifest.bench.as_ref().unwrap().module, "room");
         assert_eq!(manifest.quint, QuintSettings::default());
+    }
+
+    #[test]
+    fn out_dir_must_stay_inside_the_repo() {
+        for bad in ["../x", "/tmp/x", ""] {
+            let toml = format!("out_dir = \"{bad}\"\n{NODE_TOML}");
+            assert!(Manifest::parse(&toml).is_err(), "{bad}");
+        }
+        let ok = Manifest::parse(&format!("out_dir = \"audit\"\n{NODE_TOML}")).unwrap();
+        assert_eq!(ok.out_dir.as_deref(), Some(Path::new("audit")));
     }
 
     #[test]

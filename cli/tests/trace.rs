@@ -114,3 +114,64 @@ fn trace_writes_itf_for_a_controller_node_without_larp_actions() {
         "expected unbound_actions in script: {parsed}"
     );
 }
+
+/// Issue 91: with `out_dir` set, `slop gen` and `slop trace` write only under it.
+#[test]
+fn out_dir_holds_every_output_of_gen_and_trace() {
+    let Some(quint) = require_quint() else {
+        return;
+    };
+    let project = tempfile::tempdir().unwrap();
+    copy_dir(Path::new(FIXTURE), project.path());
+    let manifest = project.path().join("slop.toml");
+    let text_in = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, format!("out_dir = \"audit\"\n{text_in}")).unwrap();
+    let before = files_of(project.path());
+
+    let out = slop(project.path(), &quint, &["gen"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let out = slop(
+        project.path(),
+        &quint,
+        &["trace", "--spec", "quint/thermostat/system_v1.qnt"],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+
+    let added: Vec<_> = files_of(project.path())
+        .into_iter()
+        .filter(|f| !before.contains(f))
+        .collect();
+    assert!(!added.is_empty());
+    for file in &added {
+        assert!(file.starts_with("audit/"), "{file} is outside out_dir");
+    }
+    assert!(
+        project
+            .path()
+            .join("audit/quint/traces/thermostat/system_v1.itf.json")
+            .is_file()
+    );
+    assert!(
+        project
+            .path()
+            .join("audit/firmware/heater/components/logic/logic.c")
+            .is_file()
+    );
+}
+
+fn files_of(root: &Path) -> std::collections::BTreeSet<String> {
+    fn walk(dir: &Path, root: &Path, out: &mut std::collections::BTreeSet<String>) {
+        for entry in fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, root, out);
+            } else {
+                let rel = path.strip_prefix(root).unwrap();
+                out.insert(rel.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    let mut out = Default::default();
+    walk(root, root, &mut out);
+    out
+}
