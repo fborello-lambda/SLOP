@@ -6,12 +6,13 @@ SLOP is a generic pipeline.
 The tank and pump system in `quint/tank_pump/` is only the demo.
 Any system works: one Quint module per node, a system spec and a `slop.toml`.
 See [Add a new system](#add-a-new-system).
-Read [README.md](README.md) first for the pipeline and the bench.
+Read [README.md](README.md) first for the pipeline, the bench and where SLOP is going.
 This file tells coding agents how to work in this repo.
 It works for any agent. Do not rely on features of one vendor.
 
 ## Goal
 
+This is the end goal. Most of it is planned, not built. Never describe a planned stage as working.
 SLOP aims to be a full engineering pipeline, from idea to a tested board.
 It has two paths.
 
@@ -19,10 +20,10 @@ It has two paths.
 
 1. The chat agent turns the idea into requirements, a block diagram and draft invariants in plain words.
 2. The agent designs the board in KiCad, from off-the-shelf parts that SLOP supports. SLOP tooling keeps this cheap and checked: reference blocks, `slop hw check`, and later a KiCad plugin that connects to SLOP.
-3. SLOP finds where the board can fail and adds test points where a test needs them.
+3. The agent finds where the board can fail and suggests test points, each with a clear reason. A person decides.
 4. The agent writes the Quint spec. Quint checks the firmware logic of the system, for example a sensor mesh, before manufacturing.
 5. `slop gen` writes the logic. `slop emu` boots the firmware.
-6. SLOP prepares the files for a manufacturer.
+6. SLOP prepares the files for a manufacturer. Files only, no quote or order.
 7. SLOP tests the made board: trace replay and fault injection through its test points.
 
 **Audit path** (an existing project):
@@ -522,7 +523,7 @@ A system with other signals changes them through an issue.
 ## Components
 
 - The pipeline can start before a spec exists. The chat agent helps the user design the system: the boards, the sensors, the actuators, the nodes and the firmware split.
-- The agent decides from the chat if the system needs new boards. If yes, it writes the schematic and the PCB, then asks if a case is needed. If no, it goes straight to the spec.
+- The agent decides from the chat if the system needs new boards. If yes, the board design comes first: today from KiCad scripts, later from the agent (planned). A case is planned. If no, it goes straight to the spec.
 - Then the agent writes the Quint spec and `slop.toml`. Then the pipeline runs: check and prove, generate logic, build, flash, LARP, report. The agent never writes safety logic.
 - The app shows each stage with its state. The user can go back to any stage and forward again. A change in one stage marks every later stage stale. The agent runs a stale stage again before it moves on.
 - The test target is the whole system: how sensors, network, controller and actuators interact. The bench board is test equipment. It collects all traffic and logs, injects faults and can cut a board's 5 V feed.
@@ -790,7 +791,7 @@ Answer a question in the issue that touches it, then remove it here.
 10. Should the test gateway become a custom board with relays and a logic analyzer? Deferred: the Waveshare bench serves for now.
 11. How does LARP drive a board with no ESP-NOW gateway?
 12. Which off-the-shelf parts does SLOP support first, and where does that list live?
-13. Which manufacturers does SLOP prepare files for, and how far does it go: files only, or quote and order?
+13. Which manufacturers does SLOP prepare files for?
 14. The report has no test level per trace, no list of what was not tested and no known risks. Adding them is a v0 change.
 
 ## Commits and pull requests

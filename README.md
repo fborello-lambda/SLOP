@@ -26,16 +26,42 @@ SLOP is a generic pipeline.
 The tank and pump system in `quint/tank_pump/` is only the [demo](#demo-tank-and-pump).
 Any system works: one Quint module per node, a system spec and a `slop.toml`.
 
-You can start before a spec exists.
-In the chat, an AI agent helps you design the system: the boards, the sensors, the actuators, the nodes and the firmware split.
-If the system needs its own boards, the agent designs them first: schematic and PCB in KiCad, and a case if you ask for one.
-Then the agent writes the Quint spec and the `slop.toml`.
-Then the pipeline runs: check and prove, generate logic, build, flash, LARP, report.
+Today the pipeline starts from a Quint spec: check and prove, generate logic, build, flash, LARP, report.
 The agent never writes the safety logic.
 A deterministic generator writes the logic from the spec, for each board, in C or Rust.
 
 In the app you can go back to any stage.
 A change in one stage marks every later stage as stale, and the agent runs them again.
+
+## Where SLOP is going
+
+The end goal is a full engineering pipeline, from a vague idea to a tested board.
+Most of it does not exist yet.
+This table shows what runs today and what is planned.
+
+| Stage | Today | Planned |
+| --- | --- | --- |
+| Idea and questions | The chat asks safety questions before a spec | Requirements, a block diagram and draft invariants in plain words |
+| Board design | One KiCad board, made by scripts, checked by `slop hw check` | The agent designs from supported parts and reference blocks. A KiCad plugin connects to SLOP |
+| Test points | None | The agent finds where the board can fail and suggests test points with a reason. A person decides |
+| Spec and check | Quint check, trace and a beta Lean proof | The same, earlier for an audit |
+| Firmware | Generated logic in C or Rust, glue by the agent, `esp-emu` boot | The same |
+| Manufacturing | None | Files for a manufacturer. Files only, no order |
+| Tests | Trace replay and fault injection on the demo bench | Tests on the made board through its test points |
+| Report | Signed, with traces and hashes | Adds the test level of each result, what was not tested and the known risks |
+
+Two paths share the pipeline:
+
+- **Design:** a new board or system. The agent and KiCad come first. Quint then checks the firmware of the system, for example a sensor mesh.
+- **Audit:** an existing project. Quint comes first. Fault injection on the real board shows the bug.
+
+Two labels stay separate:
+
+- **Maturity** of a design: Concept, Prototype (dev board) or Product (made board).
+- **Test level** of a result: model, emulator, dev board or made board. A result never claims a higher level than it reached.
+
+Scope: ESP32 only, because `esp-emu` can boot its firmware.
+Other boards are out of scope for now.
 
 ## Audit record
 
@@ -63,7 +89,7 @@ flowchart TD
   Q{"New boards<br/>needed?"}
   subgraph HW["HARDWARE, optional"]
     H1["2 Schematic and PCB<br/>KiCad, rule checks, pin map"]
-    H2["3 Case, if asked<br/>material from the environment"]
+    H2["3 Case, if asked (planned)<br/>material from the environment"]
   end
   subgraph S["SPEC"]
     B["4 Spec<br/>Quint model and invariants"]
@@ -100,7 +126,7 @@ flowchart TD
 
 | Phase | What happens |
 | --- | --- |
-| Hardware | Only when the system needs its own boards. The agent writes the schematic and the PCB in [KiCad](https://www.kicad.org). KiCad checks the electrical and layout rules. The pin map for the firmware comes from the netlist, so no agent types a pin number. The agent asks if a case is needed. The case material follows the environment: for example, a PLA case in the sun on a farm can soften. |
+| Hardware | Only when the system needs its own boards. Today the board comes from scripts in [KiCad](https://www.kicad.org); an agent design flow is planned. KiCad checks the electrical and layout rules. The pin map for the firmware comes from the netlist, so no agent types a pin number. A case is planned. Its material will follow the environment: for example, a PLA case in the sun on a farm can soften. |
 | Spec | You design the system in chat with the agent: boards, sensors, actuators, nodes and the firmware split. The agent asks safety questions. It writes a [Quint](https://quint.sh) spec and the `slop.toml`. Quint searches for a trace that breaks an invariant. A Lean proof through Quint's Veil backend (beta) shows that the invariant holds in every reachable state. |
 | Logic | Each board has its own part of the spec. A generator turns each part into C or Rust logic and a state diagram. The server compiles the firmware and boots each image in Espressif's emulator. The browser flashes it. |
 | Observe | **LARP** (Live-Action Replay of Proof traces) replays the trace on the real boards, as one system. It injects faults. The web app shows board and trace side by side. |
