@@ -10,6 +10,22 @@ Read [README.md](README.md) first for the pipeline and the bench.
 This file tells coding agents how to work in this repo.
 It works for any agent. Do not rely on features of one vendor.
 
+## Goal
+
+SLOP aims to be a full engineering pipeline, from idea to a tested board:
+
+1. Design the board in KiCad, from off-the-shelf parts that SLOP supports.
+2. Add test points during the design.
+3. Write the spec, generate the firmware logic and simulate it before manufacturing.
+4. Prepare the files for a manufacturer and help send the order.
+5. Test the made board: replay traces and inject faults through its test points.
+
+Scope:
+
+- Only ESP32 projects, because `esp-emu` can boot their firmware. Boards with no emulator are out of scope for now. Boards with another emulator are out of scope too, but we can reconsider.
+- SLOP builds new sensors and full firmware systems, and audits other projects.
+- The 4-board tank and pump rig is the demo bench. A real project may test the board itself, with no gateway.
+
 ## Status
 
 See [How to work](#how-to-work) for the issue and pull request flow.
@@ -755,6 +771,11 @@ Answer a question in the issue that touches it, then remove it here.
 4. HELLO and OTA frames have no authentication.
 6. The spec restarts a node on the next tick. A real board needs 1 s or more.
 8. The tank PCB pins IO3 and IO4 need a check on the real board.
+9. Which test points and faults must every custom board expose? For example: power cut, sensor open or short, stuck output, reset line.
+10. Should the test gateway be a custom board, or the Waveshare bench?
+11. How does LARP drive a board with no ESP-NOW gateway?
+12. Which off-the-shelf parts does SLOP support first, and where does that list live?
+13. Which manufacturers does SLOP prepare files for, and how far does it go: files only, or quote and order?
 
 ## Commits and pull requests
 
