@@ -1,6 +1,19 @@
-# SLOP
+<h1 align="center"><img src="docs/assets/slop-banner.svg" width="100%" alt="SLOP: Spec, Logic, Observe, Prove"></h1>
 
-**S**pec, **L**ogic, **O**bserve, **P**rove.
+<p align="center">
+  <a href="https://slop.from.ar"><img alt="Landing page" src="https://img.shields.io/badge/slop.from.ar-live-243881?style=flat-square"></a>
+  <a href="docs/claude-code-plugin.md"><img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude_Code-plugin-243881?style=flat-square"></a>
+  <a href="https://quint.sh"><img alt="Spec in Quint" src="https://img.shields.io/badge/spec-Quint-243881?style=flat-square"></a>
+  <a href="cli/"><img alt="CLI in Rust" src="https://img.shields.io/badge/cli-Rust-243881?style=flat-square&logo=rust"></a>
+  <a href="firmware/"><img alt="Firmware on ESP-IDF" src="https://img.shields.io/badge/firmware-ESP--IDF-243881?style=flat-square&logo=espressif"></a>
+  <a href="#audit-record"><img alt="26 projects audited" src="https://img.shields.io/badge/audited-26_projects-243881?style=flat-square"></a>
+  <a href="#audit-record"><img alt="3 fixes merged upstream" src="https://img.shields.io/badge/merged_upstream-3-006b39?style=flat-square"></a>
+</p>
+
+<p align="center"><b>A safety spec in. Firmware logic, a fault-injected test on real boards and a signed report out.</b><br>
+We pointed it at open-source firmware: 26 projects audited, 16 fix PRs opened upstream, 3 merged so far.</p>
+
+<p align="center"><a href="#audit-record"><img src="docs/assets/audit-record.svg" width="100%" alt="Audit record: 26 projects audited, 182k GitHub stars combined, 28 results stamped, 16 fix PRs opened upstream, 3 merged"></a></p>
 
 SLOP turns a safety spec into firmware logic.
 It then tests that firmware on real boards, with injected faults.
@@ -23,6 +36,24 @@ A deterministic generator writes the logic from the spec, for each board, in C o
 
 In the app you can go back to any stage.
 A change in one stage marks every later stage as stale, and the agent runs them again.
+
+## Audit record
+
+We ran the [`slop-audit`](app-skills/slop-audit/SKILL.md) skill on open-source firmware that drives real actuators: flight controllers, 3D printers, CNC machines, chargers, insulin dosing and bootloaders.
+Each result gets a SLOP stamp in [#98](https://github.com/fborello-lambda/SLOP/issues/98): the upstream commit, a harness on the real source, the fix, a duplicate search and an independent refuter.
+Refuted results get a stamp too.
+Rule 11 in [AGENTS.md](AGENTS.md#hard-rules) says what may go upstream.
+
+Stars and PR states below are live badges. The numbers in the card above are from 2026-12-13.
+The fixes still open upstream are listed [at the end](#more-fixes-upstream-still-open).
+
+### Merged upstream
+
+| Project | Stars | What we checked | Fix |
+| --- | --- | --- | --- |
+| [ESPHome](https://github.com/esphome/esphome), home automation | ![stars](https://img.shields.io/github/stars/esphome/esphome?style=flat-square&label=%E2%98%85&color=243881) | Thermostat: leaving the drying action never started the compressor off time | [![#24277](https://img.shields.io/github/pulls/detail/state/esphome/esphome/24277?style=flat-square&label=%2324277)](https://github.com/esphome/esphome/pull/24277) |
+| [FluidNC](https://github.com/bdring/FluidNC), CNC controller | ![stars](https://img.shields.io/github/stars/bdring/FluidNC?style=flat-square&label=%E2%98%85&color=243881) | The safety door check after a soft reset | [![#1977](https://img.shields.io/github/pulls/detail/state/bdring/FluidNC/1977?style=flat-square&label=%231977)](https://github.com/bdring/FluidNC/pull/1977) |
+| [kiln-controller](https://github.com/jbruce12000/kiln-controller), kilns | ![stars](https://img.shields.io/github/stars/jbruce12000/kiln-controller?style=flat-square&label=%E2%98%85&color=243881) | Autotune kept the elements on with a stale temperature reading | [![#321](https://img.shields.io/github/pulls/detail/state/jbruce12000/kiln-controller/321?style=flat-square&label=%23321)](https://github.com/jbruce12000/kiln-controller/pull/321) |
 
 ## Pipeline
 
@@ -155,6 +186,40 @@ Use SLOP from Claude Code or any MCP-compatible agent in another repository
 without running the web app. See
 [docs/claude-code-plugin.md](docs/claude-code-plugin.md) for install and
 quickstart instructions (`claude plugin marketplace add fborello-lambda/SLOP`).
+
+## More fixes upstream, still open
+
+| Project | Stars | What we checked | Fix |
+| --- | --- | --- | --- |
+| [ESP-IDF](https://github.com/espressif/esp-idf), Espressif SDK | ![stars](https://img.shields.io/github/stars/espressif/esp-idf?style=flat-square&label=%E2%98%85&color=243881) | ESP-TEE rollback after a power cut during boot | [![#19649](https://img.shields.io/github/pulls/detail/state/espressif/esp-idf/19649?style=flat-square&label=%2319649)](https://github.com/espressif/esp-idf/pull/19649) |
+| [Marlin](https://github.com/MarlinFirmware/Marlin), 3D printers | ![stars](https://img.shields.io/github/stars/MarlinFirmware/Marlin?style=flat-square&label=%E2%98%85&color=243881) | Hotend heating watch when AUTOTEMP sets a new target | [![#29022](https://img.shields.io/github/pulls/detail/state/MarlinFirmware/Marlin/29022?style=flat-square&label=%2329022)](https://github.com/MarlinFirmware/Marlin/pull/29022) |
+| [ArduPilot](https://github.com/ArduPilot/ardupilot), drones | ![stars](https://img.shields.io/github/stars/ArduPilot/ardupilot?style=flat-square&label=%E2%98%85&color=243881) | Copter battery failsafe landing on a fence breach | [![#35655](https://img.shields.io/github/pulls/detail/state/ArduPilot/ardupilot/35655?style=flat-square&label=%2335655)](https://github.com/ArduPilot/ardupilot/pull/35655) |
+| [F Prime](https://github.com/nasa/fprime), NASA flight software | ![stars](https://img.shields.io/github/stars/nasa/fprime?style=flat-square&label=%E2%98%85&color=243881) | Missed deadlines in the active phaser | [![#6554](https://img.shields.io/github/pulls/detail/state/nasa/fprime/6554?style=flat-square&label=%236554)](https://github.com/nasa/fprime/pull/6554) |
+| [INAV](https://github.com/iNavFlight/inav), drones and planes | ![stars](https://img.shields.io/github/stars/iNavFlight/inav?style=flat-square&label=%E2%98%85&color=243881) | RC-loss failsafe while soaring with the motor stopped | [![#12329](https://img.shields.io/github/pulls/detail/state/iNavFlight/inav/12329?style=flat-square&label=%2312329)](https://github.com/iNavFlight/inav/pull/12329) |
+| [MCUboot](https://github.com/mcu-tools/mcuboot), bootloader | ![stars](https://img.shields.io/github/stars/mcu-tools/mcuboot?style=flat-square&label=%E2%98%85&color=243881) | Boot after an interrupted swap with unreadable headers | [![#3049](https://img.shields.io/github/pulls/detail/state/mcu-tools/mcuboot/3049?style=flat-square&label=%233049)](https://github.com/mcu-tools/mcuboot/pull/3049) |
+| [CANopenNode](https://github.com/CANopenNode/CANopenNode), CAN stack | ![stars](https://img.shields.io/github/stars/CANopenNode/CANopenNode?style=flat-square&label=%E2%98%85&color=243881) | Heartbeat monitoring and RPDO timeouts | [![#675](https://img.shields.io/github/pulls/detail/state/CANopenNode/CANopenNode/675?style=flat-square&label=%23675)](https://github.com/CANopenNode/CANopenNode/pull/675) [![#676](https://img.shields.io/github/pulls/detail/state/CANopenNode/CANopenNode/676?style=flat-square&label=%23676)](https://github.com/CANopenNode/CANopenNode/pull/676) [![#677](https://img.shields.io/github/pulls/detail/state/CANopenNode/CANopenNode/677?style=flat-square&label=%23677)](https://github.com/CANopenNode/CANopenNode/pull/677) |
+| [Crazyflie](https://github.com/bitcraze/crazyflie-firmware), nano drone | ![stars](https://img.shields.io/github/stars/bitcraze/crazyflie-firmware?style=flat-square&label=%E2%98%85&color=243881) | Emergency stop while the supervisor is in Landed | [![#1768](https://img.shields.io/github/pulls/detail/state/bitcraze/crazyflie-firmware/1768?style=flat-square&label=%231768)](https://github.com/bitcraze/crazyflie-firmware/pull/1768) |
+| [oref0](https://github.com/openaps/oref0), insulin dosing | ![stars](https://img.shields.io/github/stars/openaps/oref0?style=flat-square&label=%E2%98%85&color=243881) | Temp basal age when glucose data is stale | [![#1492](https://img.shields.io/github/pulls/detail/state/openaps/oref0/1492?style=flat-square&label=%231492)](https://github.com/openaps/oref0/pull/1492) |
+| [reflow-oven](https://github.com/laenzlinger/reflow-oven), reflow oven | ![stars](https://img.shields.io/github/stars/laenzlinger/reflow-oven?style=flat-square&label=%E2%98%85&color=243881) | The SSR output after a thermocouple read error | [![#2](https://img.shields.io/github/pulls/detail/state/laenzlinger/reflow-oven/2?style=flat-square&label=%232)](https://github.com/laenzlinger/reflow-oven/pull/2) |
+
+<details>
+<summary>Issues filed upstream (13)</summary>
+
+- [espressif/esp-idf#19648](https://github.com/espressif/esp-idf/issues/19648)
+- [nasa/fprime#6553](https://github.com/nasa/fprime/issues/6553)
+- [vedderb/bldc#1009](https://github.com/vedderb/bldc/issues/1009)
+- [mcu-tools/mcuboot#3048](https://github.com/mcu-tools/mcuboot/issues/3048)
+- [CANopenNode/CANopenNode#672](https://github.com/CANopenNode/CANopenNode/issues/672), [#673](https://github.com/CANopenNode/CANopenNode/issues/673), [#674](https://github.com/CANopenNode/CANopenNode/issues/674)
+- [mz-automation/libiec61850#635](https://github.com/mz-automation/libiec61850/issues/635)
+- [openaps/oref0#1491](https://github.com/openaps/oref0/issues/1491)
+- [nightscout/Trio#1879](https://github.com/nightscout/Trio/issues/1879)
+- [jbruce12000/kiln-controller#320](https://github.com/jbruce12000/kiln-controller/issues/320), fixed by [#321](https://github.com/jbruce12000/kiln-controller/pull/321)
+- [laenzlinger/reflow-oven#1](https://github.com/laenzlinger/reflow-oven/issues/1)
+- [jniebuhr/gaggimate#1106](https://github.com/jniebuhr/gaggimate/issues/1106), closed: our own refuter rejected the claim
+
+</details>
+
+One result was wrong. The gaggimate report went upstream before the refuter ran, and the refuter then showed the claimed input cannot happen. Its issue and PR are closed.
 
 ## Contributing
 
