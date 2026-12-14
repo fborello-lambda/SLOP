@@ -12,8 +12,7 @@ It works for any agent. Do not rely on features of one vendor.
 
 ## Status
 
-Four slices build this repo in parallel. See [Work in parallel](#work-in-parallel).
-A directory that does not exist yet comes with the GitHub issue that owns it.
+See [How to work](#how-to-work) for the issue and pull request flow.
 The commands below show the full interface. These run today: `slop check`, `slop trace`, `slop hw check`, `slop gen`, `slop build`, `slop emu`, `slop devices`, `slop replay`, `slop larp`, `slop ota`, `slop report`, `slop mcp` and `slop prove` (beta).
 The landing page is live at <https://slop.from.ar>. See `landing-page/README.md`.
 `slop trace` writes the ITF trace and its LARP script.
@@ -45,7 +44,7 @@ A missing command or stub exits non-zero with `not implemented yet`.
 8. Never commit a secret. This includes the signing key and Wi-Fi credentials.
 9. Do not install tools system-wide without the maintainer's approval. Prefer project dependencies.
 10. Pipeline code calls the `slop` CLI or the MCP tools. It never calls one agent vendor's SDK directly.
-11. Every audit result on another repo, refuted and model-only ones included, gets one SLOP stamp v1 in the format of [fborello-lambda/SLOP#98](https://github.com/fborello-lambda/SLOP/issues/98). Post it there as one comment per target before anything goes upstream, and edit that comment to update it. Only a `CONFIRMED` stamp, or a `LATENT` one worded as a defensive fix, goes upstream, after an independent refuter in a clean context and a person's OK. The upstream post credits SLOP with a link to this repo, includes the stamp and does not lead with the Quint model.
+11. Every audit result on another repo, refuted and model-only ones included, gets one SLOP stamp v1 in the format of [minga-ar/SLOP#98](https://github.com/minga-ar/SLOP/issues/98). Post it there as one comment per target before anything goes upstream, and edit that comment to update it. Only a `CONFIRMED` stamp, or a `LATENT` one worded as a defensive fix, goes upstream, after an independent refuter in a clean context and a person's OK. The upstream post credits SLOP with a link to this repo, includes the stamp and does not lead with the Quint model.
 
 ## Repo layout
 
@@ -712,62 +711,29 @@ The web app checks a report against the board:
 
 The page shows green only when every check passes. A check that cannot run, for example a browser without Ed25519, leaves the report unverified. A signed `verdict` of `fail` is red even when the board matches.
 
-## Work in parallel
+## How to work
 
-Four agents work in this repo at the same time, one per slice.
-Each slice has one GitHub issue with the label of the slice.
-Every work item is a sub-issue of its slice issue, for example `A5 slop gen for C`.
-Native blocked-by links show which item waits for which.
-
-| Slice | Label | Owns |
-| --- | --- | --- |
-| A spec core | `slice:a` | `quint/`, `slop.toml` and its schema, `Cargo.toml`, `Cargo.lock`, `cli/Cargo.toml`, `cli/src/main.rs`, `config.rs`, `proc.rs`, `quint.rs`, `prove.rs`, `cli/src/generate/`, `cli/src/replay/`, `cli/tests/common/`, the Quint pin in `package.json` |
-| B firmware | `slice:b` | `firmware/common/`, `firmware/controller/`, `firmware/tank/`, `firmware/cistern/`, every `emu.toml`, `cli/src/build.rs`, `emu.rs`, `ota.rs`, and in `.agents/skills/boards/`: `ota_slot.py`, `reset_sensors.py`, `serial_tap.py`, `flash-page/` |
-| C bench and evidence | `slice:c` | `firmware/bench/`, `cli/src/larp/`, `hw.rs`, `devices.rs`, `report.rs`, `hardware/`, `mechanical/`, and in `.agents/skills/boards/`: `bench_cmd.py`, `espnow_stats.py`, `fault_test.steps`; the Bench serial log and Report sections of this file |
-| D app | `slice:d` | `app/`, `app-skills/`, `landing-page/`, `cli/src/mcp/`, the `app` and `landing-page` entries of `pnpm-workspace.yaml` |
-
-`../slop-ref` next to your clone holds read-only reference code.
-Clone it from the link the team shares, at the commit the team names.
-Read it to port an item. Never push to it.
-Each item issue names the reference paths and what to improve.
-
-### Protocol
-
-1. **Issue first.** Search before any work, also for closed issues and pull requests:
+1. **Issue first.** Search open and closed issues and pull requests before you start:
 
    ```sh
-   gh issue list --state all --limit 200
    gh issue list --state all --search "<words>"
    gh pr list --state all --search "<words>"
    ```
 
-   Use the issue you find. Create a new one only if none exists. Give it a priority label, its slice label, its slice issue as parent and its blocked-by links.
-2. **Check blockers.** Run `gh issue view <n> --json blockedBy,parent`. Skip a blocked item and take the next one.
-3. **Claim.** Assign yourself, comment `claimed`, and push a draft pull request early from branch `<slice>/<issue>-<slug>`, for example `a/12-gen-c`.
-4. **One issue per pull request.** Keep the diff small. Put `Closes #<n>` in the body.
-5. **Before the merge.** Rebase on `main`, regenerate, run the local checks of your slice and run one reviewer subagent. Fix every blocker it finds.
-6. **Merge.** Run `gh pr merge --squash --delete-branch`. Merge only your own pull requests.
-7. **Tell the others.** After a merge that unblocks an item of another slice, comment one line on that item's issue.
-8. **Never wait in a loop.** When blocked, comment on the issue and take the next item.
-9. **Stop and ask a person** for an install, a hardware action, a secret, a v0 interface change, or a conflict with another slice.
+   Use the issue you find. Create a new one only if none exists.
+2. **One issue per pull request.** Keep the diff small. Put `Closes #<n>` in the body.
+3. **Before the merge.** Rebase on `main`, regenerate, run the [local checks](#local-checks-one-cloud-workflow) of the parts you changed and run one reviewer subagent. Fix every blocker it finds.
+4. **Merge.** Run `gh pr merge --squash --delete-branch`.
+5. **Stop and ask a person** for an install, a hardware action, a secret or a v0 interface change.
 
 The labels `must`, `should` and `nice` give the priority. Work on `must` first.
 
 ### Shared files
 
-- **`cli/src/main.rs`.** Slice A owns it. Every other slice adds one enum variant and one match arm that calls `<module>::run`. Put all other code in the module.
-- **`cli/Cargo.toml`.** Slice A owns it. Other slices add their own dependency lines. On a conflict, keep both.
-- **New files in `cli/src/`.** A new module belongs to the slice that creates it.
-- **Status, Toolchain and Commands in this file.** Each slice edits only the lines of its own commands and tools. On a conflict, keep both.
-- **`cli/tests/`.** One test file per area, for example `cli/tests/larp.rs`. Shared helpers live in `cli/tests/common/mod.rs`, owned by A.
-- **Test fixtures.** A owns `cli/tests/fixtures/thermostat/` and `diagrams/`. B owns `idf_build/`. C owns `hardware/` and the LARP fixtures.
-- **Root files.** `README.md`, `.gitignore`, `.gitattributes`, `.githooks/`, the root `package.json` and the skills outside `.agents/skills/boards/` have no owner. Change them in a small pull request of their own, or as one line in the pull request that needs it. On a conflict, keep both sides.
-- **`AGENTS.md`.** Edit only the section of your slice. A rule for all slices goes through a pull request labeled `interface`.
+- **`cli/src/main.rs`.** A new command adds one enum variant and one match arm that calls `<module>::run`. Put all other code in the module.
 - **Lockfiles and generated files.** Regenerate them after a rebase: `cargo update -w`, `pnpm install`, `slop gen`. Never merge them by hand.
-- **`slop.toml` schema.** Slice A owns it. Ask A in an issue comment for a new key.
-- **v0 interfaces.** The ESP-NOW frame, the bench log line, the trace JSON and the report fields live in this file. A change gets the `interface` label, a `!` in the commit type and a comment on every slice issue. A person approves it.
-- **`.agents/skills/boards/`.** B owns the flash and OTA scripts. C owns the bench scripts. Both edit `SKILL.md`, each in its own section.
-- **The rig.** One agent uses the boards at a time. Comment `rig: taken` on the slice B issue before you flash, and `rig: free` after.
+- **v0 interfaces.** The ESP-NOW frame, the bench log line, the trace JSON and the report fields live in this file. A change gets the `interface` label, a `!` in the commit type and a person's approval.
+- **The rig.** One agent uses the boards at a time.
 
 ### Lessons
 
@@ -780,11 +746,11 @@ The labels `must`, `should` and `nice` give the priority. Work on `must` first.
 
 Answer a question in the item issue that touches it, then remove it here.
 
-1. Nothing checks that the board runs the expected `firmware_sha256` during LARP. [C]
-3. `now_ms` is a 32-bit millisecond counter. It wraps after 24.8 days. [A, B]
-4. HELLO and OTA frames have no authentication. [B, C]
-6. The spec restarts a node on the next tick. A real board needs 1 s or more. [A, C]
-8. The tank PCB pins IO3 and IO4 need a check on the real board. [C]
+1. Nothing checks that the board runs the expected `firmware_sha256` during LARP.
+3. `now_ms` is a 32-bit millisecond counter. It wraps after 24.8 days.
+4. HELLO and OTA frames have no authentication.
+6. The spec restarts a node on the next tick. A real board needs 1 s or more.
+8. The tank PCB pins IO3 and IO4 need a check on the real board.
 
 ## Commits and pull requests
 
