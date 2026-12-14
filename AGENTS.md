@@ -73,7 +73,7 @@ mechanical/<node>/     Case of a custom board. Planned.
 
 - Specs live in `quint/<system>/`. For the demo: `quint/tank_pump/`.
 - `firmware/controller/`, `firmware/tank/` and `firmware/cistern/` belong to the demo. Another system adds one folder per node.
-- `slop trace` writes traces to `quint/traces/`. Commit fixtures only.
+- `slop trace` writes traces to `quint/traces/<system folder>/`. Commit fixtures only.
 - `slop gen` writes diagrams to `out/gen/`. Diagram fixtures for tests live in `cli/tests/fixtures/`.
 - `cli/tests/fixtures/thermostat/` is a small second system with one node. The CLI tests run on it.
 - The fixed ESP-IDF project of a node never changes between builds. Only its logic file changes.
@@ -165,7 +165,7 @@ Generated files:
 | Plant module | `firmware/bench/components/plant/plant.c` and `plant.h` |
 | KiCad netlist of a custom board | `<project>/components/pins/pins.h` |
 | Diagrams | `out/gen/<node>.dot` and `out/gen/system.dot` |
-| LARP script | `quint/traces/<name>.larp.json` |
+| LARP script | `quint/traces/<system folder>/<name>.larp.json` |
 
 The first line of each generated file names the spec file, the module, the spec SHA-256 and the generator version.
 
@@ -652,7 +652,7 @@ The host sends frames. Integers are little endian:
 Traces come from `quint run --mbt --out-itf` in the ITF JSON format.
 Do not invent another raw format.
 `quint run --out-itf` also writes a trace when it finds no violation. `slop trace` fails unless `quint run` reports a violation of the invariant.
-`slop trace` writes the trace to `quint/traces/<spec name>.itf.json`, for example `quint/traces/system_v1.itf.json`.
+`slop trace` writes the trace to `quint/traces/<system folder>/<spec name>.itf.json`, for example `quint/traces/tank_pump/system_v1.itf.json`. The system folder is the folder of the spec. Two systems with the same spec file name write two files.
 State 0 is the initial state. Do not read its `mbt::actionTaken`.
 `slop trace` turns one ITF trace into a LARP script:
 

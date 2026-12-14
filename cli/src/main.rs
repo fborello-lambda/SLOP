@@ -64,7 +64,7 @@ pub enum Cmd {
         /// Write only the LARP script of this ITF trace, from the spec that made it
         #[arg(long, value_name = "ITF", conflicts_with_all = ["max_samples", "max_steps", "seed", "out"])]
         itf: Option<PathBuf>,
-        /// Write the ITF trace to this path [default: quint/traces/<spec name>.itf.json]
+        /// Write the ITF trace to this path [default: quint/traces/<system folder>/<spec name>.itf.json]
         #[arg(long, value_name = "FILE")]
         out: Option<PathBuf>,
         /// Print the verdict as one JSON object on stdout

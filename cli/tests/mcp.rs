@@ -758,7 +758,7 @@ fn the_steps_run_with_quint() {
     let result = client.call("trace", json!({ "spec": "quint/thermostat/system_v1.qnt" }));
     assert!(!is_error(&result), "{result}");
     assert_eq!(verdict_of(&result), "violated");
-    let trace = "quint/traces/system_v1.itf.json";
+    let trace = "quint/traces/thermostat/system_v1.itf.json";
     assert_eq!(result["structuredContent"]["trace"], trace);
     let writes = result["structuredContent"]["writes"].as_array().unwrap();
     assert_eq!(writes[0], json!({ "path": trace, "changed": true }));
