@@ -214,8 +214,12 @@ fn trace_reports_missing_larp_actions_and_unbound_nodes() {
     let thermo_dir = thermo.path().join("quint/thermostat");
     let gen_itf = slop(&thermo_dir, &quint, &["trace", "--spec", "system_v1.qnt"]);
     assert!(gen_itf.status.success(), "{}", text(&gen_itf));
-    let thermo_itf = thermo.path().join("quint/traces/system_v1.itf.json");
-    let thermo_larp = thermo.path().join("quint/traces/system_v1.larp.json");
+    let thermo_itf = thermo
+        .path()
+        .join("quint/traces/thermostat/system_v1.itf.json");
+    let thermo_larp = thermo
+        .path()
+        .join("quint/traces/thermostat/system_v1.larp.json");
     assert!(thermo_itf.exists(), "{}", text(&gen_itf));
     assert!(thermo_larp.exists(), "{}", text(&gen_itf));
 

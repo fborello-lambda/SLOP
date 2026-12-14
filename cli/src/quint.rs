@@ -621,12 +621,17 @@ pub fn trace(
     }
 }
 
+/// `quint/traces/<system folder>/<spec stem>.itf.json`, so two systems never share a file.
 pub(crate) fn default_trace_path(spec: &Path) -> Result<PathBuf> {
     let stem = spec
         .file_stem()
         .context("the spec path has no file name")?
         .to_string_lossy();
-    Ok(Path::new(TRACE_DIR).join(format!("{stem}.itf.json")))
+    let mut dir = PathBuf::from(TRACE_DIR);
+    if let Some(folder) = spec.parent().and_then(Path::file_name) {
+        dir.push(folder);
+    }
+    Ok(dir.join(format!("{stem}.itf.json")))
 }
 
 pub(crate) fn resolve_cli_out(root: &Path, path: &Path) -> Result<PathBuf> {
@@ -762,6 +767,14 @@ pub fn remove_if_present(path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_trace_path_names_the_system_folder() {
+        let a = default_trace_path(Path::new("quint/tank_pump/system_v1.qnt")).unwrap();
+        let b = default_trace_path(Path::new("quint/bldc/system_v1.qnt")).unwrap();
+        assert_eq!(a, Path::new("quint/traces/tank_pump/system_v1.itf.json"));
+        assert_ne!(a, b);
+    }
 
     fn touch(path: &Path) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();

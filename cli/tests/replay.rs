@@ -136,7 +136,9 @@ fn replay_host_replays_the_thermostat_fixture() {
         &["trace", "--spec", "quint/thermostat/system_v1.qnt"],
     );
     assert!(out.status.success(), "{}", text(&out));
-    let trace = project.path().join("quint/traces/system_v1.itf.json");
+    let trace = project
+        .path()
+        .join("quint/traces/thermostat/system_v1.itf.json");
 
     // The trace comes from heater v1. It reproduces the run on v1, and the
     // plausibility check of v2 leaves it.
@@ -481,7 +483,7 @@ fn replay_host_binds_inputs_from_system_variables_and_picks() {
         &["trace", "--spec", "quint/guard/system_v1.qnt"],
     );
     assert!(out.status.success(), "{}", text(&out));
-    let trace = project.path().join("quint/traces/system_v1.itf.json");
+    let trace = project.path().join("quint/traces/guard/system_v1.itf.json");
 
     let v1 = replay(
         project.path(),
@@ -524,7 +526,7 @@ fn replay_host_names_a_sum_type_input_it_cannot_bind_and_exits_3() {
         &["trace", "--spec", "quint/guard/system_v1.qnt"],
     );
     assert!(out.status.success(), "{}", text(&out));
-    let trace = project.path().join("quint/traces/system_v1.itf.json");
+    let trace = project.path().join("quint/traces/guard/system_v1.itf.json");
     // `cmd` is now an expression: neither a variable nor a pick.
     let system = project.path().join("quint/guard/system_v2.qnt");
     let source = fs::read_to_string(&system)
@@ -550,7 +552,9 @@ fn guard_trace(quint: &Path, spec: &str) -> (tempfile::TempDir, std::path::PathB
     let out = slop(project.path(), quint, &["trace", "--spec", spec]);
     assert!(out.status.success(), "{}", text(&out));
     let name = Path::new(spec).file_stem().unwrap().to_str().unwrap();
-    let trace = project.path().join(format!("quint/traces/{name}.itf.json"));
+    let trace = project
+        .path()
+        .join(format!("quint/traces/guard/{name}.itf.json"));
     (project, trace)
 }
 
@@ -696,7 +700,7 @@ fn replay_host_gives_no_verdict_when_an_input_comes_from_a_val() {
         &["trace", "--spec", "quint/fence/system_v1.qnt"],
     );
     assert!(out.status.success(), "{}", text(&out));
-    let trace = project.path().join("quint/traces/system_v1.itf.json");
+    let trace = project.path().join("quint/traces/fence/system_v1.itf.json");
     for spec in ["quint/fence/system_v1.qnt", "quint/fence/system_v2.qnt"] {
         let out = replay(project.path(), &quint, &trace, "fence", spec);
         let log = text(&out);
@@ -715,7 +719,9 @@ fn dial_trace(quint: &Path, spec: &str) -> (tempfile::TempDir, std::path::PathBu
     let out = slop(project.path(), quint, &["trace", "--spec", spec]);
     assert!(out.status.success(), "{}", text(&out));
     let name = Path::new(spec).file_stem().unwrap().to_str().unwrap();
-    let trace = project.path().join(format!("quint/traces/{name}.itf.json"));
+    let trace = project
+        .path()
+        .join(format!("quint/traces/dial/{name}.itf.json"));
     (project, trace)
 }
 
