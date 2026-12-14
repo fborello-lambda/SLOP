@@ -271,7 +271,7 @@ fn generate(
     let mut diagrams = Vec::new();
     let mut undrawn = Vec::new();
     let mut add_diagram = |name: &str, drawn: Result<String>| {
-        let path = Path::new(DIAGRAM_DIR).join(format!("{name}.dot"));
+        let path = project.out_path(&Path::new(DIAGRAM_DIR).join(format!("{name}.dot")));
         match drawn {
             Ok(text) => diagrams.push((path, text)),
             Err(err) => {
@@ -300,7 +300,7 @@ fn generate(
             .emitter
             .emit(&module, &banner)
             .into_iter()
-            .map(|(name, content)| (target.dir.join(name), content))
+            .map(|(name, content)| (project.out_path(&target.dir.join(name)), content))
             .collect();
         rendered.push(Rendered {
             label: target.label,

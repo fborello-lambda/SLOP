@@ -909,7 +909,7 @@ fn rendered(
 /// The trace `slop trace` writes for `spec`, relative to the project root.
 fn trace_path(project: &Project, spec: Option<&Path>) -> Result<PathBuf> {
     let spec = project.spec(spec)?;
-    quint::default_trace_path(&spec)
+    quint::default_trace_path(project, &spec)
 }
 
 /// The verdict of a simulation that ran to the end, if `e` carries one.

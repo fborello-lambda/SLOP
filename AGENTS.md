@@ -85,6 +85,7 @@ A node is one board that runs generated logic.
 ```toml
 spec = "quint/tank_pump/system_v2.qnt"
 invariant = "safe"
+# out_dir = "audit"       # optional: folder for every output of `slop gen` and `slop trace`
 
 [[node]]
 name = "controller"          # also the name of its Quint module
@@ -126,6 +127,7 @@ proofs = "quint/tank_pump/controller_proof_v2.lean"  # optional: Lean file for -
 ```
 
 - Paths in `slop.toml` are relative to its folder.
+- `out_dir` is optional. When set, `slop gen` writes the logic files and the diagrams, and `slop trace` writes the ITF trace and the LARP script, under that folder with the same relative layout, for example `audit/quint/traces/<system folder>/`. It must be a relative path without `..`. `slop build`, `slop emu` and `slop report` do not read it yet, so build from the default layout.
 - `slop` rejects a `slop.toml` with any of these:
   - a duplicate node name, or a node id that another node or the bench uses
   - a node named `bench`
