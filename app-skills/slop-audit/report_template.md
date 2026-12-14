@@ -59,4 +59,4 @@ The firmware targets the <ESP32-S3 or ESP32-C3>. With the fix, its image boots i
 
 ---
 
-<sub>Found with [SLOP](https://github.com/fborello-lambda/SLOP) · `slop <version>` · [Quint](https://github.com/informalsystems/quint) 0.35.0 · <date>. This is a check of a model of the code, not a proof of the firmware.</sub>
+<sub>Found with [SLOP](https://github.com/minga-ar/SLOP) · `slop <version>` · [Quint](https://github.com/informalsystems/quint) 0.35.0 · <date>. This is a check of a model of the code, not a proof of the firmware.</sub>

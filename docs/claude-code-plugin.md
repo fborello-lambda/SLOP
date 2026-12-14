@@ -9,7 +9,7 @@ server and all skills in `app-skills/` with zero manual JSON editing), or connec
 1. **Install the `slop` CLI** (Rust 1.94+):
 
    ```sh
-   cargo install --git https://github.com/fborello-lambda/SLOP slop
+   cargo install --git https://github.com/minga-ar/SLOP slop
    ```
 
    Or from a local clone of this repo:
@@ -32,7 +32,7 @@ server and all skills in `app-skills/` with zero manual JSON editing), or connec
 Add the SLOP marketplace and install the plugin:
 
 ```sh
-claude plugin marketplace add fborello-lambda/SLOP
+claude plugin marketplace add minga-ar/SLOP
 claude plugin install slop@slop
 ```
 

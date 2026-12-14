@@ -6,7 +6,7 @@ SLOP ships as a Claude Code plugin (`.claude-plugin/plugin.json` + `.mcp.json`) 
 
 ```sh
 # Install the `slop` CLI onto your PATH (requires Rust 1.94+)
-cargo install --git https://github.com/fborello-lambda/SLOP slop
+cargo install --git https://github.com/minga-ar/SLOP slop
 # Or from a local clone:
 cargo install --path cli
 
@@ -19,7 +19,7 @@ npm install -g @informalsystems/quint@0.35.0
 Inside Claude Code:
 
 ```text
-/plugin marketplace add fborello-lambda/SLOP
+/plugin marketplace add minga-ar/SLOP
 /plugin install slop@slop
 ```
 
