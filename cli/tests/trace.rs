@@ -13,7 +13,9 @@ fn trace_is_reproducible_byte_for_byte_and_fails_when_invariant_holds() {
     let project = tempfile::tempdir().unwrap();
     copy_dir(Path::new(FIXTURE), project.path());
     let dir = project.path().join("quint/thermostat");
-    let itf_path = project.path().join("quint/traces/system_v1.itf.json");
+    let itf_path = project
+        .path()
+        .join("quint/traces/thermostat/system_v1.itf.json");
 
     let out1 = slop(&dir, &quint, &["trace", "--spec", "system_v1.qnt"]);
     assert!(out1.status.success());
@@ -69,7 +71,9 @@ fn trace_is_reproducible_byte_for_byte_and_fails_when_invariant_holds() {
     assert_eq!(bad_empty.status.code(), Some(2));
 
     // A spec that holds fails with exit 1 and removes any stale trace at the target path.
-    let stale_v2 = project.path().join("quint/traces/system_v2.itf.json");
+    let stale_v2 = project
+        .path()
+        .join("quint/traces/thermostat/system_v2.itf.json");
     fs::write(&stale_v2, "stale").unwrap();
     let out = slop(&dir, &quint, &["trace", "--max-samples", "50"]);
     assert_eq!(out.status.code(), Some(1));
@@ -94,8 +98,12 @@ fn trace_writes_itf_for_a_controller_node_without_larp_actions() {
     let out = slop(project.path(), &quint, &["trace"]);
     let log = text(&out);
     assert!(out.status.success(), "{log}");
-    let itf = project.path().join("quint/traces/system.itf.json");
-    let script = project.path().join("quint/traces/system.larp.json");
+    let itf = project
+        .path()
+        .join("quint/traces/thermostat/system.itf.json");
+    let script = project
+        .path()
+        .join("quint/traces/thermostat/system.larp.json");
     assert!(itf.exists(), "{log}");
     assert!(script.exists(), "{log}");
     assert!(log.contains("unbound actions"), "{log}");
