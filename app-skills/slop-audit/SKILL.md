@@ -85,6 +85,13 @@ Read, for the chosen output:
 - every early `return`, `continue` or `break` that skips the write
 - hardware watchdogs and their timeouts
 - what the pin does on a reset, and whether a reset can come
+- the docs and the setting descriptions for this behavior
+- the same decision in a sibling: the original project of a fork, another
+  port, an older release
+
+Documented behavior is a design choice, not a bug.
+Report it only when a default or a common setting makes it unsafe.
+A sibling that handles the case shows the fix and makes it easier to accept.
 
 A skipped write is a common bug: the output keeps its last level.
 State what holds the output in the failure state, with file and line.

@@ -40,7 +40,7 @@ A change in one stage marks every later stage as stale, and the agent runs them 
 ## Audit record
 
 We ran the [`slop-audit`](app-skills/slop-audit/SKILL.md) skill on open-source firmware that drives real actuators: flight controllers, 3D printers, CNC machines, chargers, insulin dosing and bootloaders.
-Each result gets a SLOP stamp in [#98](https://github.com/fborello-lambda/SLOP/issues/98): the upstream commit, a harness on the real source, the fix, a duplicate search and an independent refuter.
+Each result gets a SLOP stamp in [#98](https://github.com/minga-ar/SLOP/issues/98): the upstream commit, a harness on the real source, the fix, a duplicate search and an independent refuter.
 Refuted results get a stamp too.
 Rule 11 in [AGENTS.md](AGENTS.md#hard-rules) says what may go upstream.
 
@@ -185,7 +185,7 @@ The test is about how the sensors, the network and the controller interact:
 Use SLOP from Claude Code or any MCP-compatible agent in another repository
 without running the web app. See
 [docs/claude-code-plugin.md](docs/claude-code-plugin.md) for install and
-quickstart instructions (`claude plugin marketplace add fborello-lambda/SLOP`).
+quickstart instructions (`claude plugin marketplace add minga-ar/SLOP`).
 
 ## More fixes upstream, still open
 
@@ -223,6 +223,6 @@ One result was wrong. The gaggimate report went upstream before the refuter ran,
 
 ## Contributing
 
-Tasks live in GitHub issues, in four slices that agents build in parallel.
+Tasks live in GitHub issues.
 [AGENTS.md](AGENTS.md) has the repo layout, toolchain, commands, interfaces and rules.
 It also shows how to add a new system.
