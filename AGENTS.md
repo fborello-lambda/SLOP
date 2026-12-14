@@ -721,10 +721,12 @@ The page shows green only when every check passes. A check that cannot run, for 
    ```
 
    Use the issue you find. Create a new one only if none exists.
-2. **One issue per pull request.** Keep the diff small. Put `Closes #<n>` in the body.
-3. **Before the merge.** Rebase on `main`, regenerate, run the [local checks](#local-checks-one-cloud-workflow) of the parts you changed and run one reviewer subagent. Fix every blocker it finds.
-4. **Merge.** Run `gh pr merge --squash --delete-branch`.
-5. **Stop and ask a person** for an install, a hardware action, a secret or a v0 interface change.
+2. **Assign.** Assign an issue to the person who works on it, and a pull request to its author.
+   An issue with no assignee is an open idea, question or problem. Anyone can take it: assign yourself first.
+3. **One issue per pull request.** Keep the diff small. Put `Closes #<n>` in the body.
+4. **Before the merge.** Rebase on `main`, regenerate, run the [local checks](#local-checks-one-cloud-workflow) of the parts you changed and run one reviewer subagent. Fix every blocker it finds.
+5. **Merge.** Run `gh pr merge --squash --delete-branch`.
+6. **Stop and ask a person** for an install, a hardware action, a secret or a v0 interface change.
 
 The labels `must`, `should` and `nice` give the priority. Work on `must` first.
 
