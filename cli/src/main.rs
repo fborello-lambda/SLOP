@@ -249,7 +249,7 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: &Cli) -> Result<()> {
-    // Each slice replaces its stub arm with `<module>::run(...)`.
+    // A new command adds an arm that calls `<module>::run(...)`.
     match &cli.command {
         Cmd::Check {
             run,
