@@ -12,19 +12,34 @@ It works for any agent. Do not rely on features of one vendor.
 
 ## Goal
 
-SLOP aims to be a full engineering pipeline, from idea to a tested board:
+SLOP aims to be a full engineering pipeline, from idea to a tested board.
+It has two paths.
 
-1. Design the board in KiCad, from off-the-shelf parts that SLOP supports.
-2. Add test points during the design.
-3. Write the spec, generate the firmware logic and simulate it before manufacturing.
-4. Prepare the files for a manufacturer and help send the order.
-5. Test the made board: replay traces and inject faults through its test points.
+**Design path** (a new board or system):
+
+1. The chat agent turns the idea into requirements, a block diagram and draft invariants in plain words.
+2. The agent designs the board in KiCad, from off-the-shelf parts that SLOP supports. SLOP tooling keeps this cheap and checked: reference blocks, `slop hw check`, and later a KiCad plugin that connects to SLOP.
+3. SLOP finds where the board can fail and adds test points where a test needs them.
+4. The agent writes the Quint spec. Quint checks the firmware logic of the system, for example a sensor mesh, before manufacturing.
+5. `slop gen` writes the logic. `slop emu` boots the firmware.
+6. SLOP prepares the files for a manufacturer.
+7. SLOP tests the made board: trace replay and fault injection through its test points.
+
+**Audit path** (an existing project):
+
+1. Read the code, then model the safety decision in Quint first.
+2. Build evidence on the real source: a host harness, `esp-emu`, and the real board when one is at hand.
+3. Inject faults on the real board. This is a main selling point. For now the Waveshare bench relays cut power and make glitches.
+
+Two labels, never mixed:
+
+- **Maturity** of a design: Concept, Prototype (dev board), Product (made board).
+- **Test level** of a result: model, emulator, dev board, made board. A result never claims a higher level than it reached.
 
 Scope:
 
-- Only ESP32 projects, because `esp-emu` can boot their firmware. Boards with no emulator are out of scope for now. Boards with another emulator are out of scope too, but we can reconsider.
-- SLOP builds new sensors and full firmware systems, and audits other projects.
-- The 4-board tank and pump rig is the demo bench. A real project may test the board itself, with no gateway.
+- Only ESP32 projects, because `esp-emu` can boot their firmware. Other boards are out of scope for now. We can reconsider.
+- The 4-board tank and pump rig is the demo bench, not the target.
 
 ## Status
 
@@ -772,10 +787,11 @@ Answer a question in the issue that touches it, then remove it here.
 6. The spec restarts a node on the next tick. A real board needs 1 s or more.
 8. The tank PCB pins IO3 and IO4 need a check on the real board.
 9. Which test points and faults must every custom board expose? For example: power cut, sensor open or short, stuck output, reset line.
-10. Should the test gateway be a custom board, or the Waveshare bench?
+10. Should the test gateway become a custom board with relays and a logic analyzer? Deferred: the Waveshare bench serves for now.
 11. How does LARP drive a board with no ESP-NOW gateway?
 12. Which off-the-shelf parts does SLOP support first, and where does that list live?
 13. Which manufacturers does SLOP prepare files for, and how far does it go: files only, or quote and order?
+14. The report has no test level per trace, no list of what was not tested and no known risks. Adding them is a v0 change.
 
 ## Commits and pull requests
 
