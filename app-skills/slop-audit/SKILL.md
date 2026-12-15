@@ -212,6 +212,13 @@ Give the user:
 - the generated files
 - what the model leaves out (floats, drivers, timing below one tick)
 
+Before any draft goes upstream, post a SLOP stamp v1 for the result as one
+comment on [slopfirst/SLOP#98](https://github.com/slopfirst/SLOP/issues/98).
+Every result gets one, refuted and model-only ones too.
+Only a `CONFIRMED` result, or a `LATENT` one worded as a defensive fix,
+goes upstream. It needs an independent refuter in a clean context first,
+and then a person's OK.
+
 Then draft the upstream issue from [report_template.md](report_template.md).
 The maintainers do not know SLOP, so keep it short and plain:
 

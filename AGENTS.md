@@ -76,7 +76,7 @@ A missing command or stub exits non-zero with `not implemented yet`.
 8. Never commit a secret. This includes the signing key and Wi-Fi credentials.
 9. Do not install tools system-wide without the maintainer's approval. Prefer project dependencies.
 10. Pipeline code calls the `slop` CLI or the MCP tools. It never calls one agent vendor's SDK directly.
-11. Every audit result on another repo, refuted and model-only ones included, gets one SLOP stamp v1 in the format of [minga-ar/SLOP#98](https://github.com/minga-ar/SLOP/issues/98). Post it there as one comment per target before anything goes upstream, and edit that comment to update it. Only a `CONFIRMED` stamp, or a `LATENT` one worded as a defensive fix, goes upstream, after an independent refuter in a clean context and a person's OK. The upstream post credits SLOP with a link to this repo, includes the stamp and does not lead with the Quint model.
+11. Every audit result on another repo, refuted and model-only ones included, gets one SLOP stamp v1 in the format of [slopfirst/SLOP#98](https://github.com/slopfirst/SLOP/issues/98). Post it there as one comment per target before anything goes upstream, and edit that comment to update it. Only a `CONFIRMED` stamp, or a `LATENT` one worded as a defensive fix, goes upstream, after an independent refuter in a clean context and a person's OK. The upstream post credits SLOP with a link to this repo, includes the stamp and does not lead with the Quint model.
 
 ## Repo layout
 
@@ -97,13 +97,14 @@ firmware/controller/   7 inch 800x480 touch controller (Waveshare ESP32-S3-Touch
 firmware/tank/         Tank sensor node (ESP32-C3).
 firmware/cistern/      Cistern sensor node (ESP32-C3).
 firmware/bench/        Bench board: ESP-NOW hub, plant model, faults, relays.
-hardware/<node>/       KiCad project of a custom board and the scripts that generate it.
+hardware/<node>/       KiCad project of a custom board and the scripts that generate it. None yet.
 mechanical/<node>/     Case of a custom board. Planned.
 ```
 
 - Specs live in `quint/<system>/`. For the demo: `quint/tank_pump/`.
 - `firmware/controller/`, `firmware/tank/` and `firmware/cistern/` belong to the demo. Another system adds one folder per node.
 - `slop trace` writes traces to `quint/traces/<system folder>/`. Commit fixtures only.
+- The committed v1 fixtures keep the older flat path `quint/traces/v1.itf.json` and `quint/traces/v1.larp.json`.
 - `slop gen` writes diagrams to `out/gen/`. Diagram fixtures for tests live in `cli/tests/fixtures/`.
 - `cli/tests/fixtures/thermostat/` is a small second system with one node. The CLI tests run on it.
 - The fixed ESP-IDF project of a node never changes between builds. Only its logic file changes.
@@ -266,6 +267,7 @@ Type names follow the spec: `type TankLevel` becomes `logic_tank_level_t`, and i
 ## Hardware and case
 
 Optional. Only a node on a custom board has these.
+No custom board is in the repo yet. The rules below apply once one lands in `hardware/`.
 The demo nodes use dev boards, so their glue keeps its own pin numbers.
 
 - A custom board lives in `hardware/<node>/` as a KiCad 10 project. Scripts in the same folder generate the schematic and the PCB. Change a script, then regenerate.
@@ -292,7 +294,7 @@ The demo nodes use dev boards, so their glue keeps its own pin numbers.
 | esptool-js | 0.7.1 | flash and check boards from the browser (Web Serial, Chrome or Edge) |
 | `@viz-js/viz` | 3.x | draw the state diagrams from DOT in the browser |
 
-Planned Rust crates in `cli/`: `clap` (CLI), `rmcp` (MCP server), `serialport` (bench port), `ed25519-dalek` (signing), `cc` (build `logic.c` for the laptop).
+Main Rust crates in `cli/`: `clap` (CLI), `rmcp` (MCP server), `serialport` (bench port), `ed25519-dalek` (signing), `cc` (build `logic.c` for the laptop).
 `slop replay host` reads ITF traces itself: `quint-connect` cannot replay a given trace file. See `cli/src/replay/mod.rs`.
 Rust nodes use `esp-idf-svc` 0.53, `esp-idf-hal` 0.47 and `esp-idf-sys` 0.38. This set works on ESP-IDF v5.5.5. Confirm it on v5.5.6 before you rely on it.
 Rust nodes also need `ldproxy` and `espflash`. Install them with `cargo install` only after the maintainer agrees.
@@ -327,7 +329,9 @@ curl -fsSL https://raw.githubusercontent.com/espressif/esp-emulator/v1.5.0/insta
 
 The `slop` CLI is the one entry point for the pipeline.
 It reads `slop.toml` and calls `quint`, `idf.py` and `cargo` as child processes.
-The MCP server (`slop mcp`) exposes the same steps as tools.
+The MCP server (`slop mcp`) exposes most steps as tools: `check`, `trace`, `generate`, `generate_check`, `build`, `replay_host`, `report_sign`, `report_verify` and `ask_user`.
+`devices` and `larp` are stubs that answer "not available yet", because `slop mcp` opens no serial port.
+There is no MCP tool for `prove`, `hw check`, `emu` or `ota`. Run them from the CLI.
 Use `cargo run -p slop -- <command>`, or install the binary with `cargo install --path cli` after the maintainer agrees.
 `slop` reads the nearest `slop.toml` in the current folder or a parent.
 `--config <file>` reads another manifest.
@@ -404,11 +408,12 @@ rclone copy <root> r2:<bucket>/slop/runs                                   # rcl
 
 To query, for example with DuckDB: `SELECT * FROM read_json_auto('s3://<bucket>/slop/runs/v1/*/*.jsonl', hive_partitioning = true)`.
 
-`cargo test` and `cargo run` write under `target/slop-runs` (`.cargo/config.toml`). The observability dashboard (slopfirst/slopservability) reads these lines from its `runs/` folder or from the `run.steps` of a stamp.
+`cargo test` and `cargo run` write under `target/slop-runs` (`.cargo/config.toml`). The observability dashboard (slopfirst/slopservability, private) reads these lines from its `runs/` folder or from the `run.steps` of a stamp.
 
 ### JSON output
 
 `slop check`, `slop trace`, `slop gen` and `slop replay host` accept `--json`.
+`slop build` and `slop devices` also take `--json`, with their own shapes: see `slop build` below, and `slop devices --json` prints the list of ports.
 With `--json`, each command prints one JSON object to stdout on both success and failure, keeps human logs on stderr, and exits with the same code.
 
 Common verdict envelope:
@@ -489,7 +494,7 @@ pnpm exec quint verify quint/tank_pump/system_v2.qnt --backend=veil --synthesize
 - `result` is `proved` (exit 0), `not_proved` (exit 1) or `skipped` (exit 3). A tool or refusal error (Veil gave no verdict) writes no record and exits 3. The message shows the child's exit code. A usage error exits 2.
 - `spec_sha256` hashes the spec, its imports and the Lean proof file if one is used. A proof of an older spec shows as stale.
 - Lean output `Veil could not check the proofs`, `Veil could not audit the proofs` or `is not proved` counts as `not_proved`. These markers are not yet checked against a real Lean run.
-- A result counts as proved only when Lean checks it (`--proofs`, `--inductive` or `--synthesize`). A `--symbolic` run is bounded, so it is not a proof.
+- A result counts as proved only when Lean checks it (`--proofs`, `--inductive` or `--synthesize`). `slop prove` leaves out Veil's `--symbolic` mode on purpose: it is bounded, so it is not a proof.
 - `slop prove` reads `[prove]` from `slop.toml` (`spec`, `invariant`, `proofs`). It falls back to the top-level `spec` and `invariant`. The flags override them for one run.
 - Use at most one of `--proofs`, `--inductive` and `--synthesize`. Without any, `[prove] proofs` is used, else `--inductive`.
 - `[prove] proofs` pairs only with `[prove] spec`. With another `--spec`, pass `--proofs <file>` or `--inductive`, or `slop prove` stops with a usage error (exit 2).
@@ -665,7 +670,7 @@ The server sends commands on the same port. Command lines start with `@C `:
 - `reorder`: holds one matching frame per destination (`act` `reorder`) and sends it right after the next matching frame to the same destination (the overtaking frame gets `act` `fwd`, or `drop` if delivery fails). A held frame is released anyway after at most 2000 ms (`FAULT_REORDER_MAX_HOLD_MS`) or when `reorder` no longer applies to that `(src, dst)` pair.
 - `dup`: sends every matching frame twice (`act` `dup`, or `drop` if the first send fails).
 - `stuck_pump`: holds the pump relay (channel 3) in its current state, ignoring `PUMP_CMD` and its timeout until released; on release, the next plant tick sets the relay from the last fresh `PUMP_CMD`. Not a network fault.
-- The pump relay is channel 3. Channels 1 and 2 feed the 5 V of the tank and the cistern through their NC contacts (`POWER_RELAY_*` in `firmware/bench/main/relays.h`, schematic in `hardware/bench_rig/`). Relay on opens the feed.
+- The pump relay is channel 3. Channels 1 and 2 feed the 5 V of the tank and the cistern through their NC contacts (`POWER_RELAY_*` in `firmware/bench/main/relays.h`; the bench schematic is not in the repo yet). Relay on opens the feed.
 - `power` needs `node` `tank` or `cistern`. `on` true switches that node's feed relay on, so the node loses power and sends nothing. `on` false switches it off, and the node boots again in its init state. `clear` restores power to every node and prints one `fault` event per node, with `node`. A failed relay write acks `ok` false, and `clear` then prints events only for the nodes it restored. Only the `power` fault drives channels 1 and 2: `@C relay` on channel 1 or 2 acks `ok` false. A bench reboot switches every relay off, so it restores every node's power without a `fault` event.
 - `clear` turns off every active fault and emits one `fault` event (`"on":false`, no `node`) per non-power fault kind that was active, plus one `fault` event with `node` per node whose `power` feed was restored. It also resets the plant state to `init` (dropping any pending `PUMP_CMD`) and answers with its `ack` carrying bench uptime `t`, so LARP does not rely on a port-open reset.
 - `relay` takes integer `ch` in `1..8` and boolean `on`. `relay` on channel 3 lasts at most one plant tick (100 ms). The plant output drives channel 3 every tick, so a manual `@C relay` with `ch` 3 holds only while `stuck_pump` is on. Other channels keep what `@C relay` sets.
@@ -682,7 +687,7 @@ The server sends commands on the same port. Command lines start with `@C `:
 
 ### Serial OTA
 
-A node takes a new app over its console port while its app runs. The controller console is UART0 through the CH343 bridge. The ESP32-C3 nodes use USB Serial/JTAG. No radio is used: ESP-NOW holds channel 1, and venue Wi-Fi is not reliable.
+A node takes a new app over its console port while its app runs. The controller console is UART0 through the CH343 bridge. The ESP32-C3 nodes use USB Serial/JTAG. No radio is used: ESP-NOW holds channel 1, and the nodes join no access point.
 `firmware/common/slop_ota` is the board side. `slop ota` is the host side. The bench is not updated this way: the server holds its port.
 
 The host sends frames. Integers are little endian:
@@ -791,7 +796,7 @@ The page shows green only when every check passes. A check that cannot run, for 
 2. **Assign.** Assign an issue to the person who works on it, and a pull request to its author.
    An issue with no assignee is an open idea, question or problem. Anyone can take it: assign yourself first.
 3. **One issue per pull request.** Keep the diff small. Put `Closes #<n>` in the body.
-4. **Before the merge.** Rebase on `main`, regenerate, run the [local checks](#local-checks-no-cloud-workflow) of the parts you changed and run one reviewer subagent. Fix every blocker it finds.
+4. **Before the merge.** Rebase on `main`, regenerate, run the [local checks](#local-checks-no-cloud-workflow) of the parts you changed and run a review that matches the risk of the change: one reviewer for a small change, a full review for security, OTA, signing, the bench or a v0 interface. Fix every blocker it finds.
 5. **Merge.** Run `gh pr merge --squash --delete-branch`.
 6. **Stop and ask a person** for an install, a hardware action, a secret or a v0 interface change.
 
@@ -816,18 +821,18 @@ The labels `must`, `should` and `nice` give the priority. Work on `must` first.
 Answer a question in the issue that touches it, then remove it here.
 
 1. Nothing checks that the board runs the expected `firmware_sha256` during LARP.
-3. `now_ms` is a 32-bit millisecond counter. It wraps after 24.8 days.
-4. HELLO and OTA frames have no authentication.
-6. The spec restarts a node on the next tick. A real board needs 1 s or more.
-8. The tank PCB pins IO3 and IO4 need a check on the real board.
-9. Which test points and faults must every custom board expose? For example: power cut, sensor open or short, stuck output, reset line.
-10. Should the test gateway become a custom board with relays and a logic analyzer? Deferred: the Waveshare bench serves for now.
-11. How does LARP drive a board with no ESP-NOW gateway?
-12. Which off-the-shelf parts does SLOP support first, and where does that list live?
-13. Which manufacturers does SLOP prepare files for?
-15. `slop ui` (planned): one local page served by the CLI, for many fast iterations by developers and end users. It shows each stage as done, stale or blocked, with its test level. It flashes and tests boards and holds the agent chat with the SLOP tools and skills. No hosted app and no separate download.
-16. Board view (planned): an interactive 3D view of the board from the KiCad files. A click sends the agent structured context: reference, footprint, pad, net and test point. Never a screenshot. How does it share data with the KiCad plugin?
-17. Starter kit (planned): a simple SLOP test board with an ESP32, a logic analyzer input and relays or isolated switches. It replaces the Waveshare bench for fault injection. Which analyzer chip, and how many channels?
+2. `now_ms` is a 32-bit millisecond counter. It wraps after 24.8 days.
+3. HELLO and OTA frames have no authentication.
+4. The spec restarts a node on the next tick. A real board needs 1 s or more.
+5. Once `hardware/tank` lands, its PCB pins IO3 and IO4 need a check on the real board.
+6. Which test points and faults must every custom board expose? For example: power cut, sensor open or short, stuck output, reset line.
+7. Should the test gateway become a custom board with relays and a logic analyzer? Deferred: the Waveshare bench serves for now.
+8. How does LARP drive a board with no ESP-NOW gateway?
+9. Which off-the-shelf parts does SLOP support first, and where does that list live?
+10. Which manufacturers does SLOP prepare files for?
+11. `slop ui` (planned): one local page served by the CLI, for many fast iterations by developers and end users. It shows each stage as done, stale or blocked, with its test level. It flashes and tests boards and holds the agent chat with the SLOP tools and skills. No hosted app and no separate download.
+12. Board view (planned): an interactive 3D view of the board from the KiCad files. A click sends the agent structured context: reference, footprint, pad, net and test point. Never a screenshot. How does it share data with the KiCad plugin?
+13. Starter kit (planned): a simple SLOP test board with an ESP32, a logic analyzer input and relays or isolated switches. It replaces the Waveshare bench for fault injection. Which analyzer chip, and how many channels?
 14. The report has no test level per trace, no list of what was not tested and no known risks. Adding them is a v0 change.
 
 ## Commits and pull requests
@@ -872,7 +877,7 @@ A change is done when all of these hold:
 6. The trace replay result is in the pull request: which traces pass and fail, on `slop replay host` for each changed node, and on the boards if the change touches firmware or the bench.
 7. The pull request lists the exact commands you ran.
 
-An item that does not exist yet skips its check. For example, item 5 skips until `slop hw check` exists.
+An item that does not exist yet skips its check. For example, item 5 skips until a board lands in `hardware/`.
 
 ### Local checks, no cloud workflow
 
@@ -883,7 +888,7 @@ Git hooks in `.githooks/` are the CI. `pnpm install` turns them on with `git con
 - `pre-push` runs the tests of the parts that changed against `origin/main`: `cargo clippy` and `cargo test` for Rust, `pnpm --filter app test` for `app`, `node --test app-skills/validate.test.mjs` when the app skills or the MCP server change, and `slop check` when a spec or the manifest changes.
 - The hooks print which `slop` binary they run. Rebuild it after a rebase.
 - A missing tool prints `skip:` and the reason. A hook never passes or fails silently.
-- Keep tests lean. Run the minimal useful check first: build, then the fast tests of the part you changed. Add a test only when it guards a hard rule or a v0 interface.
+- Keep tests lean but hard on the rules. Run the minimal useful check first: build, then the fast tests of the part you changed. Add a test only when it guards a hard rule or a v0 interface. Do not overtest.
 - `--no-verify` is for a draft pull request only. Never merge a pull request whose last push skipped the hooks.
 - Hardware evidence (a board replay, a relay click, an OTA run) goes in the pull request body.
 

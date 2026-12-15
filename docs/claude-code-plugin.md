@@ -9,7 +9,7 @@ server and all skills in `app-skills/` with zero manual JSON editing), or connec
 1. **Install the `slop` CLI** (Rust 1.94+):
 
    ```sh
-   cargo install --git https://github.com/minga-ar/SLOP slop
+   cargo install --git https://github.com/slopfirst/SLOP slop
    ```
 
    Or from a local clone of this repo:
@@ -32,15 +32,17 @@ server and all skills in `app-skills/` with zero manual JSON editing), or connec
 Add the SLOP marketplace and install the plugin:
 
 ```sh
-claude plugin marketplace add minga-ar/SLOP
+claude plugin marketplace add slopfirst/SLOP
 claude plugin install slop@slop
 ```
 
 This wires:
 - **MCP server** (`.mcp.json`): runs `slop mcp` over stdio in your active
   repository's working directory, exposing `check`, `trace`, `generate`,
-  `generate_check`, `replay_host`, `build`, `report_sign`, `report_verify`,
-  and `ask_user`.
+  `generate_check`, `build`, `replay_host`, `report_sign`, `report_verify`
+  and `ask_user`. `devices` and `larp` exist as stubs that answer "not
+  available yet", because `slop mcp` opens no serial port. There is no MCP
+  tool for `prove`, `hw check`, `emu` or `ota`: run them with the `slop` CLI.
 - **Skills** (`app-skills/`): `slop-pipeline`, `slop-audit`, `quint-spec`,
   `safety-questions`, and `hardware-intake` (referenced directly from
   `app-skills/` with no duplicated files).

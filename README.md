@@ -42,7 +42,7 @@ This table shows what runs today and what is planned.
 | Stage | Today | Planned |
 | --- | --- | --- |
 | Idea and questions | The chat asks safety questions before a spec | Requirements, a block diagram and draft invariants in plain words |
-| Board design | One KiCad board, made by scripts, checked by `slop hw check` | The agent designs from supported parts and reference blocks. A KiCad plugin connects to SLOP |
+| Board design | `slop hw check` runs the KiCad rule checks. No custom board is in the repo yet | The agent designs from supported parts and reference blocks. A KiCad plugin connects to SLOP |
 | Test points | None | The agent finds where the board can fail and suggests test points with a reason. A person decides |
 | Spec and check | Quint check, trace and a beta Lean proof | The same, earlier for an audit |
 | Firmware | Generated logic in C or Rust, glue by the agent, `esp-emu` boot | The same |
@@ -57,7 +57,7 @@ Audit is a product on its own, and it works today.
 Point SLOP at an existing firmware project.
 It models the safety decision in Quint, proves the bug on the real source with a host harness and `esp-emu`, and drafts a fix.
 An independent agent tries to refute each finding before anything goes upstream.
-See the [audit record](#audit-record): 26 projects, 16 fix PRs upstream, 3 merged.
+See the [audit record](#audit-record): 36 projects, 26 fix PRs upstream, 5 merged.
 
 Two paths share the pipeline:
 
@@ -75,7 +75,7 @@ Other boards are out of scope for now.
 ## Audit record
 
 We ran the [`slop-audit`](app-skills/slop-audit/SKILL.md) skill on open-source firmware that drives real actuators: flight controllers, 3D printers, CNC machines, chargers, insulin dosing and bootloaders.
-Each result gets a SLOP stamp in [#98](https://github.com/minga-ar/SLOP/issues/98): the upstream commit, a harness on the real source, the fix, a duplicate search and an independent refuter.
+Each result gets a SLOP stamp in [#98](https://github.com/slopfirst/SLOP/issues/98): the upstream commit, a harness on the real source, the fix, a duplicate search and an independent refuter.
 Refuted results get a stamp too.
 Rule 11 in [AGENTS.md](AGENTS.md#hard-rules) says what may go upstream.
 
@@ -139,9 +139,9 @@ flowchart TD
 
 | Phase | What happens |
 | --- | --- |
-| Hardware | Only when the system needs its own boards. Today the board comes from scripts in [KiCad](https://www.kicad.org); an agent design flow is planned. KiCad checks the electrical and layout rules. The pin map for the firmware comes from the netlist, so no agent types a pin number. A case is planned. Its material will follow the environment: for example, a PLA case in the sun on a farm can soften. |
+| Hardware | Only when the system needs its own boards. A board comes from scripts in [KiCad](https://www.kicad.org); no custom board is in the repo yet, and an agent design flow is planned. KiCad checks the electrical and layout rules. The pin map for the firmware comes from the netlist, so no agent types a pin number. A case is planned. Its material will follow the environment: for example, a PLA case in the sun on a farm can soften. |
 | Spec | You design the system in chat with the agent: boards, sensors, actuators, nodes and the firmware split. The agent asks safety questions. It writes a [Quint](https://quint.sh) spec and the `slop.toml`. Quint searches for a trace that breaks an invariant. A Lean proof through Quint's Veil backend (beta) shows that the invariant holds in every reachable state. |
-| Logic | Each board has its own part of the spec. A generator turns each part into C or Rust logic and a state diagram. The server compiles the firmware and boots each image in Espressif's emulator. The browser flashes it. |
+| Logic | Each board has its own part of the spec. A generator turns each part into C or Rust logic and a state diagram. `slop build` compiles the firmware and `slop emu` boots each image in Espressif's emulator. The browser flashes it. |
 | Observe | **LARP** (Live-Action Replay of Proof traces) replays the trace on the real boards, as one system. It injects faults. The web app shows board and trace side by side. |
 | Prove | The server signs a report: spec hash, hardware hash, firmware hash, chip ID, tool versions, proof, invariants and trace results. The web app checks the report against the board. |
 
@@ -202,7 +202,7 @@ The test is about how the sensors, the network and the controller interact:
 | `cli/` | Rust `slop` CLI and MCP server. It runs every pipeline step. |
 | `app-skills/` | Skills and data for the agents that run the pipeline inside the app. |
 | `firmware/` | ESP-IDF projects, one per board. The demo has controller, tank, cistern and bench. |
-| `hardware/` | KiCad projects, one per custom board, with the scripts that generate them. |
+| `hardware/` | KiCad projects, one per custom board, with the scripts that generate them. None yet. |
 | `mechanical/` | Cases, one per custom board. Planned. |
 | `.agents/skills/` | Skills for agents that work on this repo. |
 
@@ -223,7 +223,7 @@ The test is about how the sensors, the network and the controller interact:
 Use SLOP from Claude Code or any MCP-compatible agent in another repository
 without running the web app. See
 [docs/claude-code-plugin.md](docs/claude-code-plugin.md) for install and
-quickstart instructions (`claude plugin marketplace add minga-ar/SLOP`).
+quickstart instructions (`claude plugin marketplace add slopfirst/SLOP`).
 
 ## More fixes upstream
 
