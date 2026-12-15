@@ -7,13 +7,13 @@
   <a href="cli/"><img alt="CLI in Rust" src="https://img.shields.io/badge/cli-Rust-243881?style=flat-square&logo=rust"></a>
   <a href="firmware/"><img alt="Firmware on ESP-IDF" src="https://img.shields.io/badge/firmware-ESP--IDF-243881?style=flat-square&logo=espressif"></a>
   <a href="#audit-record"><img alt="36 projects audited" src="https://img.shields.io/badge/audited-36_projects-243881?style=flat-square"></a>
-  <a href="#audit-record"><img alt="5 fixes merged upstream" src="https://img.shields.io/badge/merged_upstream-5-006b39?style=flat-square"></a>
+  <a href="#audit-record"><img alt="6 fixes merged upstream" src="https://img.shields.io/badge/merged_upstream-6-006b39?style=flat-square"></a>
 </p>
 
 <p align="center"><b>A safety spec in. Firmware logic, a fault-injected test on real boards and a signed report out.</b><br>
-We pointed it at open-source firmware: 36 projects audited, 26 fix PRs opened upstream, 5 merged so far.</p>
+We pointed it at open-source firmware: 36 projects audited, 26 fix PRs opened upstream, 6 merged so far.</p>
 
-<p align="center"><a href="#audit-record"><img src="docs/assets/audit-record.svg" width="100%" alt="Audit record: 36 projects audited, 243k GitHub stars combined, 40 results stamped, 26 fix PRs opened upstream, 5 merged"></a></p>
+<p align="center"><a href="#audit-record"><img src="docs/assets/audit-record.svg" width="100%" alt="Audit record: 36 projects audited, 243k GitHub stars combined, 40 results stamped, 26 fix PRs opened upstream, 6 merged"></a></p>
 
 SLOP turns a safety spec into firmware logic.
 It then tests that firmware on real boards, with injected faults.
@@ -42,7 +42,7 @@ This table shows what runs today and what is planned.
 | Stage | Today | Planned |
 | --- | --- | --- |
 | Idea and questions | The chat asks safety questions before a spec | Requirements, a block diagram and draft invariants in plain words |
-| Board design | One KiCad board, made by scripts, checked by `slop hw check` | The agent designs from supported parts and reference blocks. A KiCad plugin connects to SLOP |
+| Board design | `slop hw check` runs the KiCad rule checks. No custom board is in the repo yet | The agent designs from supported parts and reference blocks. A KiCad plugin connects to SLOP |
 | Test points | None | The agent finds where the board can fail and suggests test points with a reason. A person decides |
 | Spec and check | Quint check, trace and a beta Lean proof | The same, earlier for an audit |
 | Firmware | Generated logic in C or Rust, glue by the agent, `esp-emu` boot | The same |
@@ -57,7 +57,7 @@ Audit is a product on its own, and it works today.
 Point SLOP at an existing firmware project.
 It models the safety decision in Quint, proves the bug on the real source with a host harness and `esp-emu`, and drafts a fix.
 An independent agent tries to refute each finding before anything goes upstream.
-See the [audit record](#audit-record): 26 projects, 16 fix PRs upstream, 3 merged.
+See the [audit record](#audit-record): 36 projects, 26 fix PRs upstream, 6 merged.
 
 Two paths share the pipeline:
 
@@ -75,7 +75,7 @@ Other boards are out of scope for now.
 ## Audit record
 
 We ran the [`slop-audit`](app-skills/slop-audit/SKILL.md) skill on open-source firmware that drives real actuators: flight controllers, 3D printers, CNC machines, chargers, insulin dosing and bootloaders.
-Each result gets a SLOP stamp in [#98](https://github.com/minga-ar/SLOP/issues/98): the upstream commit, a harness on the real source, the fix, a duplicate search and an independent refuter.
+Each result gets a SLOP stamp in [#98](https://github.com/slopfirst/SLOP/issues/98): the upstream commit, a harness on the real source, the fix, a duplicate search and an independent refuter.
 Refuted results get a stamp too.
 Rule 11 in [AGENTS.md](AGENTS.md#hard-rules) says what may go upstream.
 
@@ -92,7 +92,7 @@ Fixes merged in projects with 1,000 or more GitHub stars, most stars first.
 | [FluidNC](https://github.com/bdring/FluidNC), CNC controller | ![stars](https://img.shields.io/github/stars/bdring/FluidNC?style=flat-square&label=%E2%98%85&color=243881) | The safety door check after a soft reset | [![#1977](https://img.shields.io/github/pulls/detail/state/bdring/FluidNC/1977?style=flat-square&label=%231977)](https://github.com/bdring/FluidNC/pull/1977) |
 | [EMS-ESP32](https://github.com/emsesp/EMS-ESP32), boilers and heat pumps | ![stars](https://img.shields.io/github/stars/emsesp/EMS-ESP32?style=flat-square&label=%E2%98%85&color=243881) | Wrap-safe compare of the Tx delay deadline | [![#3602](https://img.shields.io/github/pulls/detail/state/emsesp/EMS-ESP32/3602?style=flat-square&label=%233602)](https://github.com/emsesp/EMS-ESP32/pull/3602) |
 
-The rest of the upstream work, merged in smaller projects or still open, is [at the end](#more-fixes-upstream).
+The rest of the upstream work, merged in smaller projects, still open or closed, is [at the end](#more-fixes-upstream).
 
 ## Pipeline
 
@@ -139,9 +139,9 @@ flowchart TD
 
 | Phase | What happens |
 | --- | --- |
-| Hardware | Only when the system needs its own boards. Today the board comes from scripts in [KiCad](https://www.kicad.org); an agent design flow is planned. KiCad checks the electrical and layout rules. The pin map for the firmware comes from the netlist, so no agent types a pin number. A case is planned. Its material will follow the environment: for example, a PLA case in the sun on a farm can soften. |
+| Hardware | Only when the system needs its own boards. A board comes from scripts in [KiCad](https://www.kicad.org); no custom board is in the repo yet, and an agent design flow is planned. KiCad checks the electrical and layout rules. The pin map for the firmware comes from the netlist, so no agent types a pin number. A case is planned. Its material will follow the environment: for example, a PLA case in the sun on a farm can soften. |
 | Spec | You design the system in chat with the agent: boards, sensors, actuators, nodes and the firmware split. The agent asks safety questions. It writes a [Quint](https://quint.sh) spec and the `slop.toml`. Quint searches for a trace that breaks an invariant. A Lean proof through Quint's Veil backend (beta) shows that the invariant holds in every reachable state. |
-| Logic | Each board has its own part of the spec. A generator turns each part into C or Rust logic and a state diagram. The server compiles the firmware and boots each image in Espressif's emulator. The browser flashes it. |
+| Logic | Each board has its own part of the spec. A generator turns each part into C or Rust logic and a state diagram. `slop build` compiles the firmware and `slop emu` boots each image in Espressif's emulator. The browser flashes it. |
 | Observe | **LARP** (Live-Action Replay of Proof traces) replays the trace on the real boards, as one system. It injects faults. The web app shows board and trace side by side. |
 | Prove | The server signs a report: spec hash, hardware hash, firmware hash, chip ID, tool versions, proof, invariants and trace results. The web app checks the report against the board. |
 
@@ -202,7 +202,7 @@ The test is about how the sensors, the network and the controller interact:
 | `cli/` | Rust `slop` CLI and MCP server. It runs every pipeline step. |
 | `app-skills/` | Skills and data for the agents that run the pipeline inside the app. |
 | `firmware/` | ESP-IDF projects, one per board. The demo has controller, tank, cistern and bench. |
-| `hardware/` | KiCad projects, one per custom board, with the scripts that generate them. |
+| `hardware/` | KiCad projects, one per custom board, with the scripts that generate them. None yet. |
 | `mechanical/` | Cases, one per custom board. Planned. |
 | `.agents/skills/` | Skills for agents that work on this repo. |
 
@@ -223,33 +223,51 @@ The test is about how the sensors, the network and the controller interact:
 Use SLOP from Claude Code or any MCP-compatible agent in another repository
 without running the web app. See
 [docs/claude-code-plugin.md](docs/claude-code-plugin.md) for install and
-quickstart instructions (`claude plugin marketplace add minga-ar/SLOP`).
+quickstart instructions (`claude plugin marketplace add slopfirst/SLOP`).
 
 ## More fixes upstream
 
 <details>
-<summary>Merged in smaller projects (1)</summary>
+<summary>Merged in smaller projects (2 PRs)</summary>
 
 | Project | Stars | What we checked | Fix |
 | --- | --- | --- | --- |
+| [grblHAL](https://github.com/grblHAL/core), CNC controller | ![stars](https://img.shields.io/github/stars/grblHAL/core?style=flat-square&label=%E2%98%85&color=243881) | Resume and coolant restore with the safety door open | [![#1077](https://img.shields.io/github/pulls/detail/state/grblHAL/core/1077?style=flat-square&label=%231077)](https://github.com/grblHAL/core/pull/1077) |
 | [kiln-controller](https://github.com/jbruce12000/kiln-controller), kilns | ![stars](https://img.shields.io/github/stars/jbruce12000/kiln-controller?style=flat-square&label=%E2%98%85&color=243881) | Autotune kept the elements on with a stale temperature reading | [![#321](https://img.shields.io/github/pulls/detail/state/jbruce12000/kiln-controller/321?style=flat-square&label=%23321)](https://github.com/jbruce12000/kiln-controller/pull/321) |
 
 </details>
 
 <details>
-<summary>Still open (9)</summary>
+<summary>Still open (17 PRs)</summary>
 
 | Project | Stars | What we checked | Fix |
 | --- | --- | --- | --- |
 | [ESP-IDF](https://github.com/espressif/esp-idf), Espressif SDK | ![stars](https://img.shields.io/github/stars/espressif/esp-idf?style=flat-square&label=%E2%98%85&color=243881) | ESP-TEE rollback after a power cut during boot | [![#19649](https://img.shields.io/github/pulls/detail/state/espressif/esp-idf/19649?style=flat-square&label=%2319649)](https://github.com/espressif/esp-idf/pull/19649) |
+| [zephyr](https://github.com/zephyrproject-rtos/zephyr), embedded RTOS | ![stars](https://img.shields.io/github/stars/zephyrproject-rtos/zephyr?style=flat-square&label=%E2%98%85&color=243881) | SBS charger driver: the charger mode write | [![#129509](https://img.shields.io/github/pulls/detail/state/zephyrproject-rtos/zephyr/129509?style=flat-square&label=%23129509)](https://github.com/zephyrproject-rtos/zephyr/pull/129509) |
 | [ArduPilot](https://github.com/ArduPilot/ardupilot), drones | ![stars](https://img.shields.io/github/stars/ArduPilot/ardupilot?style=flat-square&label=%E2%98%85&color=243881) | Copter battery failsafe landing on a fence breach | [![#35655](https://img.shields.io/github/pulls/detail/state/ArduPilot/ardupilot/35655?style=flat-square&label=%2335655)](https://github.com/ArduPilot/ardupilot/pull/35655) |
-| [F Prime](https://github.com/nasa/fprime), NASA flight software | ![stars](https://img.shields.io/github/stars/nasa/fprime?style=flat-square&label=%E2%98%85&color=243881) | Missed deadlines in the active phaser | [![#6554](https://img.shields.io/github/pulls/detail/state/nasa/fprime/6554?style=flat-square&label=%236554)](https://github.com/nasa/fprime/pull/6554) |
+| [embassy](https://github.com/embassy-rs/embassy), embedded Rust framework | ![stars](https://img.shields.io/github/stars/embassy-rs/embassy?style=flat-square&label=%E2%98%85&color=243881) | Bootloader state check before a DFU erase or write | [![#7827](https://img.shields.io/github/pulls/detail/state/embassy-rs/embassy/7827?style=flat-square&label=%237827)](https://github.com/embassy-rs/embassy/pull/7827) |
+| [IronOS](https://github.com/Ralim/IronOS), soldering irons | ![stars](https://img.shields.io/github/stars/Ralim/IronOS?style=flat-square&label=%E2%98%85&color=243881) | Thermal runaway check that could never trip | [![#2277](https://img.shields.io/github/pulls/detail/state/Ralim/IronOS/2277?style=flat-square&label=%232277)](https://github.com/Ralim/IronOS/pull/2277) |
 | [INAV](https://github.com/iNavFlight/inav), drones and planes | ![stars](https://img.shields.io/github/stars/iNavFlight/inav?style=flat-square&label=%E2%98%85&color=243881) | RC-loss failsafe while soaring with the motor stopped | [![#12329](https://img.shields.io/github/pulls/detail/state/iNavFlight/inav/12329?style=flat-square&label=%2312329)](https://github.com/iNavFlight/inav/pull/12329) |
 | [MCUboot](https://github.com/mcu-tools/mcuboot), bootloader | ![stars](https://img.shields.io/github/stars/mcu-tools/mcuboot?style=flat-square&label=%E2%98%85&color=243881) | Boot after an interrupted swap with unreadable headers | [![#3049](https://img.shields.io/github/pulls/detail/state/mcu-tools/mcuboot/3049?style=flat-square&label=%233049)](https://github.com/mcu-tools/mcuboot/pull/3049) |
+| [OpenDTU](https://github.com/tbnobody/OpenDTU), solar inverters | ![stars](https://img.shields.io/github/stars/tbnobody/OpenDTU?style=flat-square&label=%E2%98%85&color=243881) | MQTT input for the inverter power limit | [![#3349](https://img.shields.io/github/pulls/detail/state/tbnobody/OpenDTU/3349?style=flat-square&label=%233349)](https://github.com/tbnobody/OpenDTU/pull/3349) |
 | [CANopenNode](https://github.com/CANopenNode/CANopenNode), CAN stack | ![stars](https://img.shields.io/github/stars/CANopenNode/CANopenNode?style=flat-square&label=%E2%98%85&color=243881) | Heartbeat monitoring and RPDO timeouts | [![#675](https://img.shields.io/github/pulls/detail/state/CANopenNode/CANopenNode/675?style=flat-square&label=%23675)](https://github.com/CANopenNode/CANopenNode/pull/675) [![#676](https://img.shields.io/github/pulls/detail/state/CANopenNode/CANopenNode/676?style=flat-square&label=%23676)](https://github.com/CANopenNode/CANopenNode/pull/676) [![#677](https://img.shields.io/github/pulls/detail/state/CANopenNode/CANopenNode/677?style=flat-square&label=%23677)](https://github.com/CANopenNode/CANopenNode/pull/677) |
 | [Crazyflie](https://github.com/bitcraze/crazyflie-firmware), nano drone | ![stars](https://img.shields.io/github/stars/bitcraze/crazyflie-firmware?style=flat-square&label=%E2%98%85&color=243881) | Emergency stop while the supervisor is in Landed | [![#1768](https://img.shields.io/github/pulls/detail/state/bitcraze/crazyflie-firmware/1768?style=flat-square&label=%231768)](https://github.com/bitcraze/crazyflie-firmware/pull/1768) |
+| [ESP-Miner](https://github.com/bitaxeorg/ESP-Miner), bitcoin miner | ![stars](https://img.shields.io/github/stars/bitaxeorg/ESP-Miner?style=flat-square&label=%E2%98%85&color=243881) | Frequency raised again after repeated overheats | [![#2182](https://img.shields.io/github/pulls/detail/state/bitaxeorg/ESP-Miner/2182?style=flat-square&label=%232182)](https://github.com/bitaxeorg/ESP-Miner/pull/2182) |
+| [esp-fc](https://github.com/rtlopez/esp-fc), flight controller | ![stars](https://img.shields.io/github/stars/rtlopez/esp-fc?style=flat-square&label=%E2%98%85&color=243881) | SBUS signal loss resetting the failsafe timer | [![#295](https://img.shields.io/github/pulls/detail/state/rtlopez/esp-fc/295?style=flat-square&label=%23295)](https://github.com/rtlopez/esp-fc/pull/295) |
 | [oref0](https://github.com/openaps/oref0), insulin dosing | ![stars](https://img.shields.io/github/stars/openaps/oref0?style=flat-square&label=%E2%98%85&color=243881) | Temp basal age when glucose data is stale | [![#1492](https://img.shields.io/github/pulls/detail/state/openaps/oref0/1492?style=flat-square&label=%231492)](https://github.com/openaps/oref0/pull/1492) |
+| [homekit-ratgdo32](https://github.com/ratgdo/homekit-ratgdo32), garage doors | ![stars](https://img.shields.io/github/stars/ratgdo/homekit-ratgdo32?style=flat-square&label=%E2%98%85&color=243881) | Closing again after the opener reverses a close | [![#260](https://img.shields.io/github/pulls/detail/state/ratgdo/homekit-ratgdo32/260?style=flat-square&label=%23260)](https://github.com/ratgdo/homekit-ratgdo32/pull/260) |
 | [reflow-oven](https://github.com/laenzlinger/reflow-oven), reflow oven | ![stars](https://img.shields.io/github/stars/laenzlinger/reflow-oven?style=flat-square&label=%E2%98%85&color=243881) | The SSR output after a thermocouple read error | [![#2](https://img.shields.io/github/pulls/detail/state/laenzlinger/reflow-oven/2?style=flat-square&label=%232)](https://github.com/laenzlinger/reflow-oven/pull/2) |
+
+</details>
+
+<details>
+<summary>Closed without a merge (3 PRs)</summary>
+
+| Project | Stars | What we checked | Fix |
+| --- | --- | --- | --- |
+| [WLED](https://github.com/wled/WLED), LED controller | ![stars](https://img.shields.io/github/stars/wled/WLED?style=flat-square&label=%E2%98%85&color=243881) | Current limiter estimate wrapping at 65535 mA | [![#6074](https://img.shields.io/github/pulls/detail/state/wled/WLED/6074?style=flat-square&label=%236074)](https://github.com/wled/WLED/pull/6074) |
+| [F Prime](https://github.com/nasa/fprime), NASA flight software | ![stars](https://img.shields.io/github/stars/nasa/fprime?style=flat-square&label=%E2%98%85&color=243881) | Missed deadlines in the active phaser | [![#6554](https://img.shields.io/github/pulls/detail/state/nasa/fprime/6554?style=flat-square&label=%236554)](https://github.com/nasa/fprime/pull/6554) |
+| [gaggimate](https://github.com/jniebuhr/gaggimate), espresso machines | ![stars](https://img.shields.io/github/stars/jniebuhr/gaggimate?style=flat-square&label=%E2%98%85&color=243881) | Thermocouple disconnect and thermal runaway | [![#1107](https://img.shields.io/github/pulls/detail/state/jniebuhr/gaggimate/1107?style=flat-square&label=%231107)](https://github.com/jniebuhr/gaggimate/pull/1107) |
 
 </details>
 
