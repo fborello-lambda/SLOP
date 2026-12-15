@@ -372,19 +372,39 @@ Defined once in `cli/src/exit.rs` (`exit::Code`):
 
 ### Run ledger
 
-Set `SLOP_RUN_LEDGER` to a file and every `slop` command appends one JSON line to it when it ends. Unset or empty, nothing is written. A write error prints a warning on stderr and never changes the exit code. Stdout stays byte for byte the same.
+Every `slop` command appends one JSON line when it ends. It is on by default. A write error prints a warning on stderr and never changes the exit code. Stdout stays byte for byte the same.
 
 ```json
-{"type":"step","v":1,"command":"replay host","exit_code":3,"outcome":"no_verdict","verdict":"no_verdict","started_at":"2026-12-15T07:47:11.250Z","duration_ms":812,"slop_version":"0.1.0","node":"controller","run_id":"cc-1","target":"bdring/FluidNC"}
+{"type":"step","v":1,"command":"replay host","exit_code":3,"outcome":"no_verdict","verdict":"no_verdict","started_at":"2026-12-15T07:47:11.250Z","duration_ms":812,"slop_version":"0.1.0","run_id":"cc-1","node":"controller","target":"bdring/FluidNC"}
 ```
 
-- `command`: the subcommand path, for example `check` or `report sign`.
+- `command`: the subcommand path, for example `check` or `report sign`. Arguments, paths and file contents are never recorded.
 - `outcome`: the exit code by the table above: `ok`, `fail`, `usage`, `no_verdict`, `child_error`.
 - `verdict`, `spec`, `invariant`, `node`: from the `--json` envelope when the command printed one. `verdict` is `null` otherwise.
-- `run_id` and `target`: from `SLOP_RUN_ID` and `SLOP_TARGET` when set, so an agent groups the steps of one audit run.
+- `run_id`: `SLOP_RUN_ID`, or a new `adhoc-<UTC time>-<random>` per command. `target`: `SLOP_TARGET`, when set.
 - A usage error that `clap` rejects exits before the ledger starts and writes no line.
 
-The observability dashboard (slopfirst/slop-observability) reads these lines from its `runs/` folder or from the `run.steps` of a stamp.
+Where the line goes:
+
+| Setting | File |
+| --- | --- |
+| Default | `<root>/v1/dt=YYYY-MM-DD/<run_id>.jsonl`, the date of the command's start in UTC. |
+| `SLOP_RUN_DIR=<dir>` | Sets `<root>`. Default: `$XDG_DATA_HOME/slop/runs`, else `%LOCALAPPDATA%\slop\runs` on Windows, else `~/.local/share/slop/runs`. |
+| `SLOP_RUN_LEDGER=<file>` | Appends to that one file instead. |
+| `SLOP_RUN_LEDGER=off` | Writes nothing (`0`, `false`, `no` and `none` also work). |
+
+The layout is the object key layout for S3 or R2: one object per run, Hive-style date partitions, and the schema version in the prefix. In the file name, characters outside `[A-Za-z0-9._-]` in `run_id` become `_`. A run that crosses midnight UTC has a file in each day. Ad-hoc commands get one object each, so two machines never write the same key; give each agent run its own `SLOP_RUN_ID` for the same reason. slop never uploads or deletes the files. To upload:
+
+```bash
+aws s3 sync <root> s3://<bucket>/slop/runs/                                # S3
+aws s3 sync <root> s3://<bucket>/slop/runs/ \
+  --endpoint-url https://<account_id>.r2.cloudflarestorage.com            # R2
+rclone copy <root> r2:<bucket>/slop/runs                                   # rclone
+```
+
+To query, for example with DuckDB: `SELECT * FROM read_json_auto('s3://<bucket>/slop/runs/v1/*/*.jsonl', hive_partitioning = true)`.
+
+`cargo test` and `cargo run` write under `target/slop-runs` (`.cargo/config.toml`). The observability dashboard (slopfirst/slopservability) reads these lines from its `runs/` folder or from the `run.steps` of a stamp.
 
 ### JSON output
 
