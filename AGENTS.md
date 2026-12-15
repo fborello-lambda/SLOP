@@ -26,7 +26,7 @@ It has two paths.
 6. SLOP prepares the files for a manufacturer. Files only, no quote or order.
 7. SLOP tests the made board: trace replay and fault injection through its test points.
 
-**Audit path** (an existing project):
+**Audit path** (an existing project). This is a product on its own and the strongest part today. Keep it first-class: a design-path change must not weaken it.
 
 1. Read the code, then model the safety decision in Quint first.
 2. Build evidence on the real source: a host harness, `esp-emu`, and the real board when one is at hand.
@@ -792,6 +792,9 @@ Answer a question in the issue that touches it, then remove it here.
 11. How does LARP drive a board with no ESP-NOW gateway?
 12. Which off-the-shelf parts does SLOP support first, and where does that list live?
 13. Which manufacturers does SLOP prepare files for?
+15. `slop ui` (planned): one local page served by the CLI, for many fast iterations by developers and end users. It shows each stage as done, stale or blocked, with its test level. It flashes and tests boards and holds the agent chat with the SLOP tools and skills. No hosted app and no separate download.
+16. Board view (planned): an interactive 3D view of the board from the KiCad files. A click sends the agent structured context: reference, footprint, pad, net and test point. Never a screenshot. How does it share data with the KiCad plugin?
+17. Starter kit (planned): a simple SLOP test board with an ESP32, a logic analyzer input and relays or isolated switches. It replaces the Waveshare bench for fault injection. Which analyzer chip, and how many channels?
 14. The report has no test level per trace, no list of what was not tested and no known risks. Adding them is a v0 change.
 
 ## Commits and pull requests
