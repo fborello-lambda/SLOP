@@ -10,11 +10,11 @@
 
 #define RELAY_COUNT 8
 
-// Bench wiring (hardware/bench_rig/). Relay 3 drives the pump. Relays 1 and 2 feed the 5 V
-// of the tank and the cistern boards through their NC contacts: relay ON opens the feed and
-// the node loses power. relays_init drives every relay OFF, so the pump is off and every
-// node has power from boot (the fail-safe of quint/tank_pump/plant.qnt). Only the `power`
-// fault drives relays 1 and 2; node code never does.
+// Bench wiring (its schematic is not in the repo yet). Relay 3 drives the pump. Relays 1 and
+// 2 feed the 5 V of the tank and the cistern boards through their NC contacts: relay ON opens
+// the feed and the node loses power. relays_init drives every relay OFF, so the pump is off
+// and every node has power from boot (the fail-safe of quint/tank_pump/plant.qnt). Only the
+// `power` fault drives relays 1 and 2; node code never does.
 #define PUMP_RELAY          3
 #define POWER_RELAY_TANK    1
 #define POWER_RELAY_CISTERN 2
