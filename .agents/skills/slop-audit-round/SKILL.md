@@ -60,6 +60,7 @@ audit/<target>/
   fix.diff         the fix in the upstream's own language
   emu/             emulator script and its log
   stamp.md         SLOP stamp v1, every field filled
+  run.jsonl        run ledger: one line per slop command (see below)
   refute.md        written by the refuter
   upstream.md      written by the drafter
   .gitignore       /work/ /logs/ /target/ /build/
@@ -79,6 +80,13 @@ Follow `app-skills/slop-audit/SKILL.md` steps 1 to 5. Use the CLI instead of the
 | `replay_host` | `target/debug/slop --config audit/<t>/slop.toml replay host <trace> --node <node>` |
 
 Build the CLI once before the round: `cargo build -p slop`. Agents run the binary and never rebuild it.
+Before the first command, set the run ledger (AGENTS.md, "Run ledger") so each command leaves one line:
+
+```sh
+export SLOP_RUN_LEDGER=audit/<t>/run.jsonl SLOP_RUN_ID=<agent>-<target>-<UTC time> SLOP_TARGET=<owner>/<repo>
+```
+
+The refuter sets the same `SLOP_RUN_LEDGER` and `SLOP_TARGET` and its own `SLOP_RUN_ID`.
 `--config` goes before the subcommand.
 Add `--verbose` to `check` for the violation lines.
 Set `[quint] max_steps` so every timeout in the model can expire.
@@ -105,6 +113,7 @@ Then build the evidence that the stamp needs:
    Check the toolchain version first. If the repo needs another ESP-IDF major version, record `SKIPPED` with the reason and go on. Do not port the code.
 3. **Duplicates.** Search open and closed issues and pull requests of the upstream repo with two queries. Check `git log` at HEAD for a fix. Read the docs and the setting descriptions (web UI locale files too) for the behavior. A documented behavior is a design choice: say so in the stamp and lower the verdict. Check the same code in other ports or the parent project; if every sibling does the same, say so.
 4. **Stamp.** Write `stamp.md` from the template in the stamp issue. The spec hash is the one in the first line of the generated `logic.c`; copy its first 8 characters. Set `Refuter` to `PENDING`. The verdict is at most `LIKELY` until the refuter runs.
+5. **Stamp data (optional, proposed).** After the stamp's text block, add a `json` block with `"slop_stamp_data": 1`, a stable `finding_id`, the highest `test_level`, and a `run` object whose `steps` are the lines of `run.jsonl`. Format: slopfirst/slop-observability `docs/stamp-data.md`. The text stamp stays the record; add the block only once the people on #98 agree to it.
 
 A counterexample that exists only in Quint is `MODEL-ONLY`. Say so and stop. `NO-FINDING` and `REFUTED` are results too.
 
@@ -169,6 +178,7 @@ Only for `CONFIRMED`, or `LATENT` worded as a defensive fix.
 ## 6. Lead summary
 
 Give the person one table: target, claim, verdict, emulator result, upstream draft yes or no.
+Add per target the number of `slop` commands in `run.jsonl` and how many ended without a verdict (`outcome` `no_verdict`).
 Then show each stamp and each draft, and ask before each post.
 Log every pipeline defect you hit as a follow-up for the person. Do not file it.
 
