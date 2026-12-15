@@ -6,14 +6,14 @@
   <a href="https://quint.sh"><img alt="Spec in Quint" src="https://img.shields.io/badge/spec-Quint-243881?style=flat-square"></a>
   <a href="cli/"><img alt="CLI in Rust" src="https://img.shields.io/badge/cli-Rust-243881?style=flat-square&logo=rust"></a>
   <a href="firmware/"><img alt="Firmware on ESP-IDF" src="https://img.shields.io/badge/firmware-ESP--IDF-243881?style=flat-square&logo=espressif"></a>
-  <a href="#audit-record"><img alt="26 projects audited" src="https://img.shields.io/badge/audited-26_projects-243881?style=flat-square"></a>
+  <a href="#audit-record"><img alt="36 projects audited" src="https://img.shields.io/badge/audited-36_projects-243881?style=flat-square"></a>
   <a href="#audit-record"><img alt="5 fixes merged upstream" src="https://img.shields.io/badge/merged_upstream-5-006b39?style=flat-square"></a>
 </p>
 
 <p align="center"><b>A safety spec in. Firmware logic, a fault-injected test on real boards and a signed report out.</b><br>
-We pointed it at open-source firmware: 26 projects audited, 16 fix PRs opened upstream, 5 merged so far.</p>
+We pointed it at open-source firmware: 36 projects audited, 26 fix PRs opened upstream, 5 merged so far.</p>
 
-<p align="center"><a href="#audit-record"><img src="docs/assets/audit-record.svg" width="100%" alt="Audit record: 26 projects audited, 182k GitHub stars combined, 28 results stamped, 16 fix PRs opened upstream, 3 merged"></a></p>
+<p align="center"><a href="#audit-record"><img src="docs/assets/audit-record.svg" width="100%" alt="Audit record: 36 projects audited, 243k GitHub stars combined, 40 results stamped, 26 fix PRs opened upstream, 5 merged"></a></p>
 
 SLOP turns a safety spec into firmware logic.
 It then tests that firmware on real boards, with injected faults.
@@ -79,7 +79,7 @@ Each result gets a SLOP stamp in [#98](https://github.com/minga-ar/SLOP/issues/9
 Refuted results get a stamp too.
 Rule 11 in [AGENTS.md](AGENTS.md#hard-rules) says what may go upstream.
 
-Stars and PR states below are live badges. The numbers in the card above are from 2026-12-13.
+Stars and PR states below are live badges. The numbers in the card above are from 2026-12-15.
 
 ### Merged upstream
 
