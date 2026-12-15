@@ -1,7 +1,7 @@
 <h1 align="center"><img src="docs/assets/slop-banner.svg" width="100%" alt="SLOP: Spec, Logic, Observe, Prove"></h1>
 
 <p align="center">
-  <a href="https://slop.from.ar"><img alt="Landing page" src="https://img.shields.io/badge/slop.from.ar-live-243881?style=flat-square"></a>
+  <a href="https://slopfirst.com"><img alt="Website" src="https://img.shields.io/badge/website-slopfirst.com-243881?style=flat-square"></a>
   <a href="docs/claude-code-plugin.md"><img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude_Code-plugin-243881?style=flat-square"></a>
   <a href="https://quint.sh"><img alt="Spec in Quint" src="https://img.shields.io/badge/spec-Quint-243881?style=flat-square"></a>
   <a href="cli/"><img alt="CLI in Rust" src="https://img.shields.io/badge/cli-Rust-243881?style=flat-square&logo=rust"></a>
@@ -193,7 +193,6 @@ The test is about how the sensors, the network and the controller interact:
 | Folder | Content |
 | --- | --- |
 | `slop.toml` | Manifest: the system spec and each board with its language. |
-| `landing-page/` | Static landing page. One big SLOP button opens the app. |
 | `app/` | Web app: chat, diagram, code view, live log, devices. |
 | `quint/` | Quint specs, one folder per system, and trace fixtures. |
 | `cli/` | Rust `slop` CLI and MCP server. It runs every pipeline step. |

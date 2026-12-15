@@ -32,10 +32,9 @@ test('readConfig defaults to 127.0.0.1:5173 and the claude agent', () => {
   for (const v of ['5s', '999']) assert.throws(() => readConfig({ env: { SLOP_TURN_TIMEOUT_MS: v }, root: ROOT }), /SLOP_TURN_TIMEOUT_MS must be/);
 });
 
-test('the landing-page button opens the default address of the server', () => {
-  const src = readFileSync(join(ROOT, 'landing-page/lib/app-url.ts'), 'utf8');
-  const button = /DEFAULT_APP_URL = "([^"]+)"/.exec(src)[1];
-  assert.equal(button, `http://${DEFAULT_HOST}:${DEFAULT_PORT}/`);
+test('the default address stays http://127.0.0.1:5173/', () => {
+  // The SLOP button on https://slopfirst.com opens this address. That site lives in its own repository.
+  assert.equal(`http://${DEFAULT_HOST}:${DEFAULT_PORT}/`, 'http://127.0.0.1:5173/');
 });
 
 test('findSlopBin takes SLOP_BIN, then the cargo target folders, then PATH', (t) => {

@@ -1,6 +1,5 @@
 packages:
   - app
-  - landing-page
 
 # protobufjs only prints a version warning on install.
 allowBuilds:

@@ -182,7 +182,7 @@ test('the launch link works one time and leaves the token in a cookie', async (t
   for (const flag of ['HttpOnly', 'SameSite=Lax', 'Path=/']) assert.ok(setCookie.split('; ').includes(flag), flag);
   assert.equal(app.cookieName, `slop_session_${app.address.port}`, 'the cookie name carries the port');
 
-  // The browser now has the session: the plain address opens the app, as the landing-page button does.
+  // The browser now has the session: the plain address opens the app, as the SLOP button on the website does.
   const cookie = setCookie.split(';')[0];
   assert.equal((await get(app, '/', { cookie })).status, 200);
   assert.equal((await get(app, '/', { cookie: `other=1; ${cookie}; more=2` })).status, 200);
