@@ -49,11 +49,20 @@ This table shows what runs today and what is planned.
 | Manufacturing | None | Files for a manufacturer. Files only, no order |
 | Tests | Trace replay and fault injection on the demo bench | Tests on the made board through its test points |
 | Report | Signed, with traces and hashes | Adds the test level of each result, what was not tested and the known risks |
+| Local app | Stage states, flashing and board checks in the web app | `slop ui`: one local page from the CLI. It shows each stage as done, stale or blocked, with its test level. It flashes and tests boards, and it has the agent chat with the SLOP tools and skills |
+| Starter kit | The Waveshare relay bench from the demo | A simple SLOP test board: an ESP32, a logic analyzer input and relays or isolated switches for power cuts and glitches. It shows in the 3D board view |
+| Board view | None | An interactive 3D view of the board. A click sends the agent the part, pad, net and test point from the KiCad files, not an image |
+
+Audit is a product on its own, and it works today.
+Point SLOP at an existing firmware project.
+It models the safety decision in Quint, proves the bug on the real source with a host harness and `esp-emu`, and drafts a fix.
+An independent agent tries to refute each finding before anything goes upstream.
+See the [audit record](#audit-record): 26 projects, 16 fix PRs upstream, 3 merged.
 
 Two paths share the pipeline:
 
 - **Design:** a new board or system. The agent and KiCad come first. Quint then checks the firmware of the system, for example a sensor mesh.
-- **Audit:** an existing project. Quint comes first. Fault injection on the real board shows the bug.
+- **Audit:** an existing project. Quint comes first. Works today. Planned: fault injection on the real board, through the starter kit.
 
 Two labels stay separate:
 
