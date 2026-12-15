@@ -69,6 +69,9 @@ impl JsonVerdict {
 
     pub fn print(&self) {
         let json = serde_json::to_string(self).expect("JsonVerdict serialization cannot fail");
+        if let Ok(value) = serde_json::from_str(&json) {
+            crate::ledger::note_verdict(&value);
+        }
         println!("{json}");
     }
 }

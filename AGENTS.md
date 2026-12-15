@@ -370,6 +370,22 @@ Defined once in `cli/src/exit.rs` (`exit::Code`):
 | `3` | `Code::NoVerdict` | Outcome could not be decided: `slop larp` incomplete/setup error, `slop replay host` node restart, `slop ota` state unknown after `END`, or `slop prove` skipped because Lean/Veil is not available or gave no verdict (tool error or unsupported spec). |
 | `<n>` | `Code::Child(n)` | Non-zero exit code forwarded from a child tool such as `quint` or `idf.py` (`0` maps to `1`). |
 
+### Run ledger
+
+Set `SLOP_RUN_LEDGER` to a file and every `slop` command appends one JSON line to it when it ends. Unset or empty, nothing is written. A write error prints a warning on stderr and never changes the exit code. Stdout stays byte for byte the same.
+
+```json
+{"type":"step","v":1,"command":"replay host","exit_code":3,"outcome":"no_verdict","verdict":"no_verdict","started_at":"2026-12-15T07:47:11.250Z","duration_ms":812,"slop_version":"0.1.0","node":"controller","run_id":"cc-1","target":"bdring/FluidNC"}
+```
+
+- `command`: the subcommand path, for example `check` or `report sign`.
+- `outcome`: the exit code by the table above: `ok`, `fail`, `usage`, `no_verdict`, `child_error`.
+- `verdict`, `spec`, `invariant`, `node`: from the `--json` envelope when the command printed one. `verdict` is `null` otherwise.
+- `run_id` and `target`: from `SLOP_RUN_ID` and `SLOP_TARGET` when set, so an agent groups the steps of one audit run.
+- A usage error that `clap` rejects exits before the ledger starts and writes no line.
+
+The observability dashboard (slopfirst/slop-observability) reads these lines from its `runs/` folder or from the `run.steps` of a stamp.
+
 ### JSON output
 
 `slop check`, `slop trace`, `slop gen` and `slop replay host` accept `--json`.
