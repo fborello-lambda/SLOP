@@ -46,7 +46,7 @@ Scope:
 
 See [How to work](#how-to-work) for the issue and pull request flow.
 The commands below show the full interface. These run today: `slop check`, `slop trace`, `slop hw check`, `slop gen`, `slop build`, `slop emu`, `slop devices`, `slop replay`, `slop larp`, `slop ota`, `slop report`, `slop mcp` and `slop prove` (beta).
-The landing page is live at <https://slop.from.ar>. See `landing-page/README.md`.
+The website is live at <https://slopfirst.com>. Its source lives in its own repository.
 `slop trace` writes the ITF trace and its LARP script.
 `slop larp` replays the script on the boards.
 If a command is missing, add it with the name shown here, in the same pull request.
@@ -83,12 +83,11 @@ A missing command or stub exits non-zero with `not implemented yet`.
 ```
 slop.toml              Manifest: system spec, invariant, nodes and their language.
 Cargo.toml             Rust workspace with cli/ only. Firmware crates stay outside it.
-package.json           pnpm workspace root (with pnpm-workspace.yaml): Quint, app, landing page.
+package.json           pnpm workspace root (with pnpm-workspace.yaml): Quint and app.
 .agents/skills/        Skills for agents that work on this repo. Source of truth.
 .claude/skills         Symlink to .agents/skills.
 CLAUDE.md              Symlink to AGENTS.md.
-.githooks/             pre-commit and pre-push checks. The only cloud CI deploys the landing page.
-landing-page/          Static landing page. One big SLOP button opens the app.
+.githooks/             pre-commit and pre-push checks. There is no cloud CI.
 app/                   Web app (chat, diagrams, code view, live log, devices) and its backend.
 quint/                 Quint specs, one folder per system, and trace fixtures.
 app-skills/            Skills and data for the agents that run the pipeline inside the app.
@@ -282,10 +281,9 @@ The demo nodes use dev boards, so their glue keeps its own pin numbers.
 | --- | --- | --- |
 | Rust | stable, 1.94 or newer | the `slop` CLI and MCP server in `cli/` |
 | Rust nightly with `rust-src` | pinned in the node's `rust-toolchain.toml` | Rust nodes on ESP32-C3 (`riscv32imc-esp-espidf`, `build-std`) |
-| Node | 24 or newer | Quint, `app/`, `landing-page/` |
+| Node | 24 or newer | Quint, `app/` |
 | pnpm | 12.29.0, pinned in `package.json` | JavaScript workspace and scripts. An older pnpm switches to the pinned version itself |
 | Quint (`@informalsystems/quint`) | 0.35.0 | spec, simulation, traces |
-| Next.js with React | 16.5.1, 19.3.1 | `landing-page/`, exported as static files |
 | JDK | 21 or newer | `quint verify` only (Apalache) |
 | Lean 4 with Veil | installed by Quint on the first `quint verify --backend veil` | `slop prove`, beta |
 | ESP-IDF | v5.5.6 | all firmware, C and Rust. Targets `esp32s3` and `esp32c3` |
@@ -311,7 +309,7 @@ git clone -b v5.5.6 --recursive https://github.com/espressif/esp-idf.git ~/esp/e
 Install project dependencies:
 
 ```sh
-pnpm install            # Quint, app, landing page
+pnpm install            # Quint, app
 cargo build -p slop     # the CLI
 ```
 
@@ -494,12 +492,11 @@ With `--json`, a failure prints `{"ok": false, "node", "stage", "errors": [{"fil
 `stage` is `setup` (before the build: board, ESP-IDF, stale logic), `build` (adds `exit_code`, `log` and `tail`, the last 20 log lines) or `check` (the build ran but its images failed a check; adds `log`).
 Rust nodes do not build yet.
 
-Rust CLI, app and landing page:
+Rust CLI and app:
 
 ```sh
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 pnpm --filter app dev
-pnpm --filter landing-page dev
 pnpm test
 node app-skills/validate.mjs    # the app skills: question files, tool names against slop mcp, Quint excerpts
 ```
@@ -758,7 +755,7 @@ The page shows green only when every check passes. A check that cannot run, for 
 2. **Assign.** Assign an issue to the person who works on it, and a pull request to its author.
    An issue with no assignee is an open idea, question or problem. Anyone can take it: assign yourself first.
 3. **One issue per pull request.** Keep the diff small. Put `Closes #<n>` in the body.
-4. **Before the merge.** Rebase on `main`, regenerate, run the [local checks](#local-checks-one-cloud-workflow) of the parts you changed and run one reviewer subagent. Fix every blocker it finds.
+4. **Before the merge.** Rebase on `main`, regenerate, run the [local checks](#local-checks-no-cloud-workflow) of the parts you changed and run one reviewer subagent. Fix every blocker it finds.
 5. **Merge.** Run `gh pr merge --squash --delete-branch`.
 6. **Stop and ask a person** for an install, a hardware action, a secret or a v0 interface change.
 
@@ -810,7 +807,7 @@ Use [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
 ```
 
 - Types: `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `ci`, `chore`, `perf`. Use `ci` for the git hooks and local check scripts.
-- Scope: the part you changed: `quint`, `cli`, `app`, `app-skills`, `landing-page`, `controller`, `tank`, `cistern`, `bench`, `common`, `hardware`, `mechanical`. Leave it out when the change touches many parts.
+- Scope: the part you changed: `quint`, `cli`, `app`, `app-skills`, `controller`, `tank`, `cistern`, `bench`, `common`, `hardware`, `mechanical`. Leave it out when the change touches many parts.
 - Subject: imperative mood, lower case, no period, at most 50 characters.
 - Body: wrap at 72 columns. Say what changed and why, not how.
 - A change to a version 0 interface adds `!` after the scope and a `BREAKING CHANGE:` footer.
@@ -841,14 +838,13 @@ A change is done when all of these hold:
 
 An item that does not exist yet skips its check. For example, item 5 skips until `slop hw check` exists.
 
-### Local checks, one cloud workflow
+### Local checks, no cloud workflow
 
-The only GitHub Actions workflow is `.github/workflows/landing-page.yml`. It runs when `landing-page/` changes: it tests the page, deploys a preview for a pull request, and deploys production from `main`. Do not add another workflow file.
-It needs the `VERCEL_TOKEN` repository secret. Without it, the deploy step skips. It builds with `SLOP_APP_URL=off`, so the SLOP button stays greyed out until the app is public.
+There is no cloud CI workflow. Do not add a workflow file. `pre-commit` rejects any staged file in `.github/workflows/`.
 Git hooks in `.githooks/` are the CI. `pnpm install` turns them on with `git config core.hooksPath .githooks`.
 
-- `pre-commit` checks the staged files in a few seconds: no secret or key, `cargo fmt --check` for Rust, `quint typecheck` for Quint, a syntax check for JavaScript and Python, and `slop gen --check` when a spec, the manifest, the generator or a generated file changes.
-- `pre-push` runs the tests of the parts that changed against `origin/main`: `cargo clippy` and `cargo test` for Rust, `pnpm --filter <package> test` for `app` and `landing-page`, `node --test app-skills/validate.test.mjs` when the app skills or the MCP server change, and `slop check` when a spec or the manifest changes.
+- `pre-commit` checks the staged files in a few seconds: no secret or key, no workflow file, `cargo fmt --check` for Rust, `quint typecheck` for Quint, a syntax check for JavaScript and Python, and `slop gen --check` when a spec, the manifest, the generator or a generated file changes.
+- `pre-push` runs the tests of the parts that changed against `origin/main`: `cargo clippy` and `cargo test` for Rust, `pnpm --filter app test` for `app`, `node --test app-skills/validate.test.mjs` when the app skills or the MCP server change, and `slop check` when a spec or the manifest changes.
 - The hooks print which `slop` binary they run. Rebuild it after a rebase.
 - A missing tool prints `skip:` and the reason. A hook never passes or fails silently.
 - Keep tests lean. Run the minimal useful check first: build, then the fast tests of the part you changed. Add a test only when it guards a hard rule or a v0 interface.

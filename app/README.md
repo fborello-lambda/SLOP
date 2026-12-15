@@ -26,7 +26,7 @@ Open this link once: http://127.0.0.1:5173/?launch=<code>
 - Press Enter in the terminal for a new link, for example for a second browser. The link before it stops working.
 - Every route needs the token: pages, `/vendor/`, `/api/` and `/ws`. A program sends it as `authorization: Bearer <token>`.
 - Every request needs a `Host` of this server. The WebSocket also needs an `Origin` of this server.
-- The cookie belongs to the host in the address, `127.0.0.1`. The SLOP button of the landing page opens that address. `localhost` has no session.
+- The cookie belongs to the host in the address, `127.0.0.1`. The SLOP button on <https://slopfirst.com> opens that address. `localhost` has no session.
 - A browser sends a cookie to every port of its host. So another program that serves `127.0.0.1` on this computer receives the cookie when you open it in the same browser. Run only programs you trust there.
 
 ## Environment

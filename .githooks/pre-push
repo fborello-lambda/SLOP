@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests of the parts that changed against origin/main. Only the landing page has cloud CI: see AGENTS.md.
+# Tests of the parts that changed against origin/main. There is no cloud CI: see AGENTS.md.
 set -u
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
@@ -32,7 +32,7 @@ if has '^(cli/|Cargo\.(toml|lock)$|firmware/common/slop_ota/)'; then
   fi
 fi
 
-for pkg in app landing-page; do
+for pkg in app; do
   has "^($pkg/|package\.json$|pnpm-(lock|workspace)\.yaml$)" || continue
   if [ ! -f "$pkg/package.json" ]; then continue
   elif [ ! -d "$pkg/node_modules" ]; then skip "$pkg: run pnpm install"
