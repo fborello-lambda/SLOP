@@ -265,3 +265,4 @@ It also shows how to add a new system.
 ## License
 
 SLOP is licensed under the [Apache License 2.0](LICENSE).
+Third-party files that ship with their own license file keep that license.
