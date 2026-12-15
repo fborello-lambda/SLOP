@@ -261,3 +261,8 @@ One result was wrong. The gaggimate report went upstream before the refuter ran,
 Tasks live in GitHub issues.
 [AGENTS.md](AGENTS.md) has the repo layout, toolchain, commands, interfaces and rules.
 It also shows how to add a new system.
+
+## License
+
+SLOP is licensed under the [Apache License 2.0](LICENSE).
+Third-party files that ship with their own license file keep that license.
