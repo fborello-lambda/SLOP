@@ -9,6 +9,7 @@ mod generate;
 mod hw;
 mod json_out;
 mod larp;
+mod ledger;
 mod mcp;
 mod ota;
 #[allow(dead_code)] // Used by subcommands ported in later issues.
@@ -239,13 +240,16 @@ impl RunArgs {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    match run(&cli) {
-        Ok(()) => exit::Code::Ok.into(),
+    let step = ledger::Step::start();
+    let code = match run(&cli) {
+        Ok(()) => exit::Code::Ok,
         Err(err) => {
             eprintln!("error: {err:#}");
-            exit::code(&err).into()
+            exit::code(&err)
         }
-    }
+    };
+    step.finish(code.as_u8());
+    code.into()
 }
 
 fn run(cli: &Cli) -> Result<()> {

@@ -1,0 +1,4 @@
+# `cargo test` and `cargo run` write run-ledger lines under target/, not into the
+# user data dir. An installed `slop` is not affected. See "Run ledger" in AGENTS.md.
+[env]
+SLOP_RUN_DIR = { value = "target/slop-runs", relative = true }
