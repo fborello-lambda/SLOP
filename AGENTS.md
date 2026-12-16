@@ -914,4 +914,5 @@ Keep these true in docs and in the UI:
 - A pick or a system variable wins over a node state field with the same name. A `val`, a `nondet` or a parameter that hides a system variable is not that variable.
 - When the verdict depends on any other input, replay names the input and gives no verdict (exit code 3). A sum-type input of that kind, and a pick or a variable that does not fit its input, stop at once with exit code 3.
 - For such an unknown int or bool input, replay tries a few sample values. A verdict that holds for all of them is a sample, not a proof.
+- A trace of an older spec can lack fields that `--spec` added to the node `State`. `slop replay host` then takes the node state from the variable that the system spec declares as the node's `State`, starts the new fields from the `init` of `--spec`, and compares only the fields the trace has. It prints the others as `not compared`: a field missing from the trace cannot be judged.
 - The spec holds reorder and delay frames more simply than the bench. A held frame goes out after its hold time. The delay queue has no size limit.
