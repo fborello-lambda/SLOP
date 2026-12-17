@@ -7,6 +7,8 @@ description: Build, flash and read the SLOP boards from an agent session. Covers
 
 Read `AGENTS.md` first. Its hard rules apply to every step here.
 
+The boards are not always connected. Run `slop devices` first. If a board you need is missing, stop and ask a person to connect it. Do not skip the step or report it as passed.
+
 ## The boards
 
 | Role | Board | Chip | Flash and PSRAM | USB |

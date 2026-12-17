@@ -40,7 +40,7 @@ Two labels, never mixed:
 Scope:
 
 - Only ESP32 projects, because `esp-emu` can boot their firmware. Other boards are out of scope for now. We can reconsider.
-- The 4-board tank and pump rig is the demo bench, not the target.
+- The 4-board tank and pump rig is the demo bench, not the target. It is not connected to a development machine all the time. A person sets it up for a demo or a board run.
 
 ## Status
 
@@ -71,7 +71,7 @@ A missing command or stub exits non-zero with `not implemented yet`.
 3. Glue makes no safety decision. It reads inputs, calls the generated step function and applies the outputs.
 4. Faults live only in `firmware/bench`. Never put a fault, a test hook or a debug switch in a logic file or in node code.
 5. Never enable Secure Boot or flash encryption. Never burn a real eFuse. Use `espefuse` virtual mode for experiments.
-6. Keep OTA and reflash working on every board. After a firmware change, flash the board again and run one OTA update.
+6. Keep OTA and reflash working on every board. After a firmware change, flash the board again and run one OTA update. When the rig is not connected, build the image, boot it with `slop emu`, and open an issue for the flash and OTA run.
 7. Keep diffs small. One issue per pull request.
 8. Never commit a secret. This includes the signing key and Wi-Fi credentials.
 9. Do not install tools system-wide without the maintainer's approval. Prefer project dependencies.
@@ -808,7 +808,7 @@ The labels `must`, `should` and `nice` give the priority. Work on `must` first.
 - **`cli/src/main.rs`.** A new command adds one enum variant and one match arm that calls `<module>::run`. Put all other code in the module.
 - **Lockfiles and generated files.** Regenerate them after a rebase: `cargo update -w`, `pnpm install`, `slop gen`. Never merge them by hand.
 - **v0 interfaces.** The ESP-NOW frame, the bench log line, the trace JSON and the report fields live in this file. A change gets the `interface` label, a `!` in the commit type and a person's approval.
-- **The rig.** One agent uses the boards at a time.
+- **The rig.** It is not always connected. Run `slop devices` first. If a board is missing, stop and ask a person; never treat a missing board as a pass. One agent uses the boards at a time.
 
 ### Lessons
 
@@ -875,7 +875,7 @@ A change is done when all of these hold:
 3. `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass if `cli/` or `firmware/common/slop_ota` changed. `cargo test` also runs the C host tests of `slop_ota` (`firmware/common/slop_ota/host_test/run.sh`).
 4. Every changed firmware project builds: `idf.py build` for C, `cargo build --release` for Rust.
 5. `slop hw check <node>` passes for every changed board in `hardware/`.
-6. The trace replay result is in the pull request: which traces pass and fail, on `slop replay host` for each changed node, and on the boards if the change touches firmware or the bench.
+6. The trace replay result is in the pull request: which traces pass and fail, on `slop replay host` for each changed node, and on the boards if the change touches firmware or the bench. When the rig is not connected, the pull request says which test level it reached (model or emulator) and links the issue for the board run.
 7. The pull request lists the exact commands you ran.
 
 An item that does not exist yet skips its check. For example, item 5 skips until a board lands in `hardware/`.
