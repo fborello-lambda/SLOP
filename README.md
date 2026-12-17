@@ -6,14 +6,14 @@
   <a href="https://quint.sh"><img alt="Spec in Quint" src="https://img.shields.io/badge/spec-Quint-243881?style=flat-square"></a>
   <a href="cli/"><img alt="CLI in Rust" src="https://img.shields.io/badge/cli-Rust-243881?style=flat-square&logo=rust"></a>
   <a href="firmware/"><img alt="Firmware on ESP-IDF" src="https://img.shields.io/badge/firmware-ESP--IDF-243881?style=flat-square&logo=espressif"></a>
-  <a href="#audit-record"><img alt="36 projects audited" src="https://img.shields.io/badge/audited-36_projects-243881?style=flat-square"></a>
-  <a href="#audit-record"><img alt="6 fixes merged upstream" src="https://img.shields.io/badge/merged_upstream-6-006b39?style=flat-square"></a>
+  <a href="#audit-record"><img alt="49 projects audited" src="https://img.shields.io/badge/audited-49_projects-243881?style=flat-square"></a>
+  <a href="#audit-record"><img alt="8 fixes merged upstream" src="https://img.shields.io/badge/merged_upstream-8-006b39?style=flat-square"></a>
 </p>
 
 <p align="center"><b>A safety spec in. Firmware logic, a fault-injected test on real boards and a signed report out.</b><br>
-We pointed it at open-source firmware: 36 projects audited, 26 fix PRs opened upstream, 6 merged so far.</p>
+We pointed it at open-source firmware: 49 projects audited, 28 fix PRs opened upstream, 8 merged so far.</p>
 
-<p align="center"><a href="#audit-record"><img src="docs/assets/audit-record.svg" width="100%" alt="Audit record: 36 projects audited, 243k GitHub stars combined, 40 results stamped, 26 fix PRs opened upstream, 6 merged"></a></p>
+<p align="center"><a href="#audit-record"><img src="docs/assets/audit-record.svg" width="100%" alt="Audit record: 49 projects audited, 252k GitHub stars combined, 53 results stamped, 28 fix PRs opened upstream, 8 merged"></a></p>
 
 SLOP turns a safety spec into firmware logic.
 It then tests that firmware on real boards, with injected faults.
@@ -57,7 +57,7 @@ Audit is a product on its own, and it works today.
 Point SLOP at an existing firmware project.
 It models the safety decision in Quint, proves the bug on the real source with a host harness and `esp-emu`, and drafts a fix.
 An independent agent tries to refute each finding before anything goes upstream.
-See the [audit record](#audit-record): 36 projects, 26 fix PRs upstream, 6 merged.
+See the [audit record](#audit-record): 49 projects, 28 fix PRs upstream, 8 merged.
 
 Two paths share the pipeline:
 
@@ -79,7 +79,7 @@ Each result gets a SLOP stamp in [#98](https://github.com/slopfirst/SLOP/issues/
 Refuted results get a stamp too.
 Rule 11 in [AGENTS.md](AGENTS.md#hard-rules) says what may go upstream.
 
-Stars and PR states below are live badges. The numbers in the card above are from 2026-12-15.
+Stars and PR states below are live badges. The numbers in the card above are from 2026-12-17.
 
 ### Merged upstream
 
@@ -89,6 +89,7 @@ Fixes merged in projects with 1,000 or more GitHub stars, most stars first.
 | --- | --- | --- | --- |
 | [Marlin](https://github.com/MarlinFirmware/Marlin), 3D printers | ![stars](https://img.shields.io/github/stars/MarlinFirmware/Marlin?style=flat-square&label=%E2%98%85&color=243881) | Hotend heating watch when AUTOTEMP sets a new target | [![#29022](https://img.shields.io/github/pulls/detail/state/MarlinFirmware/Marlin/29022?style=flat-square&label=%2329022)](https://github.com/MarlinFirmware/Marlin/pull/29022) |
 | [ESPHome](https://github.com/esphome/esphome), home automation | ![stars](https://img.shields.io/github/stars/esphome/esphome?style=flat-square&label=%E2%98%85&color=243881) | Thermostat: leaving the drying action never started the compressor off time | [![#24277](https://img.shields.io/github/pulls/detail/state/esphome/esphome/24277?style=flat-square&label=%2324277)](https://github.com/esphome/esphome/pull/24277) |
+| [embassy](https://github.com/embassy-rs/embassy), embedded Rust framework | ![stars](https://img.shields.io/github/stars/embassy-rs/embassy?style=flat-square&label=%E2%98%85&color=243881) | Bootloader state check before a DFU erase or write | [![#7827](https://img.shields.io/github/pulls/detail/state/embassy-rs/embassy/7827?style=flat-square&label=%237827)](https://github.com/embassy-rs/embassy/pull/7827) |
 | [FluidNC](https://github.com/bdring/FluidNC), CNC controller | ![stars](https://img.shields.io/github/stars/bdring/FluidNC?style=flat-square&label=%E2%98%85&color=243881) | The safety door check after a soft reset | [![#1977](https://img.shields.io/github/pulls/detail/state/bdring/FluidNC/1977?style=flat-square&label=%231977)](https://github.com/bdring/FluidNC/pull/1977) |
 | [EMS-ESP32](https://github.com/emsesp/EMS-ESP32), boilers and heat pumps | ![stars](https://img.shields.io/github/stars/emsesp/EMS-ESP32?style=flat-square&label=%E2%98%85&color=243881) | Wrap-safe compare of the Tx delay deadline | [![#3602](https://img.shields.io/github/pulls/detail/state/emsesp/EMS-ESP32/3602?style=flat-square&label=%233602)](https://github.com/emsesp/EMS-ESP32/pull/3602) |
 
@@ -228,11 +229,12 @@ quickstart instructions (`claude plugin marketplace add slopfirst/SLOP`).
 ## More fixes upstream
 
 <details>
-<summary>Merged in smaller projects (2 PRs)</summary>
+<summary>Merged in smaller projects (3 PRs)</summary>
 
 | Project | Stars | What we checked | Fix |
 | --- | --- | --- | --- |
 | [grblHAL](https://github.com/grblHAL/core), CNC controller | ![stars](https://img.shields.io/github/stars/grblHAL/core?style=flat-square&label=%E2%98%85&color=243881) | Resume and coolant restore with the safety door open | [![#1077](https://img.shields.io/github/pulls/detail/state/grblHAL/core/1077?style=flat-square&label=%231077)](https://github.com/grblHAL/core/pull/1077) |
+| [reef-pi](https://github.com/reef-pi/reef-pi), aquariums | ![stars](https://img.shields.io/github/stars/reef-pi/reef-pi?style=flat-square&label=%E2%98%85&color=243881) | ATO pump left on when "Disable on alert" fires | [![#3408](https://img.shields.io/github/pulls/detail/state/reef-pi/reef-pi/3408?style=flat-square&label=%233408)](https://github.com/reef-pi/reef-pi/pull/3408) |
 | [kiln-controller](https://github.com/jbruce12000/kiln-controller), kilns | ![stars](https://img.shields.io/github/stars/jbruce12000/kiln-controller?style=flat-square&label=%E2%98%85&color=243881) | Autotune kept the elements on with a stale temperature reading | [![#321](https://img.shields.io/github/pulls/detail/state/jbruce12000/kiln-controller/321?style=flat-square&label=%23321)](https://github.com/jbruce12000/kiln-controller/pull/321) |
 
 </details>
@@ -245,7 +247,6 @@ quickstart instructions (`claude plugin marketplace add slopfirst/SLOP`).
 | [ESP-IDF](https://github.com/espressif/esp-idf), Espressif SDK | ![stars](https://img.shields.io/github/stars/espressif/esp-idf?style=flat-square&label=%E2%98%85&color=243881) | ESP-TEE rollback after a power cut during boot | [![#19649](https://img.shields.io/github/pulls/detail/state/espressif/esp-idf/19649?style=flat-square&label=%2319649)](https://github.com/espressif/esp-idf/pull/19649) |
 | [zephyr](https://github.com/zephyrproject-rtos/zephyr), embedded RTOS | ![stars](https://img.shields.io/github/stars/zephyrproject-rtos/zephyr?style=flat-square&label=%E2%98%85&color=243881) | SBS charger driver: the charger mode write | [![#129509](https://img.shields.io/github/pulls/detail/state/zephyrproject-rtos/zephyr/129509?style=flat-square&label=%23129509)](https://github.com/zephyrproject-rtos/zephyr/pull/129509) |
 | [ArduPilot](https://github.com/ArduPilot/ardupilot), drones | ![stars](https://img.shields.io/github/stars/ArduPilot/ardupilot?style=flat-square&label=%E2%98%85&color=243881) | Copter battery failsafe landing on a fence breach | [![#35655](https://img.shields.io/github/pulls/detail/state/ArduPilot/ardupilot/35655?style=flat-square&label=%2335655)](https://github.com/ArduPilot/ardupilot/pull/35655) |
-| [embassy](https://github.com/embassy-rs/embassy), embedded Rust framework | ![stars](https://img.shields.io/github/stars/embassy-rs/embassy?style=flat-square&label=%E2%98%85&color=243881) | Bootloader state check before a DFU erase or write | [![#7827](https://img.shields.io/github/pulls/detail/state/embassy-rs/embassy/7827?style=flat-square&label=%237827)](https://github.com/embassy-rs/embassy/pull/7827) |
 | [IronOS](https://github.com/Ralim/IronOS), soldering irons | ![stars](https://img.shields.io/github/stars/Ralim/IronOS?style=flat-square&label=%E2%98%85&color=243881) | Thermal runaway check that could never trip | [![#2277](https://img.shields.io/github/pulls/detail/state/Ralim/IronOS/2277?style=flat-square&label=%232277)](https://github.com/Ralim/IronOS/pull/2277) |
 | [INAV](https://github.com/iNavFlight/inav), drones and planes | ![stars](https://img.shields.io/github/stars/iNavFlight/inav?style=flat-square&label=%E2%98%85&color=243881) | RC-loss failsafe while soaring with the motor stopped | [![#12329](https://img.shields.io/github/pulls/detail/state/iNavFlight/inav/12329?style=flat-square&label=%2312329)](https://github.com/iNavFlight/inav/pull/12329) |
 | [MCUboot](https://github.com/mcu-tools/mcuboot), bootloader | ![stars](https://img.shields.io/github/stars/mcu-tools/mcuboot?style=flat-square&label=%E2%98%85&color=243881) | Boot after an interrupted swap with unreadable headers | [![#3049](https://img.shields.io/github/pulls/detail/state/mcu-tools/mcuboot/3049?style=flat-square&label=%233049)](https://github.com/mcu-tools/mcuboot/pull/3049) |
@@ -255,6 +256,7 @@ quickstart instructions (`claude plugin marketplace add slopfirst/SLOP`).
 | [ESP-Miner](https://github.com/bitaxeorg/ESP-Miner), bitcoin miner | ![stars](https://img.shields.io/github/stars/bitaxeorg/ESP-Miner?style=flat-square&label=%E2%98%85&color=243881) | Frequency raised again after repeated overheats | [![#2182](https://img.shields.io/github/pulls/detail/state/bitaxeorg/ESP-Miner/2182?style=flat-square&label=%232182)](https://github.com/bitaxeorg/ESP-Miner/pull/2182) |
 | [esp-fc](https://github.com/rtlopez/esp-fc), flight controller | ![stars](https://img.shields.io/github/stars/rtlopez/esp-fc?style=flat-square&label=%E2%98%85&color=243881) | SBUS signal loss resetting the failsafe timer | [![#295](https://img.shields.io/github/pulls/detail/state/rtlopez/esp-fc/295?style=flat-square&label=%23295)](https://github.com/rtlopez/esp-fc/pull/295) |
 | [oref0](https://github.com/openaps/oref0), insulin dosing | ![stars](https://img.shields.io/github/stars/openaps/oref0?style=flat-square&label=%E2%98%85&color=243881) | Temp basal age when glucose data is stale | [![#1492](https://img.shields.io/github/pulls/detail/state/openaps/oref0/1492?style=flat-square&label=%231492)](https://github.com/openaps/oref0/pull/1492) |
+| [OpenEVSE](https://github.com/OpenEVSE/openevse_esp32_firmware), EV chargers | ![stars](https://img.shields.io/github/stars/OpenEVSE/openevse_esp32_firmware?style=flat-square&label=%E2%98%85&color=243881) | Load shaper failsafe when the live power feed goes stale | [![#1447](https://img.shields.io/github/pulls/detail/state/OpenEVSE/openevse_esp32_firmware/1447?style=flat-square&label=%231447)](https://github.com/OpenEVSE/openevse_esp32_firmware/pull/1447) |
 | [homekit-ratgdo32](https://github.com/ratgdo/homekit-ratgdo32), garage doors | ![stars](https://img.shields.io/github/stars/ratgdo/homekit-ratgdo32?style=flat-square&label=%E2%98%85&color=243881) | Closing again after the opener reverses a close | [![#260](https://img.shields.io/github/pulls/detail/state/ratgdo/homekit-ratgdo32/260?style=flat-square&label=%23260)](https://github.com/ratgdo/homekit-ratgdo32/pull/260) |
 | [reflow-oven](https://github.com/laenzlinger/reflow-oven), reflow oven | ![stars](https://img.shields.io/github/stars/laenzlinger/reflow-oven?style=flat-square&label=%E2%98%85&color=243881) | The SSR output after a thermocouple read error | [![#2](https://img.shields.io/github/pulls/detail/state/laenzlinger/reflow-oven/2?style=flat-square&label=%232)](https://github.com/laenzlinger/reflow-oven/pull/2) |
 
@@ -272,7 +274,7 @@ quickstart instructions (`claude plugin marketplace add slopfirst/SLOP`).
 </details>
 
 <details>
-<summary>Issues filed upstream (11)</summary>
+<summary>Issues filed upstream (13)</summary>
 
 - [espressif/esp-idf#19648](https://github.com/espressif/esp-idf/issues/19648)
 - [nasa/fprime#6553](https://github.com/nasa/fprime/issues/6553)
@@ -281,7 +283,9 @@ quickstart instructions (`claude plugin marketplace add slopfirst/SLOP`).
 - [CANopenNode/CANopenNode#672](https://github.com/CANopenNode/CANopenNode/issues/672), [#673](https://github.com/CANopenNode/CANopenNode/issues/673), [#674](https://github.com/CANopenNode/CANopenNode/issues/674)
 - [mz-automation/libiec61850#635](https://github.com/mz-automation/libiec61850/issues/635)
 - [openaps/oref0#1491](https://github.com/openaps/oref0/issues/1491)
+- [reef-pi/reef-pi#3407](https://github.com/reef-pi/reef-pi/issues/3407), fixed by [#3408](https://github.com/reef-pi/reef-pi/pull/3408)
 - [jbruce12000/kiln-controller#320](https://github.com/jbruce12000/kiln-controller/issues/320), fixed by [#321](https://github.com/jbruce12000/kiln-controller/pull/321)
+- [OpenEVSE/openevse_esp32_firmware#1446](https://github.com/OpenEVSE/openevse_esp32_firmware/issues/1446)
 - [laenzlinger/reflow-oven#1](https://github.com/laenzlinger/reflow-oven/issues/1)
 
 </details>
