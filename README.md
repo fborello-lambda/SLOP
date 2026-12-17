@@ -148,7 +148,7 @@ flowchart TD
 
 ## Bench
 
-The bench below runs the demo.
+The bench below runs the demo. A person sets it up for demos and board runs; it is not connected all the time.
 Another system has other nodes and another plant model.
 
 ```mermaid
