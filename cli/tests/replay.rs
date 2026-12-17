@@ -710,7 +710,7 @@ fn replay_host_gives_no_verdict_when_an_input_comes_from_a_val() {
         assert!(log.contains("action `step`"), "{spec}: {log}");
         assert!(!log.contains("generator"), "{spec}: {log}");
         // It says how to make the input readable.
-        assert!(log.contains("declare a system variable"), "{spec}: {log}");
+        assert!(log.contains("Set(expr).oneOf()"), "{spec}: {log}");
     }
 }
 

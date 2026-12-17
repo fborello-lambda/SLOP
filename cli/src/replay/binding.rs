@@ -90,10 +90,12 @@ const FILLS: [i32; 4] = [0, 1, 1000, 1_000_000];
 
 /// How a spec makes an unknown input readable from the trace.
 pub const BIND_HINT: &str = "To bind an input, write the input record inline in the action \
-     that calls `step`, and give the field a literal, a `nondet` pick of that action, or a \
-     system variable, which replay reads in the state before the step. For a computed value \
-     such as a record field (`node.flag`), a `val` or a helper call, declare a system \
-     variable that holds it, or pick it with `nondet`";
+     that calls `step`, and give each top-level field a literal, a `nondet` pick of that \
+     action, or a system variable, which replay reads in the state before the step. A nested \
+     record must come whole from a pick or a variable. For a value the action computes, such \
+     as a record field (`node.flag`), a `val` or a helper call, pick exactly that value with \
+     `nondet x = Set(expr).oneOf()` and pass `x`: the model does not change. A system \
+     variable set in the same action feeds the step one tick late";
 
 /// Builds the binding for `node` from the manifest, the module shapes and the
 /// system spec. An unknown shape stops with an error; it is never guessed.
