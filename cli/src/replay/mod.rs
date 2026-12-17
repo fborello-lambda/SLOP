@@ -233,10 +233,12 @@ fn host_inner(
         return Err(unbound(node, &logic.unknown));
     }
     let result = match &v {
-        Verdict::Bug { step } => bail!(
-            "the `{node}` logic differs from the trace of its own spec at step {step}. \
-             The generator or the input rules in cli/src/replay/binding.rs are wrong"
-        ),
+        Verdict::Bug { step } => {
+            return Err(own_differs(
+                format!("the `{node}` logic differs from the trace of its own spec at step {step}"),
+                logic.now_ms,
+            ));
+        }
         Verdict::Leaves { step } => {
             if !quiet_stdout {
                 println!(
@@ -331,12 +333,29 @@ fn own_logic(
         if !own.unknown.is_empty() {
             return Err(unbound(node, &own.unknown));
         }
-        bail!(
-            "the `{node}` logic of {name}, the spec of the trace, differs from the trace at step {k}. \
-             The generator or the input rules in cli/src/replay/binding.rs are wrong"
-        );
+        return Err(own_differs(
+            format!(
+                "the `{node}` logic of {name}, the spec of the trace, differs from the trace at step {k}"
+            ),
+            own.now_ms,
+        ));
     }
     Ok(own)
+}
+
+/// The logic of the trace's own spec differs from the trace. A step call
+/// that passes the time before the step is the usual cause; otherwise the
+/// generator or the input rules are wrong. `now_ms`: the node has that input.
+fn own_differs(what: String, now_ms: bool) -> anyhow::Error {
+    let time = if now_ms {
+        "Check the time first: replay gives the input `now_ms` the time of the trace state \
+         after the step. A step call that passes the time before the step (`now_ms: now_ms` \
+         in an action that sets `now_ms' = now_ms + TICK_MS`) differs from the trace: pass \
+         the time that the action sets for `now_ms'`. Otherwise the"
+    } else {
+        "The"
+    };
+    anyhow!("{what}. {time} generator or the input rules in cli/src/replay/binding.rs are wrong")
 }
 
 #[allow(dead_code)] // `slop larp` compares the boards with this step.
@@ -427,6 +446,8 @@ struct Replayed {
     unmatched: Vec<String>,
     /// Inputs that neither the trace nor the spec gives, with their action.
     unknown: Vec<String>,
+    /// The node has a `now_ms` input.
+    now_ms: bool,
 }
 
 /// A verdict that rests on an input that neither the trace nor the spec
@@ -438,8 +459,10 @@ fn unbound(node: &str, unknown: &[String]) -> anyhow::Error {
         crate::exit::Code::NoVerdict,
         format!(
             "node `{node}`: the input(s) {} come from neither the trace nor the system \
-             spec, and the verdict depends on their true values. Replay cannot judge this node",
-            unknown.join(", ")
+             spec, and the verdict depends on their true values. Replay cannot judge this node. \
+             {}",
+            unknown.join(", "),
+            binding::BIND_HINT
         ),
     )
 }
@@ -547,8 +570,9 @@ fn replay(
                     crate::exit::Code::NoVerdict,
                     format!(
                         "the verdict for node `{node}` depends on the input(s) {}, which neither \
-                         the trace nor the system spec gives. Replay cannot judge this node",
-                        binding.unknown.join(", ")
+                         the trace nor the system spec gives. Replay cannot judge this node. {}",
+                        binding.unknown.join(", "),
+                        binding::BIND_HINT
                     ),
                 ));
             }
@@ -561,6 +585,7 @@ fn replay(
         divergence,
         unmatched,
         unknown: binding.unknown.clone(),
+        now_ms: harness.input.iter().any(|leaf| leaf.path == "now_ms"),
     })
 }
 
@@ -655,7 +680,19 @@ fn order(input: binding::Input, leaves: &[Leaf]) -> Result<Vec<Val>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Verdict, verdict};
+    use super::{Verdict, own_differs, verdict};
+
+    /// A logic that reads the time is checked against the `now_ms` rule
+    /// before the generator is blamed.
+    #[test]
+    fn a_differing_own_spec_points_at_the_time_rule_first() {
+        let with_time = own_differs("differs at step 3".into(), true).to_string();
+        assert!(with_time.contains("after the step"), "{with_time}");
+        assert!(with_time.contains("Otherwise the generator"), "{with_time}");
+        let without = own_differs("differs at step 3".into(), false).to_string();
+        assert!(!without.contains("now_ms"), "{without}");
+        assert!(without.contains("The generator"), "{without}");
+    }
 
     #[test]
     fn a_counterexample_passes_only_when_the_logic_leaves_it() {

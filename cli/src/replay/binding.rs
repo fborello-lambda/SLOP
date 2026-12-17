@@ -12,7 +12,8 @@
 //! `step`. The binding of each input is per action: a name means what it
 //! means where that action calls `step`. Each input comes from the first rule
 //! that applies:
-//! 1. `now_ms` is the time of the trace state.
+//! 1. `now_ms` is the time of the trace state that the step made: the
+//!    system spec passes the time after the step.
 //! 2. A literal in every call of `<node>::step` in the action.
 //! 3. A `nondet` name in scope at the call, read from `mbt::nondetPicks` of
 //!    the trace state that the step made.
@@ -87,6 +88,15 @@ enum Source {
 /// Values tried for an unknown input, one per replay.
 const FILLS: [i32; 4] = [0, 1, 1000, 1_000_000];
 
+/// How a spec makes an unknown input readable from the trace.
+pub const BIND_HINT: &str = "To bind an input, write the input record inline in the action \
+     that calls `step`, and give each top-level field a literal, a `nondet` pick of that \
+     action, or a system variable, which replay reads in the state before the step. A nested \
+     record must come whole from a pick or a variable. For a value the action computes, such \
+     as a record field (`node.flag`), a `val` or a helper call, pick exactly that value with \
+     `nondet x = Set(expr).oneOf()` and pass `x`: the model does not change. A system \
+     variable set in the same action feeds the step one tick late";
+
 /// Builds the binding for `node` from the manifest, the module shapes and the
 /// system spec. An unknown shape stops with an error; it is never guessed.
 #[allow(clippy::too_many_arguments)]
@@ -126,7 +136,7 @@ pub fn for_node(
                         exit::Code::NoVerdict,
                         format!(
                             "node `{node}`, input `{path}`, action `{action}`: cannot bind the \
-                             sum-type input: {why}. Replay cannot judge this node"
+                             sum-type input: {why}. Replay cannot judge this node. {BIND_HINT}"
                         ),
                     ));
                 }
