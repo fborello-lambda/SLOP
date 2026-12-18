@@ -304,6 +304,7 @@ quickstart instructions (`claude plugin marketplace add slopfirst/SLOP`).
 Tasks live in GitHub issues.
 [AGENTS.md](AGENTS.md) has the repo layout, toolchain, commands, interfaces and rules.
 It also shows how to add a new system.
+For anything else, write to [contact@slopfirst.com](mailto:contact@slopfirst.com).
 
 ## License
 
